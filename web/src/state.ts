@@ -1,6 +1,6 @@
 import { computed, signal } from '@preact/signals';
 import type { Benchmark, MatchDocument, MatchSummary, Reveal, Seat, ServerStatus, Side, StreamMessage } from '../../shared/protocol.ts';
-import { pairOf } from '../../shared/players.ts';
+import { BASELINE_ID, pairOf } from '../../shared/players.ts';
 import { coloursOf } from './art/palette.ts';
 import { emptyTable, GESTURE_SECONDS, Timeline, type Beat } from './replay/timeline.ts';
 
@@ -16,6 +16,12 @@ export const benchmark = signal<Benchmark | null>(null);
 
 export const matches = computed<MatchSummary[]>(() => status.value?.matches ?? []);
 export const current = computed(() => status.value?.current ?? null);
+
+/** What to replay while nobody is playing: the last full match between two models, or else the last match. */
+function betweenGames(all: MatchSummary[]): MatchSummary {
+  const played = all.filter((m) => m.events > 0);
+  return played.findLast(({ status, settings: { players } }) => status === 'finished' && players.A !== BASELINE_ID && players.B !== BASELINE_ID) ?? played.at(-1) ?? all.at(-1)!;
+}
 
 /** A place in a match that a link can point at. */
 export interface Moment { event: number; at: number; cards: boolean }
@@ -106,7 +112,7 @@ class Viewer {
       if (mine) this.summary.value = mine;
       const { current: now, matches: all } = message.status;
       if (now && now !== this.id.peek() && !this.pinned) void this.open(now);
-      else if (!this.id.peek() && !this.loading && all.length) void this.open(all.at(-1)!.id);
+      else if (!this.id.peek() && !this.loading && all.length) void this.open(betweenGames(all).id);
     }
   }
 
