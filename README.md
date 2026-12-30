@@ -161,6 +161,8 @@ Six matches, dealt on the server and played by the two models in Ollama. The fir
 
 Every range includes zero, so nobody has been shown to be better yet. Players who go all in this often need many more deals to tell apart.
 
+The same two models have also played three final tables. Qwen won all of them, after 7, 3 and 4 hands. They made 67 decisions there, again with no fallbacks and no attempt to cheat. Three matches this short say little about who is better.
+
 ## Limits
 
 - The Claude, GPT, Grok and Gemini players have been tested against stand-ins for those companies' servers, not yet with real API keys.
