@@ -82,7 +82,7 @@ Any match can be downloaded as JSON with its settings and every event, from the 
 
 ## First results
 
-Four matches, dealt on the server and played by the two models in Ollama on a laptop without a graphics card. Together the models made 532 decisions. All were accepted, with no fallbacks. The median decision took 3.2 to 4.1 seconds, depending on the model and the match.
+Five matches, dealt on the server and played by the two models in Ollama on a laptop without a graphics card. Together the models made 581 decisions. All were accepted, with no fallbacks. The median decision took 3.2 to 5.7 seconds, depending on the model and the match.
 
 | Match | Rules | Pairs | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -90,6 +90,7 @@ Four matches, dealt on the server and played by the two models in Ollama on a la
 | Qwen 2.5 1.5B against Llama 3.2 1B | Poker | 12 | 180 | 0 | Llama +154 | −2,098 to +2,406 |
 | Qwen 2.5 1.5B against the baseline bot | Poker | 10 | 90 | 0 | Bot +1,510 | −245 to +3,265 |
 | Llama 3.2 1B against the baseline bot | Poker | 10 | 85 | 0 | Bot +1,092 | −2 to +2,187 |
+| Qwen 2.5 1.5B against Llama 3.2 1B | Poker + Tells | 3 | 49 | 0 | Qwen +967 | Too few pairs |
 
 Every range includes zero, so nobody has been shown to be better yet. Players who go all in this often need many more deals to tell apart.
 
