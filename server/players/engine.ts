@@ -115,6 +115,15 @@ export class EngineRoom implements Engine {
     this.onChange();
   }
 
+  /** The PC says goodbye. A closed line means the same, but through a proxy that news can take a while. */
+  leave(engine: string): boolean {
+    const host = this.host;
+    if (host?.id !== engine) return false;
+    host.response.end();
+    this.detach(host);
+    return true;
+  }
+
   /** A reply from the PC. Returns false when nobody is waiting for it any more. */
   settle(engine: string, reply: EngineReply): boolean {
     const pending = this.host?.id === engine ? this.host.pending.get(reply.job) : undefined;

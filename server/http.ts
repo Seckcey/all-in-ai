@@ -158,6 +158,7 @@ export function createApp(app: AppContext): Server {
       const accepted = app.engine.settle(parts[2], readReplyBody(await readBody(request)));
       return json(accepted ? 200 : 410, { accepted });
     }
+    if (parts[1] === 'engine' && parts[2] && parts[3] === 'leave') return json(200, { left: app.engine.leave(parts[2]) });
     if (parts[1] === 'matches' && parts.length === 2) {
       const { settings, seed } = readSettings(await readBody(request), app.config.defaultTimeoutMs);
       if (!app.engine.online) throw new RequestError(409, 'No PC is running the models yet. Connect one first.');

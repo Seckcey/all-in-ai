@@ -84,7 +84,8 @@ async function connectPc(models: string[], answer: (job: Extract<EngineJob, { ki
       if (body) await post(`/api/control/engine/${id}/reply`, { job: m.job.id, ...body });
     }
   })().catch(() => {});
-  return { seen, close: () => abort.abort(), done };
+  const name = () => seen.find((m) => m.type === 'welcome')!.engine;
+  return { seen, close: () => abort.abort(), leave: (id = name()) => post(`/api/control/engine/${id}/leave`, {}), done };
 }
 
 const firstCheap = (job: Extract<EngineJob, { kind: 'chat' }>) => {
@@ -143,8 +144,11 @@ test('a match needs a PC with the models on it', async () => {
   const partial = await post('/api/control/matches', MATCH);
   assert.equal(partial.status, 409);
   assert.match(((await partial.json()) as { error: string }).error, /ollama pull llama3\.2:1b/);
-  pc.close(); await pc.done;
-  await until(() => !engine.online, 'the PC is gone');
+  await pc.leave('somebody-else');
+  assert.ok(engine.online, 'only the PC itself can say goodbye');
+  await pc.leave();
+  assert.ok(!engine.online, 'a goodbye counts at once');
+  await pc.done;
 });
 
 test('a match runs on the connected PC, survives losing it, and streams to spectators', async () => {

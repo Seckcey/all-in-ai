@@ -2,7 +2,7 @@ import { effect, signal } from '@preact/signals';
 import type { EngineHello, EngineJob, EngineMessage, EngineReply } from '../../../shared/protocol.ts';
 import { HOSTED_PROVIDERS, hostedModel, type HostedProvider } from '../../../shared/players.ts';
 import { authorized, controller } from '../control.ts';
-import { current } from '../state.ts';
+import { current, status } from '../state.ts';
 import { isTimeout, pause, Unanswered, type Answer } from './answer.ts';
 import { askHosted, listModels } from './hosted.ts';
 import { keep, recall } from './keep.ts';
@@ -75,6 +75,8 @@ export const offered = (): string[] => hello().models.map((m) => m.name);
 
 let session: AbortController | null = null;
 let link: AbortController | null = null;
+/** What the server calls this PC while it is connected. */
+let engine = '';
 let sent = '';
 let refreshing = false;
 
@@ -98,10 +100,19 @@ export async function start(): Promise<void> {
 
 export function stop(): void {
   keep('engine', null);
+  goodbye();
   session?.abort();
   session = null;
   running.value = 'off';
   unload();
+}
+
+/** The server would find out by itself, but a proxy in between can keep a closed line looking open for a while. */
+function goodbye(): void {
+  if (!engine) return;
+  void fetch(`/api/control/engine/${engine}/leave`, { method: 'POST', headers: authorized(), keepalive: true }).catch(() => {});
+  engine = '';
+  if (status.value) status.value = { ...status.value, engine: { ...status.value.engine, online: false } };
 }
 
 /** Tell the server when this PC can run more or fewer models than it said before. */
@@ -133,7 +144,7 @@ async function connect(over: AbortSignal): Promise<'replaced' | 'lost' | 'refres
   const hangUp = () => mine.abort();
   over.addEventListener('abort', hangUp, { once: true });
   const jobs = new Map<string, AbortController>();
-  let engine = '', quiet = 0;
+  let quiet = 0;
   // The server says something every 15 seconds. Longer silence means the line is dead.
   const listen = () => { clearTimeout(quiet); quiet = window.setTimeout(hangUp, 50_000); };
   refreshing = false;
@@ -239,6 +250,7 @@ export async function resume(): Promise<void> {
   }
   effect(() => { void running.value; void current.value; void stayAwake(); });
   document.addEventListener('visibilitychange', () => void stayAwake());
+  addEventListener('pagehide', goodbye);
   addEventListener('beforeunload', (e) => { if (running.peek() === 'on' && current.peek() !== null) e.preventDefault(); });
   if (controller.peek().state !== 'open') return;
   if (recall('engine') && !(await wouldAsk())) await start();
