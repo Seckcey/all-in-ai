@@ -121,11 +121,13 @@ export function createApp(app: AppContext): Server {
     const parts = url.pathname.slice(5).split('/').filter(Boolean);
     const json = (status: number, body: unknown) => sendJson(request, response, status, body);
 
-    if (request.method === 'GET') {
+    // Monitors like to ask for the headers alone. Node leaves out the body of the reply by itself.
+    if (request.method === 'GET' || request.method === 'HEAD') {
       if (parts[0] === 'health') return json(200, { ok: true, engine: app.engine.online, spectators: app.broadcast.size });
       if (parts[0] === 'status') return json(200, app.status());
       if (parts[0] === 'benchmark') return json(200, readBenchmark(app));
       if (parts[0] === 'stream') {
+        if (request.method === 'HEAD') return json(200, null);
         if (app.broadcast.size >= MAX_STREAMS) throw new RequestError(503, 'The platform is full, try again shortly');
         return app.broadcast.add(response, { type: 'status', status: app.status() });
       }
