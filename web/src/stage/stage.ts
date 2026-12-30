@@ -3,7 +3,7 @@ import { BlendFunction, BloomEffect, EffectComposer, EffectPass, NoiseEffect, Re
 import type { Card } from '../../../shared/cards.ts';
 import type { Character, PlayerInfo, Seat, Side } from '../../../shared/protocol.ts';
 import { CHIP_VALUES, ROBOT_COLOURS, SUITCASE, TWIN } from '../art/palette.ts';
-import { actsAt, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
+import { actsAt, BOARD_CARDS, boardWait, HOLE_CARDS, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
 import { ease, heldAt, marks, perform, type Blocking, type Performance } from './acting.ts';
 import { Actor } from './actor.ts';
 import { CHIP, ChipField, FEW, fewest, pilePlaces, stackPlaces } from './chips.ts';
@@ -427,8 +427,7 @@ export class Stage {
       if (!card || cleared) return prop.hide();
       let p = this.slot(i);
       if (e.type === 'board' && i >= before.board.length) {
-        const wait = before.bets[0] + before.bets[1] > 0 ? 0.5 : 0.08;
-        const k = (into - wait - (i - before.board.length) * 0.2) / 0.62;
+        const k = (into - boardWait(before) - (i - before.board.length) * BOARD_CARDS.gap) / BOARD_CARDS.flight;
         if (k <= 0) return prop.hide();
         p = mixPlacement(deck, p, ease(k), 0.17);
       }
@@ -449,7 +448,7 @@ export class Stage {
       let p = this.peek > 0 ? mixPlacement(flat, this.facing(seat, i), this.peek, 0.03) : flat;
       if (e.type === 'dealt') {
         const order = (seat === after.button ? 1 : 0) + i * 2;
-        const k = (into - 0.05 - order * 0.15) / 0.5;
+        const k = (into - HOLE_CARDS.wait - order * HOLE_CARDS.gap) / HOLE_CARDS.flight;
         if (k <= 0) return prop.hide();
         p = mixPlacement(deck, p, ease(k), 0.1);
       }

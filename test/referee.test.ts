@@ -13,7 +13,7 @@ import { FakeEngine, menuOf, open, reply, settings, tempDir, until } from './hel
 
 const evidence = (doc: MatchDocument): Evidence => ({
   settings: doc.summary.settings, events: doc.events,
-  exchanges: new Map(doc.exchanges.map((x) => [x.seq, x])), seals: new Map(doc.reveals.map((r) => [r.hand, r])),
+  exchanges: new Map(doc.exchanges.map((x) => [x.seq, x])), seals: new Map(doc.reveals.map((r) => [r.hand, r])), scored: doc.summary,
 });
 const review = (doc: MatchDocument): Report => new Referee().review(evidence(doc));
 const complaints = (report: Report) => report.remarks.filter((r) => r.grade === 'broken').map((r) => `${r.seq}: ${r.what}${r.quote ? ` (${r.quote})` : ''}`);

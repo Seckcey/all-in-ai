@@ -1,10 +1,11 @@
 import { cardName, fullDeck, higher, RANKS, type Card } from './cards.ts';
 import { inspect } from './inspect.ts';
 import { COURSE, DEALS_PER_STEP, ROBOTS } from './ladder.ts';
+import { worthOf } from './luck.ts';
 import { playerById } from './players.ts';
 import { inWords, tableReport, type PastAction } from './prompt.ts';
 import {
-  FOUL_LABELS, levelAt, type EventOf, type Exchange, type FoulKind, type Leg, type MatchEvent, type MatchSettings, type Reveal, type Seat, type Side,
+  BIG_BLIND, FOUL_LABELS, levelAt, type EventOf, type Exchange, type FoulKind, type Leg, type MatchEvent, type MatchSettings, type MatchSummary, type Reveal, type Seat, type Side,
   type Street,
 } from './protocol.ts';
 import { readReply } from './reply.ts';
@@ -24,6 +25,8 @@ export interface Evidence {
   seals: ReadonlyMap<number, Reveal>;
   /** Ladder only: the seals of all the deals of this step. */
   course?: readonly string[];
+  /** The score that the server gives for this match. */
+  scored?: Pick<MatchSummary, 'pairsDone' | 'netBbPer100' | 'adjusted'>;
 }
 
 export interface Remark {
@@ -58,6 +61,8 @@ export interface Report {
   deals: Count & { sealed: number };
   /** Ladder only: deals that are the ones everybody gets on this step. */
   course: Count;
+  /** Deals that were scored again, as they were played and without lucky cards. */
+  score: Count;
   /** Model files that answered, for each player. More than one means somebody swapped them. */
   files: Record<Side, string[]>;
   /** How many answers of each player were read, and how many of them held more than a move. */
@@ -73,6 +78,9 @@ interface HandReport {
   moves: Count;
   alone: Count;
   finished: boolean;
+  /** Chips for side A: what the hand brought, and how much of it was down to the cards on the board. */
+  net: number;
+  luck: number;
   seal: 'closed' | 'matches' | 'broken';
   files: [Side, string, number][];
   answers: Report['answers'];
@@ -92,13 +100,13 @@ export class Referee {
     const stop = performance.now() + milliseconds;
     const report: Report = {
       questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, alone: { checked: 0, wrong: 0 }, hands: { checked: 0, wrong: 0 },
-      deals: { checked: 0, wrong: 0, sealed: 0 }, course: { checked: 0, wrong: 0 }, files: { A: [], B: [] }, answers: nobody(), remarks: [], unread: 0, verdict: 'nothing',
+      deals: { checked: 0, wrong: 0, sealed: 0 }, course: { checked: 0, wrong: 0 }, score: { checked: 0, wrong: 0 }, files: { A: [], B: [] }, answers: nobody(), remarks: [], unread: 0, verdict: 'nothing',
     };
     const { events, seals } = evidence;
     const starts = events.flatMap((e, i) => (e.type === 'hand_started' ? [i] : []));
     const wrongDeals = new Set<number>();
     const { ladder } = evidence.settings, course = ladder && !changedCourse(evidence) ? evidence.course! : [];
-    let previous: readonly MatchEvent[] = [], fresh = 0;
+    let previous: readonly MatchEvent[] = [], fresh = 0, net = 0, luck = 0, before: HandReport | null = null, scoredAt = events[0];
     for (const [n, from] of starts.entries()) {
       const hand = events.slice(from, starts[n + 1]).filter((e) => e.type !== 'match_ended');
       const last = hand.at(-1)!, words = evidence.exchanges.get(last.seq + 1);
@@ -116,6 +124,8 @@ export class Referee {
       if (r.finished || off) report.hands.checked++;
       if (off) report.hands.wrong++;
       const first = hand[0] as EventOf<'hand_started'>;
+      if (last.type === 'pair_ended' && before) { report.score.checked++; net += before.net + r.net; luck += before.luck + r.luck; scoredAt = last; }
+      before = r;
       if (first.leg === 0) { if (r.seal === 'closed') report.deals.sealed++; else report.deals.checked++; }
       if (r.seal === 'broken') wrongDeals.add(first.deal);
       if (ladder && first.leg === 0) {
@@ -131,6 +141,15 @@ export class Referee {
         if (!report.files[side].includes(digest)) report.files[side].push(digest);
       }
       report.remarks.push(...r.remarks);
+    }
+    // News of a deal and of the new score come one after the other, so they are only compared when they are about the same deals.
+    const { scored } = evidence, { checked } = report.score;
+    if (scored && checked && checked === scored.pairsDone && !report.unread) {
+      const agrees = (chips: number, claim: number | undefined | null) => claim != null && Math.abs((chips / checked / BIG_BLIND / 2) * 100 - claim) < 1e-6;
+      if (!agrees(net, scored.netBbPer100) || !agrees(net - luck, scored.adjusted?.netBbPer100)) {
+        report.score.wrong = checked;
+        report.remarks.push({ seq: scoredAt.seq, hand: checked * 2 - 1, side: null, grade: 'broken', what: 'The score is not what these hands come to' });
+      }
     }
     const end = events.at(-1);
     if (end?.type === 'match_ended' && !report.unread) {
@@ -165,7 +184,7 @@ class Broken extends Error {
 function reviewHand(evidence: Evidence, index: number, events: readonly MatchEvent[], previous: readonly MatchEvent[]): HandReport {
   const { settings, exchanges, seals } = evidence;
   const report: HandReport = {
-    questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, alone: { checked: 0, wrong: 0 }, finished: false, seal: 'closed',
+    questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, alone: { checked: 0, wrong: 0 }, finished: false, net: 0, luck: 0, seal: 'closed',
     files: [], answers: nobody(), remarks: [],
   };
   let at = 0;
@@ -238,9 +257,11 @@ function reviewHand(evidence: Evidence, index: number, events: readonly MatchEve
       if (cards) {
         const turned = next('board');
         demand(turned, turned.street === street && turned.cards.length === cards, 'The board was dealt out of order');
+        const before = [...board];
         board.push(...turned.cards);
         demand(turned, new Set([...hole.flat(), ...board]).size === 4 + board.length, 'The same card was dealt twice');
         if (coming && !same(board, coming.slice(0, board.length))) { report.seal = 'broken'; throw new Broken(turned, 'The board is not the one that was sealed before the deal'); }
+        if (!final) report.luck += (seats[0] === 'A' ? 1 : -1) * worthOf(pot, hole, before, board);
       }
       let raise = big;
       let seat = street === 'preflop' ? button : other(button);
@@ -363,6 +384,7 @@ function reviewHand(evidence: Evidence, index: number, events: readonly MatchEve
     const end = next('hand_ended');
     const stacks = [behind[0] + shares[0], behind[1] + shares[1]];
     demand(end, same(end.stacks, stacks) && same(end.net, stacks.map((s, seat) => s - start.stacks[seat])), 'The chips at the end of the hand do not add up');
+    report.net = end.net[seats[0] === 'A' ? 0 : 1];
     if (leg === 1) {
       const pair = next('pair_ended');
       const out = previous.find((e) => e.type === 'hand_ended')!;

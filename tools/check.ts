@@ -15,12 +15,16 @@ if (!file) { console.error('Usage: npm run check -- <exported match>.json'); pro
 
 const match = JSON.parse(readFileSync(file, 'utf8')) as {
   match: { id: string; number: number }; settings: MatchSettings; events: MatchEvent[]; reveals: Reveal[]; decisions: Exchange[]; course?: string[];
+  result?: { pairs?: number; netBbPer100?: { A: number | null }; withoutLuckyCards?: { netBbPer100: { A: number | null } } };
 };
 if (!match.events?.some((e) => e.type === 'dealt' && e.hole)) { console.error('This file has no hands in it, or comes from an early version. Export the match again.'); process.exit(2); }
 
+const luckless = match.result?.withoutLuckyCards?.netBbPer100.A;
 const report = new Referee().review({
   settings: match.settings, events: match.events,
   exchanges: new Map(match.decisions.map((x) => [x.seq, x])), seals: new Map(match.reveals.map((r) => [r.hand, r])), course: match.course,
+  // Files from before lucky cards were taken out only have the one score, and there is nothing to hold the other against.
+  scored: luckless == null ? undefined : { pairsDone: match.result!.pairs!, netBbPer100: match.result!.netBbPer100!.A, adjusted: { netBbPer100: luckless, range: null } },
 });
 const players = pairOf(match.settings.players);
 const row = (label: string, { checked, wrong }: { checked: number; wrong: number }, extra = '') =>
@@ -37,6 +41,7 @@ row('Questions that showed a player only its own cards', report.questions);
 row('Moves played exactly as they were answered', report.moves);
 row('Answers given without the internet or a tool', report.alone);
 row('Hands whose bets, pots and winners add up', report.hands);
+if (luckless != null) row('Deals that come to the score, luck or no luck', report.score);
 row('Shuffles that match the seal from before the deal', report.deals, report.deals.sealed ? `, ${report.deals.sealed} still sealed` : '');
 if (match.settings.ladder) row('Deals that everybody gets on this step', report.course);
 const { winner } = match.events.findLast((e) => e.type === 'match_ended') ?? {};

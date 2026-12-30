@@ -1,4 +1,5 @@
 import { RANK_NAMES, RANK_PLURALS, RANKS, rankLabel, SUIT_GLYPHS, type Card } from '../../shared/cards.ts';
+import { shareOf, type Odds } from '../../shared/odds.ts';
 import { CAUSE_LABELS, type FallbackCause, type FoulKind, type Gesture, type Leg, type Level, type Street } from '../../shared/protocol.ts';
 import type { Beat, DecisionEvent, Table } from './replay/timeline.ts';
 
@@ -129,4 +130,14 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
       return { now: [`${name(seat, after)} wins it all`, `${name(seat, after)} wins`], last: [`All ${count(after.stacks[seat])} chips, ${plural(after.hand + 1, 'hand')}`, played] };
     }
   }
+}
+
+/** Both chances to win, as they stand on the table. A split pot counts half for each. Only a sure thing is 0% or 100%. */
+export function percents(odds: Odds): [string, string] {
+  if (odds.ties === odds.all) return ['Split', 'Split'];
+  const share = shareOf(odds, 0), left = Math.round(share * 100);
+  if (share === 0 || share === 1) return share ? ['100%', '0%'] : ['0%', '100%'];
+  if (left === 0) return ['<1%', '>99%'];
+  if (left === 100) return ['>99%', '<1%'];
+  return [`${left}%`, `${100 - left}%`];
 }

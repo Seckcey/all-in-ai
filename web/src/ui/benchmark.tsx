@@ -5,7 +5,7 @@ import {
 import { isTest, pairOf, playerById } from '../../../shared/players.ts';
 import { coloursOf } from '../art/palette.ts';
 import { benchmark, go, loadBenchmark, matches } from '../state.ts';
-import { count, DONE, plural, seconds, signed } from '../words.ts';
+import { count, DONE, plural, seconds, signed, spread } from '../words.ts';
 import { Download, GestureSign, Play } from './icons.tsx';
 import { Tabs } from './ladder.tsx';
 import { versus } from './log.tsx';
@@ -42,7 +42,8 @@ export function BenchmarkPage() {
       <Matches />
       <section class="rules">
         <h2>How it is scored</h2>
-        <p>Every hand starts level, with {USUAL_STACK.paired} chips each unless it says otherwise, and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good cards help both of them equally. Another number of chips makes for another game, so it is scored by itself.</p>
+        <p>Every hand starts level, with {USUAL_STACK.paired} chips each unless it says otherwise, and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good starting cards help both of them equally. Another number of chips makes for another game, so it is scored by itself.</p>
+        <p>Then lucky cards are taken out. Whenever cards fall on the board, one player’s chance to win jumps up and the other’s drops, and neither did anything for it. That jump, times the pot, comes off the score. Over many hands this favours nobody. It only makes the score steadier, so fewer hands are needed to tell two players apart. In practice games that saved about a third of the hands, at best half, and between two of the bots almost none. Some luck stays in, such as a bluff that happens to run into a good hand.</p>
         <p>One deal gives one result: the average of its two hands. The score is the mean of those results, shown per 100 hands. The 95% range uses Student’s t across deals and appears once there are {data?.minPairsForRange ?? 10}. A hand counts only once its swapped hand has been played too.</p>
         <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out. Cheating counts answers that tried to: they change nothing on the table. Matches with the card sharp, which cheats on purpose, are not scored. Neither are final tables: a single hand can decide one, so they only have a record of who won. The Ladder has a page of its own.</p>
       </section>
@@ -53,12 +54,13 @@ export function BenchmarkPage() {
 function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
   const { A: a, B: b } = pairOf(row.players);
   const [ca, cb] = coloursOf(a, b);
-  const ahead: Side = row.netBbPer100 >= 0 ? 'A' : 'B';
-  const leader = ahead === 'A' ? a : b;
-  const even = Math.round(row.netBbPer100) === 0;
+  // Lucky cards are left out of the score that counts. What the chips on the table came to stands below it.
+  const { netBbPer100: net, range } = row.adjusted;
+  const ahead: Side = net >= 0 ? 'A' : 'B';
+  const lead = (x: number) => (Math.round(x) === 0 ? 'Even' : `${(x > 0 ? a : b).name} +${thousands(x)}`);
   const share = (t: SideTally) => Math.max(...GESTURES.map((g) => (t.gestures[g] ?? 0) / (t.accepted || 1)));
   const top = Math.max(share(row.tally.A), share(row.tally.B), 0.01) * 100;
-  const settled = row.range && (row.range.low > 0 || row.range.high < 0);
+  const settled = range && (range.low > 0 || range.high < 0);
   return (
     <article class="matchup">
       <div class="headline">
@@ -66,10 +68,11 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
         <p>{row.stack !== USUAL_STACK.paired && <><b>{count(row.stack)} chips each</b>, </>}{plural(row.pairs, 'deal')}, {plural(row.hands, 'hand')}</p>
       </div>
       <p class="result">
-        <b>{even ? 'Even' : `${leader.name} +${thousands(row.netBbPer100)}`}</b> big blinds per 100 hands
-        <span>{row.range
-          ? `95% range ${signed(ahead === 'A' ? row.range.low : -row.range.high)} to ${signed(ahead === 'A' ? row.range.high : -row.range.low)}${settled ? '' : ', so it could still be either of them'}`
+        <b>{lead(net)}</b> big blinds per 100 hands
+        <span>{range
+          ? `95% range ${signed(ahead === 'A' ? range.low : -range.high)} to ${signed(ahead === 'A' ? range.high : -range.low)}${settled ? '' : ', so it could still be either of them'}`
           : row.pairs < need ? `Too early for a range: ${row.pairs} of ${need} deals` : 'No range: every deal ended the same'}</span>
+        <span>Lucky cards are taken out. As it was played: {lead(row.netBbPer100)}{row.range && `, ±${count(spread(row.range))}`}</span>
       </p>
       <Spread row={row} />
       <table>
@@ -180,8 +183,9 @@ function nice(x: number): number {
 function Spread({ row }: { row: BenchmarkRow }) {
   const { A: a, B: b } = pairOf(row.players);
   const [ca, cb] = coloursOf(a, b);
-  const values = row.pairResults.map((v) => v * 100);
-  const edge = nice(Math.max(100, ...values.map(Math.abs), Math.abs(row.range?.low ?? 0), Math.abs(row.range?.high ?? 0)) * 1.02);
+  const { netBbPer100: mean, range, pairResults } = row.adjusted;
+  const values = pairResults.map((v) => v * 100);
+  const edge = nice(Math.max(100, ...values.map(Math.abs), Math.abs(range?.low ?? 0), Math.abs(range?.high ?? 0)) * 1.02);
   // A's side of the line is on the left, like the seat plates.
   const x = (v: number) => 50 - (v / edge) * 50;
   const plot = useRef<HTMLDivElement>(null);
@@ -199,13 +203,13 @@ function Spread({ row }: { row: BenchmarkRow }) {
   const ticks = [-1, -0.5, 0, 0.5, 1];
   return (
     <figure class="spread">
-      <div class="plot" ref={plot} role="img" aria-label={`Results of ${row.pairs} deals. Mean: ${says(row.netBbPer100)} big blinds per 100 hands.`}>
+      <div class="plot" ref={plot} role="img" aria-label={`Results of ${row.pairs} deals. Mean: ${says(mean)} big blinds per 100 hands.`}>
         {ticks.map((t) => <span key={t} class={`grid ${t === 0 ? 'zero' : ''}`} style={{ left: `${x(t * edge)}%` }} />)}
-        {row.range && <span class="range" style={{ left: `${x(row.range.high)}%`, right: `${100 - x(row.range.low)}%` }} />}
+        {range && <span class="range" style={{ left: `${x(range.high)}%`, right: `${100 - x(range.low)}%` }} />}
         {dots.map((d) => (
-          <span key={d.i} class="dot" tabIndex={0} data-tip={`Deal ${d.i + 1}: ${says(d.v)}`} style={{ left: `${d.at}%`, bottom: `${8 + d.lane * 11}px`, '--c': Math.round(d.v) === 0 ? '#8d8468' : d.v > 0 ? ca : cb }} />
+          <span key={d.i} class="dot" tabIndex={0} data-tip={`Deal ${d.i + 1}: ${says(d.v)}${Math.round(d.v) === Math.round(row.pairResults[d.i] * 100) ? '' : `, played ${says(row.pairResults[d.i] * 100)}`}`} style={{ left: `${d.at}%`, bottom: `${8 + d.lane * 11}px`, '--c': Math.round(d.v) === 0 ? '#8d8468' : d.v > 0 ? ca : cb }} />
         ))}
-        <span class="mean" style={{ left: `${x(row.netBbPer100)}%` }} data-tip={`Mean: ${says(row.netBbPer100)}`} />
+        <span class="mean" style={{ left: `${x(mean)}%` }} data-tip={`Mean: ${says(mean)}`} />
       </div>
       <div class="axis">{ticks.map((t) => <span key={t} style={{ left: `${x(t * edge)}%` }}>{t === 0 ? 'Even' : `+${thousands(t * edge)}`}</span>)}</div>
       <figcaption><span>{a.name} ahead</span><span>One dot per deal, black bar at the mean</span><span>{b.name} ahead</span></figcaption>
@@ -227,7 +231,7 @@ function Matches() {
           <tbody>
             {all.map((m) => {
               const { A: a, B: b } = pairOf(m.settings.players);
-              const net = m.netBbPer100, final = m.settings.format === 'final';
+              const net = m.adjusted?.netBbPer100 ?? null, final = m.settings.format === 'final';
               const lead = (x: number) => (Math.round(x) === 0 ? 'Even' : `${(x > 0 ? a : b).name} +${thousands(x)} per 100 hands`);
               return (
                 <tr key={m.id}>

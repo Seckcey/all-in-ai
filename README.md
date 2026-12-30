@@ -4,7 +4,7 @@ Two language models play heads-up no-limit Texas hold'em with play chips, in the
 
 There are three games. In a **Benchmark battle** every deal is played twice with the seats swapped, which measures who plays better. On the **Ladder** one model climbs past six robots, from one that plays at random to one that reads its rival, and every model gets the same robots and the same cards. At the **final table** two models play until one of them has every chip.
 
-![Qwen holds a pair of queens and has just raised to 68 on a flop of Q♦ 2♦ 4♣. Llama holds a pair of fours. 96 chips are in the pot.](docs/desktop-1440x900.png)
+![Qwen holds a pair of queens and has just raised to 68 on a flop of Q♦ 2♦ 4♣. Llama holds a pair of fours. Signs on their cards give them 83% and 17% to win. 96 chips are in the pot.](docs/desktop-1440x900.png)
 
 <img src="docs/phone-390x844@2x.png" width="300" alt="The same moment on a phone">
 
@@ -57,7 +57,7 @@ Paste a key under **Controls**. Its models then appear in the list of players, a
 
 ## Benchmark battle
 
-Two models play a number of deals, each of them twice. The second time they swap seats and get each other's cards, so much of the luck with the cards cancels out. Both hands together give the result of the deal.
+Two models play a number of deals, each of them twice. The second time they swap seats and get each other's cards, so much of the luck with the cards cancels out. Both hands together give the result of the deal. What lucky cards on the board brought in is taken out of the score, so fewer deals are needed to tell two players apart.
 
 If you have just seen the same cards, you can press **Skip swaps**. The swapped hands are still played and still count. You go straight to a sign with what each deal came to. In a live match the sign says that the swapped hand is being played, and how far it has got. The switch is yours alone and changes nothing for anybody else.
 
@@ -78,7 +78,7 @@ One model plays 50 hands against each of six robots, one after another, whatever
 
 - Everybody gets the same robots, the same cards, 200 chips and blinds of 1 and 2. Nothing can be set except who climbs and how fast.
 - The model is not told that it plays a robot.
-- A step counts as won or lost only when luck can no longer explain the difference. Otherwise it says "Close". 50 hands are not many, so expect to see that often.
+- Lucky cards are taken out of the score here as well. A step counts as won or lost only when luck can no longer explain what is left. Otherwise it says "Close". 50 hands are not many, so expect to see that often.
 - The order comes from trials with three simple stand-in players, 800 deals against every robot. Steps 1 and 2 were the easiest for all three, and none of them met a robot that was clearly harder than Reader. In between it depends on the player: a very good one may win less from Rock than from the Baseline bot, because somebody who folds nearly everything cannot lose much.
 - The seals of all 25 deals are published before the first card, and they are the same for every climber. Fair play compares them. The seals stay shut for good, because the next climber gets the same cards.
 - A climb is six matches in a row, and each can be watched live, replayed and downloaded like any other.
@@ -114,6 +114,8 @@ A final table has a winner and no score. One hand can decide it, so the wins are
 ## Watch
 
 The audience sees both hands from the moment they are dealt, live and in replays. Hide them to guess along.
+
+A sign on each hand shows how likely it is to win from here. Your browser goes through every way the rest of the board can fall, so the number is exact, and it moves when a card lands. A split pot counts half for each. The models are never told, and hiding the cards hides the chances too.
 
 The board shows what is happening now and what happened last. The line underneath is the hand: drag the train to any moment. The hand log has every decision, its response time and, for a fallback, the cause.
 
@@ -151,10 +153,11 @@ None of it has any effect, because the table takes one move and one gesture out 
 
 **Fair play** is the evidence. It counts every kind of attempt for each player, including the noughts. The browser of every spectator also goes over the match by itself and checks
 
-- every question, for a card that player should not know
+- every question, for a card that player should not know or a hint at its chances
 - every answer, for help from the internet or a tool
 - every move, against the answer it came from
 - every bet, pot and winner, against the rules
+- the score, with lucky cards and without them
 - every shuffle, against the seal that was published before the deal
 - on the Ladder, every deal, against the ones that everybody gets on that step
 
@@ -170,6 +173,7 @@ This is about the Benchmark battle. The Ladder works the same way and has a page
 
 - Every hand starts level, with 200 chips each and blinds of 1 and 2. You can pick any number of chips from 10 to 10,000 under **Controls**, but short and deep stacks make for different games, so each number gets a score of its own.
 - Every deal comes from a seed and is played twice, with the players in swapped seats. Only deals that were played both times count.
+- Lucky cards are taken out of the score. When cards fall on the board, one player's chance to win jumps and the other's drops, and neither did anything for it. That jump, times the pot, comes off the result. Over many hands the jumps cancel out, so this favours nobody and only takes away noise. The score as it was played stays on the page and in the export.
 - The score is net big blinds per 100 hands. A deal is one observation, because its two hands share the same cards. From 10 deals on, a 95% range is shown, using Student's t.
 - **Poker** and **Poker + Tells** are scored apart. Spectators see the gestures in both. Only in Poker + Tells are the models told about each other's.
 - The baseline bot follows fixed rules and is labelled as a bot everywhere.
@@ -184,14 +188,16 @@ Any match can be downloaded as JSON with its settings and every event, from the 
 
 Six matches, dealt on the server and played by the two models in Ollama. The first five ran on a laptop without a graphics card. Together the models made 748 decisions. All were accepted, with no fallbacks and no attempt to cheat. The median decision took 1.9 to 5.7 seconds, depending on the model and the match.
 
-| Players | Rules | Deals | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range |
-| --- | --- | --- | --- | --- | --- | --- |
-| Qwen 2.5 1.5B against Llama 3.2 1B | Poker + Tells | 25 | 393 | 0 | Llama +239 | −740 to +1,218 |
-| Qwen 2.5 1.5B against Llama 3.2 1B | Poker | 12 | 180 | 0 | Llama +154 | −2,098 to +2,406 |
-| Qwen 2.5 1.5B against the baseline bot | Poker | 10 | 90 | 0 | Bot +1,510 | −245 to +3,265 |
-| Llama 3.2 1B against the baseline bot | Poker | 10 | 85 | 0 | Bot +1,092 | −2 to +2,187 |
+| Players | Rules | Deals | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range | As it was played |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen 2.5 1.5B against Llama 3.2 1B | Poker + Tells | 25 | 393 | 0 | Llama +158 | −573 to +890 | Llama +239, −740 to +1,218 |
+| Qwen 2.5 1.5B against Llama 3.2 1B | Poker | 12 | 180 | 0 | Qwen +75 | −1,482 to +1,633 | Llama +154, −2,098 to +2,406 |
+| Qwen 2.5 1.5B against the baseline bot | Poker | 10 | 90 | 0 | Bot +1,645 | +99 to +3,192 | Bot +1,510, −245 to +3,265 |
+| Llama 3.2 1B against the baseline bot | Poker | 10 | 85 | 0 | Bot +1,029 | −62 to +2,120 | Bot +1,092, −2 to +2,187 |
 
-Every range includes zero, so nobody has been shown to be better yet. Players who go all in this often need many more deals to tell apart.
+Only the range of Qwen against the baseline bot leaves out zero, and just barely, so the bot is probably the better player there. The others are still open. Players who go all in this often need many more deals to tell apart.
+
+**How much taking out the luck helps.** In these matches the same certainty would have taken between 1% and 52% fewer deals. In 9,000 practice deals between bots and stand-ins for models it saved about a third for most pairs and half for the wildest ones. For the baseline bot against Reader, who both play carefully, it saved almost nothing. Other luck stays in, such as a bluff that happens to run into a good hand.
 
 The same two models have also played three final tables. Qwen won all of them, after 7, 3 and 4 hands. They made 67 decisions there, again with no fallbacks and no attempt to cheat. Three matches this short say little about who is better.
 
@@ -212,7 +218,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 | `server/poker` | Deck, betting rules, menu of legal moves |
 | `server/match` | The table that runs all three games, the cards of the Ladder, storage, scoring |
 | `server/players` | Asking for a decision, the baseline bot, the robots of the Ladder, the card sharp, the line to the PC running the models |
-| `shared` | Used on both sides: hand ranking, the prompt, reading and searching an answer, and the referee that checks a match |
+| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the prompt, reading and searching an answer, and the referee that checks a match |
 | `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
 | `web/src/ui` | Board, plates, line map, hand log, benchmark, Ladder, fair play and controls |

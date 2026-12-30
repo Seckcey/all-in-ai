@@ -6,7 +6,7 @@ import { FOUL_LABELS, type PlayerInfo, type Seat, type Side } from '../../../sha
 import type { DecisionEvent } from '../replay/timeline.ts';
 import { page, sideOf, viewer } from '../state.ts';
 import { count, plural, signed, spread, STREETS, uncapital } from '../words.ts';
-import { seen } from './band.tsx';
+import { chances, seen } from './band.tsx';
 import { Swap } from './icons.tsx';
 import { PHONE } from './size.ts';
 
@@ -35,7 +35,8 @@ export function CarriageWindow() {
         const { x, y } = stage.anchor(name as Anchor);
         // A thought grows upwards from beside the head. Once it reaches the top of the picture it grows down instead.
         if (name.startsWith('mind')) { el.style.transform = `translate(${x.toFixed(1)}px, 0)`; el.style.height = `${y.toFixed(1)}px`; }
-        else el.style.transform = `translate(-50%, 0) translate(${x.toFixed(1)}px, ${Math.min(y, frame.current!.clientHeight - 38).toFixed(1)}px)`;
+        // The chance to win stands on top of the cards. Everything else hangs from its place.
+        else el.style.transform = `translate(-50%, ${name.startsWith('hole') ? '-100%' : '0'}) translate(${x.toFixed(1)}px, ${Math.min(y, frame.current!.clientHeight - 38).toFixed(1)}px)`;
         // Signs hang from here and have the rest of the picture below them.
         if (name === 'window') el.style.height = `${(frame.current!.clientHeight - y).toFixed(1)}px`;
       }
@@ -94,6 +95,7 @@ export function CarriageWindow() {
           {tag('bet0', 'Bet', table.bets[0])}
           {tag('pot', 'Pot', table.pot + table.bets[0] + table.bets[1])}
           {tag('bet1', 'Bet', table.bets[1])}
+          {([0, 1] as const).map((seat) => <span key={seat} class="spot chance" ref={(el) => { tags.current[`hole${seat}`] = el; }}><Chance seat={seat} /></span>)}
           {([0, 1] as const).map((seat) => <div key={seat} class="spot mind" ref={(el) => { tags.current[`mind${seat}`] = el; }}><Thought seat={seat} /></div>)}
           <div class="spot" ref={(el) => { tags.current.window = el; }}><Penalty /><Stakes /><Champion /><StepSign /><StepOver /><DealOver /><Waiting /></div>
         </div>
@@ -117,6 +119,19 @@ function useLinger<T>(now: T | null): { on: boolean; said: T | null } {
   const last = useRef<T | null>(null);
   if (now !== null) last.current = now;
   return { on: now !== null, said: last.current };
+}
+
+/** How likely a player is to win from here, on top of its cards. The number counts its way to the next one. */
+function Chance({ seat }: { seat: Seat }) {
+  const { on, said } = useLinger(chances.value);
+  const seats = viewer.table.value.seats;
+  if (!said) return null;
+  const { odds: { wins, ties, all }, percent } = said, share = (wins[seat] + ties / 2) / all, plain = /^\d+%$/.test(percent[seat]);
+  return (
+    <span class={`tag odds ${on ? '' : 'off'} ${ties === all ? 'even' : ''}`} style={{ '--share': share.toFixed(3), '--percent': plain ? parseInt(percent[seat]) : Math.round(share * 100), '--sign': sideOf(seat, seats).colour }}>
+      <b class={plain ? 'rolls' : ''}>{plain ? '' : percent[seat]}</b>{ties < all && <span> to win</span>}<i />
+    </span>
+  );
 }
 
 /** What a player is thinking, for the audience only. Thoughts tend to give the cards away, so they are hidden along with them. */
@@ -173,21 +188,23 @@ function Penalty() {
   );
 }
 
-const share = (net: Record<Side, number>) => {
-  const { settings } = viewer.summary.value!, pair = pairOf(settings.players), ahead: Side = net.A >= 0 ? 'A' : 'B';
-  return net[ahead] ? `${pair[ahead].name} +${count(net[ahead])}` : 'Even';
+/** Who is ahead, and by how many whole chips. */
+const share = (net: number) => {
+  const pair = pairOf(viewer.summary.value!.settings.players), chips = Math.round(Math.abs(net));
+  return chips ? `${pair[net > 0 ? 'A' : 'B'].name} +${count(chips)}` : 'Even';
 };
 
 /** What a deal came to, once both players have held the same cards. For somebody who skips the swapped hands, it is all they see of them. */
 function DealOver() {
   const e = viewer.beat.value?.event;
-  const { on, said } = useLinger(e?.type === 'pair_ended' ? { deal: e.deal, net: e.net, hands: [0, 1].map((leg) => viewer.timeline.netOf(e.deal * 2 + leg)) } : null);
+  const { on, said } = useLinger(e?.type === 'pair_ended' ? { deal: e.deal, net: e.net.A, luck: viewer.timeline.luckOf(e.deal), hands: [0, 1].map((leg) => viewer.timeline.netOf(e.deal * 2 + leg)?.A) } : null);
   return (
     <div class={`sign-board deal ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
         <small>Deal {said.deal + 1}, both hands together</small>
         <b>{share(said.net)}</b>
-        <div class="fates">{said.hands.map((net, leg) => net && <p key={leg}><span>{leg ? 'Swapped hand' : 'First hand'}</span><b>{share(net)}</b></p>)}</div>
+        <div class="fates">{said.hands.map((net, leg) => net !== undefined && <p key={leg}><span>{leg ? 'Swapped hand' : 'First hand'}</span><b>{share(net)}</b></p>)}</div>
+        <p class="unlucky">{Math.abs(said.luck) < 0.5 ? 'No lucky cards to speak of' : <>Without lucky cards <b>{share(said.net - said.luck)}</b></>}</p>
       </div>}
     </div>
   );
@@ -250,14 +267,14 @@ const VERDICTS: Record<StepResult, string> = { won: 'Step won', lost: 'Step lost
 /** Closes a step with its result. */
 function StepOver() {
   const e = viewer.beat.value?.event, summary = viewer.summary.value, result = summary && resultOf(summary);
-  const { on, said } = useLinger(e?.type === 'match_ended' && summary?.settings.ladder && result ? { result, summary, ladder: summary.settings.ladder } : null);
+  const { on, said } = useLinger(e?.type === 'match_ended' && summary?.settings.ladder && result ? { result, summary, score: summary.adjusted!, ladder: summary.settings.ladder } : null);
   return (
     <div class={`sign-board step over ${said?.result ?? ''} ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
         <small>Step {said.ladder.step} of {said.ladder.steps}, {pairOf(said.summary.settings.players).A.name} against {pairOf(said.summary.settings.players).B.name}</small>
         <b>{VERDICTS[said.result]}</b>
-        <p>{signed(said.summary.netBbPer100!)} big blinds per 100 hands{said.summary.range && `, ±${count(spread(said.summary.range))}`}</p>
-        {said.result === 'close' && <small>{HANDS_PER_STEP} hands are not enough to rule out luck here</small>}
+        <p>{signed(said.score.netBbPer100)} big blinds per 100 hands{said.score.range && `, ±${count(spread(said.score.range))}`}</p>
+        <small>{said.result === 'close' ? `${HANDS_PER_STEP} hands are not enough to rule out luck here` : 'With lucky cards taken out'}</small>
       </div>}
     </div>
   );

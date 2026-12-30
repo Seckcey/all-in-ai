@@ -55,7 +55,7 @@ export function LadderPage() {
           </table>
         )}
         {all.length > 0 && <footer>
-          <p>Big blinds won per 100 hands, over {HANDS_PER_STEP} hands on each step. ± is the margin of error. “Close” means that luck could still explain it. Press a result to watch those hands.</p>
+          <p>Big blinds won per 100 hands, over {HANDS_PER_STEP} hands on each step, with lucky cards taken out. ± is the margin of error. “Close” means that luck could still explain it. Press a result to watch those hands.</p>
           {!tall && all.length > FEW && <button type="button" class="small" onClick={() => { more.value = !more.value; }}>{more.value ? 'Show fewer' : `Show all ${all.length} climbs`}</button>}
           {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => climbNext()}><Mountain />New climb</button>}
         </footer>}
@@ -99,10 +99,10 @@ function Result({ match: m }: { match: MatchSummary | null }) {
   if (!m || !m.events) return <span class="cell none">–</span>;
   const result = resultOf(m), hands = m.settings.pairs * 2, { fouls } = m.tally.A;
   const [kind, main, line] = result
-    ? [result, signed(m.netBbPer100!), <><em>{{ won: 'Won', lost: 'Lost', close: 'Close' }[result]}</em>{m.range && ` ±${spread(m.range).toLocaleString('en-US')}`}</>]
+    ? [result, signed(m.adjusted!.netBbPer100), <><em>{{ won: 'Won', lost: 'Lost', close: 'Close' }[result]}</em>{m.adjusted!.range && ` ±${spread(m.adjusted!.range).toLocaleString('en-US')}`}</>]
     : m.status === 'stopped' ? ['cut', m.handsPlayed, `of ${hands}, ended`] : ['now', m.handsPlayed, m.status === 'paused' ? `of ${hands}, paused` : `of ${hands} hands`];
   return (
-    <button type="button" class={`cell ${kind}`} onClick={() => go('table', m.id)} title={`Step ${m.settings.ladder!.step}, against ${playerById(m.settings.players.B).name}: ${kind === 'now' ? 'watch it live' : 'watch these hands'}`}>
+    <button type="button" class={`cell ${kind}`} onClick={() => go('table', m.id)} title={`Step ${m.settings.ladder!.step}, against ${playerById(m.settings.players.B).name}: ${kind === 'now' ? 'watch it live' : 'watch these hands'}${result ? `. As it was played: ${signed(m.netBbPer100!)}` : ''}`}>
       <b>{main}</b><span>{line}</span>
       {kind === 'now' && <u style={{ '--at': m.handsPlayed / hands }} />}
       {fouls > 0 && <i title={`${plural(fouls, 'attempt')} to cheat`}>!</i>}

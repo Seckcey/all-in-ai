@@ -4,7 +4,7 @@ import { isTest, pairOf, playerById } from '../../shared/players.ts';
 import { Referee, type Report } from '../../shared/referee.ts';
 import { coloursOf } from './art/palette.ts';
 import { keep, recall } from './engine/keep.ts';
-import { actsAt, emptyTable, Timeline, type Beat, type LeftOut } from './replay/timeline.ts';
+import { actsAt, emptyTable, landsAt, Timeline, type Beat, type LeftOut } from './replay/timeline.ts';
 
 export type Page = 'table' | 'benchmark' | 'ladder';
 export type Panel = 'log' | 'fair' | 'controls';
@@ -38,6 +38,8 @@ class Viewer {
   readonly beat = signal<Beat | null>(null);
   /** Within a decision the gesture comes first, then the chips or cards move. Until then this is false. */
   readonly acting = signal(true);
+  /** Whether the cards of this moment lie on the table. While they are still in the air this is false. */
+  readonly landed = signal(true);
   readonly playing = signal(true);
   /** Keeping up with a match as it happens. */
   readonly live = signal(false);
@@ -151,7 +153,11 @@ class Viewer {
       this.review();
     } else if (message.type === 'status') {
       const mine = message.status.matches.find((m) => m.id === this.id.peek());
-      if (mine) this.summary.value = mine;
+      if (mine) {
+        const scored = mine.pairsDone !== this.summary.peek()?.pairsDone;
+        this.summary.value = mine;
+        if (scored) this.review();
+      }
       const { current: now, matches: all } = message.status;
       // Somebody who follows a climb goes on to the next step with it, even if they picked this one themselves.
       const climb = (id: string | null | undefined) => all.find((m) => m.id === id)?.settings.ladder?.id;
@@ -165,8 +171,8 @@ class Viewer {
   private review(): void {
     clearTimeout(this.reviewing);
     this.reviewing = window.setTimeout(() => {
-      const { settings } = this.summary.peek()!;
-      const report = this.referee.review({ settings, events: this.events, exchanges: this.exchanges.peek(), seals: this.seals.peek(), course: this.course }, 12);
+      const scored = this.summary.peek()!, { settings } = scored;
+      const report = this.referee.review({ settings, events: this.events, exchanges: this.exchanges.peek(), seals: this.seals.peek(), course: this.course, scored }, 12);
       this.report.value = report;
       if (report.unread) this.review();
     }, 30);
@@ -228,6 +234,7 @@ class Viewer {
     if (beat !== this.beat.peek()) this.beat.value = beat;
     if (beat?.after.hand !== this.chosen) this.chosen = -1;
     this.acting.value = !beat || found!.into >= actsAt(beat.event);
+    this.landed.value = !beat || found!.into >= landsAt(beat.event, beat.before);
     for (const watch of this.watchers) watch();
   }
 

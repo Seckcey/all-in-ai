@@ -1,4 +1,5 @@
 import type { Card } from '../../../shared/cards.ts';
+import { luckIn } from '../../../shared/luck.ts';
 import {
   CAUGHT_SECONDS, FINALE_SECONDS, OPENING_SECONDS, readingSeconds, STEP_SECONDS, USUAL_STACK, type EventOf, type Leg, type Level, type MatchEvent, type Seat, type ShownHand,
   type Side, type Street,
@@ -135,6 +136,17 @@ export function actsAt(e: MatchEvent): number {
   }
 }
 
+/** When the first new card sets off, the pause between two of them, and how long each one flies. */
+export const BOARD_CARDS = { gap: 0.2, flight: 0.62 }, HOLE_CARDS = { wait: 0.05, gap: 0.15, flight: 0.5 };
+/** Cards for the board wait until the bets have been gathered. */
+export const boardWait = (before: Table): number => (before.bets[0] + before.bets[1] > 0 ? 0.5 : 0.08);
+
+/** How far into an event its last card lies on the table. */
+export function landsAt(e: MatchEvent, before: Table): number {
+  if (e.type === 'dealt') return HOLE_CARDS.wait + 3 * HOLE_CARDS.gap + HOLE_CARDS.flight;
+  return e.type === 'board' ? boardWait(before) + (e.cards.length - 1) * BOARD_CARDS.gap + BOARD_CARDS.flight : 0;
+}
+
 /** Seconds an event takes at normal speed. A step of the Ladder starts and ends with a sign to read. */
 export function lengthOf(e: MatchEvent, before: Table, ladder = false): number {
   switch (e.type) {
@@ -257,6 +269,11 @@ export class Timeline {
     const out = this.beats.slice(hand.first).find((b) => !passed(b, leftOut));
     if (!out) return { time: hand.start - 0.001, waiting: true };
     return { time: time < hand.start + TUNNEL_SECONDS ? time : out.start, waiting: false };
+  }
+
+  /** Chips that lucky cards on the board brought side A over both hands of a deal. */
+  luckOf(deal: number): number {
+    return luckIn(this.hands.filter((h) => h.deal === deal).flatMap((h) => this.beats.slice(h.first, h.last + 1).map((b) => b.event)));
   }
 
   /** What a hand brought each side, once it is over. */

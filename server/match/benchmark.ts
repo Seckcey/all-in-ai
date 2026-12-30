@@ -1,6 +1,7 @@
 import {
-  BIG_BLIND, USUAL_STACK, type Benchmark, type BenchmarkRow, type Format, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
+  BIG_BLIND, USUAL_STACK, type Adjusted, type Benchmark, type BenchmarkRow, type Format, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
 } from '../../shared/protocol.ts';
+import { LuckOfTheBoard } from '../../shared/luck.ts';
 import { isTest, seating } from '../../shared/players.ts';
 
 /** Fewer completed pairs than this and we show no range: the interval would be mostly guesswork. */
@@ -40,6 +41,12 @@ export function score(pairs: number[]): { net: number | null; range: Range | nul
   return { net, range: { low: net - half, high: net + half } };
 }
 
+/** The score that counts, from the pairs without what lucky cards brought in. */
+export function adjusted(pairs: number[]): Adjusted | null {
+  const { net, range } = score(pairs);
+  return net === null ? null : { netBbPer100: net, range };
+}
+
 export function quantile(sorted: number[], q: number): number | null {
   if (!sorted.length) return null;
   const at = (sorted.length - 1) * q;
@@ -52,6 +59,8 @@ export interface Ledger {
   hands: number;
   /** Completed pairs, as side A's average big blinds per hand. */
   pairs: number[];
+  /** The same without the luck of the cards on the board. */
+  adjusted: number[];
   latencies: Record<Side, number[]>;
   tally: Record<Side, SideTally>;
 }
@@ -61,13 +70,14 @@ const emptyTally = (): SideTally => ({
 });
 
 export const emptyLedger = (): Ledger => ({
-  hands: 0, pairs: [], latencies: { A: [], B: [] }, tally: { A: emptyTally(), B: emptyTally() },
+  hands: 0, pairs: [], adjusted: [], latencies: { A: [], B: [] }, tally: { A: emptyTally(), B: emptyTally() },
 });
 
 /** Read a match's public record into the numbers the benchmark needs. */
 export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLedger()): Ledger {
-  let seats: [Side, Side] = ['A', 'B'];
+  let seats: [Side, Side] = ['A', 'B'], luck = new LuckOfTheBoard();
   for (const e of events) {
+    luck.see(e);
     if (e.type === 'hand_started') seats = e.seats;
     else if (e.type === 'decision') {
       const side = seats[e.seat];
@@ -84,7 +94,11 @@ export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLed
       if (e.foul) tally.fouls++;
       into.latencies[side].push(e.latencyMs);
     } else if (e.type === 'hand_ended') into.hands++;
-    else if (e.type === 'pair_ended') into.pairs.push(e.net.A / BIG_BLIND / 2);
+    else if (e.type === 'pair_ended') {
+      into.pairs.push(e.net.A / BIG_BLIND / 2);
+      into.adjusted.push((e.net.A - luck.chips) / BIG_BLIND / 2);
+      luck = new LuckOfTheBoard();
+    }
   }
   return into;
 }
@@ -137,7 +151,7 @@ export function benchmark(matches: MatchForBenchmark[]): Benchmark {
     group.matches++;
     const [a, b]: [Side, Side] = flip ? ['B', 'A'] : ['A', 'B'];
     group.ledger.hands += ledger.hands;
-    group.ledger.pairs.push(...ledger.pairs.map((p) => (flip ? -p : p)));
+    for (const kind of ['pairs', 'adjusted'] as const) group.ledger[kind].push(...ledger[kind].map((p) => (flip ? -p : p)));
     group.ledger.latencies.A.push(...ledger.latencies[a]);
     group.ledger.latencies.B.push(...ledger.latencies[b]);
     merge(group.ledger.tally.A, ledger.tally[a]);
@@ -149,7 +163,7 @@ export function benchmark(matches: MatchForBenchmark[]): Benchmark {
       const { net, range } = score(ledger.pairs);
       return {
         ...row, matches: count, pairs: ledger.pairs.length, hands: ledger.hands,
-        netBbPer100: net ?? 0, range, pairResults: ledger.pairs, tally: closeLedger(ledger),
+        netBbPer100: net ?? 0, range, pairResults: ledger.pairs, adjusted: { ...adjusted(ledger.adjusted)!, pairResults: ledger.adjusted }, tally: closeLedger(ledger),
       };
     });
   // The standard number of chips comes first, then the others by size.

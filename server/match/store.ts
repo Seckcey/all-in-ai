@@ -4,10 +4,10 @@ import type { Card } from '../../shared/cards.ts';
 import { COURSE } from '../../shared/ladder.ts';
 import { systemPrompt } from '../../shared/prompt.ts';
 import type {
-  EventOf, Exchange, MatchDocument, MatchEvent, MatchSettings, MatchStatus, MatchSummary, Reveal, ShownHand, Side,
+  EventOf, Exchange, MatchDocument, MatchEvent, MatchSettings, MatchStatus, MatchSummary, Range, Reveal, ShownHand, Side,
 } from '../../shared/protocol.ts';
 import { commitTo, deriveSeed } from '../poker/rng.ts';
-import { closeLedger, readLedger, score } from './benchmark.ts';
+import { adjusted, closeLedger, readLedger, score } from './benchmark.ts';
 
 /** What opens the seal on a hand's deck. It stays here until nobody will be dealt from it again. */
 export interface HandSecret {
@@ -25,6 +25,8 @@ type Line =
   | { k: 'trace'; t: Exchange }
   /** A hand interrupted by a restart: forget everything from this event on and deal it again. */
   | { k: 'void'; from: number };
+
+const bothWays = (net: number | null, range: Range | null) => ({ netBbPer100: { A: net, B: net === null ? null : 0 - net }, range95ForA: range });
 
 /** The seal on every deal of a match, in order. */
 export const sealsOf = (seed: string, deals: number): string[] => Array.from({ length: deals }, (_, deal) => commitTo(deriveSeed(seed, `deal:${deal}`)));
@@ -202,7 +204,7 @@ export class MatchRecord {
           id: this.id, number: this.number, status: this.status, settings: this.settings,
           createdAt: this.createdAt, endedAt: this.endedAt,
           handsPlayed: ledger.hands, pairsDone: ledger.pairs.length, events: this.events.length,
-          netBbPer100: net, range, tally: closeLedger(ledger),
+          netBbPer100: net, range, adjusted: this.settings.format === 'final' ? null : adjusted(ledger.adjusted), tally: closeLedger(ledger),
           chips: this.settings.format === 'final' ? { A: a, B: b } : null, winner: this.isOver ? this.winner : null,
         },
       };
@@ -239,7 +241,8 @@ export class MatchRecord {
       settings: { ...this.settings, seed: this.publicSeed() },
       result: {
         ...(this.settings.format === 'final' ? { winner: summary.winner, chips: summary.chips } : {
-          pairs: summary.pairsDone, netBbPer100: { A: summary.netBbPer100, B: summary.netBbPer100 === null ? null : 0 - summary.netBbPer100 }, range95ForA: summary.range,
+          pairs: summary.pairsDone, ...bothWays(summary.netBbPer100, summary.range),
+          withoutLuckyCards: bothWays(summary.adjusted?.netBbPer100 ?? null, summary.adjusted?.range ?? null),
         }),
         hands: summary.handsPlayed, redealtHands: this.voidedHands, players: summary.tally,
       },

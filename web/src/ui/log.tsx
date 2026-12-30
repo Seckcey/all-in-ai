@@ -85,7 +85,7 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
   const names = useMemo(() => ([0, 1] as const).map((s) => sideOf(s, end.seats)), [hand.hand, end.seats, viewer.summary.value?.id]);
   const row = (b: Beat, body: preact.ComponentChildren, kind = '') => (
     <li key={b.event.seq}><button type="button" class={`${kind} ${b.index === now ? 'now' : ''}`} aria-current={b.index === now ? 'step' : undefined}
-      onClick={() => viewer.seek(b.start + (b.event.type === 'decision' || b.event.type === 'hand_started' ? restingPoint(b) : 0.3))}>{body}</button></li>
+      onClick={() => viewer.seek(b.start + restingPoint(b))}>{body}</button></li>
   );
   return (
     <section class={`ticket ${now >= 0 ? 'onnow' : ''}`}>

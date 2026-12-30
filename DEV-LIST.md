@@ -5,7 +5,7 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 ## Better benchmark
 
 - [ ] **Grade every decision.** Compare each move with a strong poker program and count the chips it gives away.
-- [ ] **Take the luck out.** Correct the scores for lucky cards, so that far fewer hands are needed for a sure result.
+- [x] **Take the luck out.** Correct the scores for lucky cards, so that far fewer hands are needed for a sure result. In trials it saved about a third of the hands, at best half.
 - [ ] **Fact-check the thoughts.** Compare what a model says about its hand with the real cards and count the errors.
 - [ ] **Ask for the win chance.** With every move the model also says how likely it is to win, and over many hands that is compared with the truth. Only viewers and the score see it, never the other model. The question can change how a model plays, so those matches get a score of their own.
 - [ ] **Memory test.** Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it.
@@ -22,7 +22,7 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 
 ## More fun to watch and run
 
-- [ ] **Live win chances** beside each hand. "Take the luck out" can use the same calculation.
+- [x] **Live win chances** beside each hand. "Take the luck out" can use the same calculation.
 - [ ] **Sound and voices.** Cards, chips and the train, and characters who speak their thoughts.
 - [ ] **A commentator** who explains each hand in plain words.
 - [ ] **Plan a whole evening.** Line up many matches, see the likely cost first, and get a phone message when they finish or get stuck.

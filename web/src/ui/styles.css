@@ -89,6 +89,12 @@ a { color: inherit; }
 .tag.pot { padding: 4px 14px 5px; font-size: 15px; }
 .tag.pot b { font-size: 21px; }
 .tag.off { opacity: 0; }
+/* The chance to win stands on the cards. Its number counts up or down, and the line below it fills with the player's colour. */
+@property --percent { syntax: '<integer>'; inherits: true; initial-value: 0; }
+.spot.chance { width: auto; height: auto; padding-bottom: 5px; }
+.tag.odds { position: relative; display: block; min-width: 76px; padding: 3px 11px 8px; text-align: center; overflow: hidden; transition: opacity .25s, --percent .6s ease-out; }
+.tag.odds b { margin: 0; font-size: 20px; } .tag.odds b.rolls::before { counter-reset: n var(--percent); content: counter(n) '%'; }
+.tag.odds i { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: linear-gradient(var(--sign) 0 0) 0 0 / calc(var(--share) * 100%) 100% no-repeat #cdbd98; transition: background-size .6s ease-out; }
 
 /* Enamel signs that drop into the window: what is at stake, who has been caught, and who has won. */
 .spot { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; }
@@ -117,6 +123,7 @@ a { color: inherit; }
 .deal .enamel, .waiting-sign .enamel, .step .enamel { --face: linear-gradient(180deg, #24493f, #14302a); --rim: #1c3a33; --line: rgb(243 234 214 / .75); --edge: #081511; color: var(--ivory); width: max-content; max-width: 430px; padding: 14px 22px 15px; }
 .deal .enamel > b { font-size: 29px; }
 .deal .enamel > small, .step .enamel > small { color: #c5d3ca; }
+.enamel > .unlucky { margin-top: 9px; font-size: 14px; font-weight: 560; color: #c5d3ca; } .unlucky b { margin-left: 4px; font: 800 17px/1.2 var(--slab); color: var(--ivory); }
 .deal .fates { margin-top: 10px; font-size: 13.5px; text-align: center; } .deal .fates p { padding: 7px 16px 8px; background: var(--ivory); color: var(--ink); white-space: nowrap; }
 .deal .fates p + p { background: #ece0c2; color: var(--ink); } .deal .fates p b, .deal .fates p + p b { margin: 0; font-size: 17px; color: var(--ink); } .deal .fates span { color: var(--soft); font-weight: 560; }
 .waiting-sign .enamel { --face: linear-gradient(180deg, #f9d25c, #eab52c); --rim: #f4c33a; --line: rgb(27 33 31 / .8); --edge: #7a5a0c; color: var(--ink); padding-inline: 28px; }
@@ -362,6 +369,7 @@ a { color: inherit; }
   .extras .switch span { display: none; }
   .line:has(.live) :is(.transport, .extras) { gap: 4px; } .line:has(.live) :is(.transport, .extras) button:not(.play) { min-width: 36px; } .line:has(.live) .extras .switch { padding: 0 8px; }
   .tag { font-size: 12px; padding: 2px 8px 3px; }
+  .tag.odds { min-width: 50px; padding: 2px 7px 6px; } .tag.odds b { font-size: 16px; } .tag.odds span { display: none; } .tag.odds i { height: 4px; } .spot.chance { padding-bottom: 3px; }
   .tag b { font-size: 15px; } .tag.pot { padding: 1px 9px 2px; font-size: 12.5px; } .tag.pot b { font-size: 16px; }
   .tabbar {
     display: grid; grid-template-columns: repeat(5, 1fr); background: #132a24; padding: 0 6px max(4px, env(safe-area-inset-bottom)); border-top: 1px solid rgb(243 234 214 / .16);
@@ -373,6 +381,7 @@ a { color: inherit; }
   .tabbar .mark-ok .icon { width: 11px; height: 11px; stroke-width: 3.4; } .tabbar .mark-bad { font-size: 10.5px; padding: 0 4px; }
   .enamel { width: min(306px, 82vw); padding: 11px 16px 11px; }
   .deal .enamel, .waiting-sign .enamel, .step .enamel { max-width: 88vw; padding: 9px 14px 11px; } .enamel > small { font-size: 12px; } .deal .enamel > b { font-size: 21px; } .deal .fates { margin-top: 7px; font-size: 12px; } .deal .fates p { padding: 4px 11px 5px; } .deal .fates p b, .deal .fates p + p b { font-size: 14px; }
+  .enamel > .unlucky { margin-top: 6px; font-size: 12px; } .unlucky b { font-size: 14px; }
   .waiting-sign .enamel > b { font-size: 18px; } .step .enamel { min-width: 230px; padding: 11px 18px 12px; } .step .enamel > b { font-size: 27px; } .step .enamel > p { font-size: 14px; } .step.over .enamel > b { font-size: 23px; } .rungs { margin: 9px 0 8px; } .rungs i { width: 10px; height: 10px; } .rungs i + i::before { top: 3.500px; }
   .again { top: auto; bottom: 5px; padding: 3px 11px 4px 8px; font-size: 12px; gap: 6px; } .again b { font-size: 13.5px; } .again .icon { width: 16px; height: 16px; } .again span { display: none; }
   .enamel > b { font-size: 20px; } .enamel > p { font-size: 13.5px; }

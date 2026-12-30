@@ -2,10 +2,11 @@ import { computed, signal } from '@preact/signals';
 import { useRef } from 'preact/hooks';
 import type { Card } from '../../../shared/cards.ts';
 import { soFar } from '../../../shared/evaluate.ts';
+import { odds, type Odds } from '../../../shared/odds.ts';
 import type { PlayerInfo, Seat } from '../../../shared/protocol.ts';
 import type { Table } from '../replay/timeline.ts';
 import { sideOf, status, viewer } from '../state.ts';
-import { board, brief, capital, cardText, count, DONE, did, NOW, seconds, why } from '../words.ts';
+import { board, brief, capital, cardText, count, DONE, did, NOW, percents, seconds, why } from '../words.ts';
 import { fit, Flaps } from './flaps.tsx';
 import { Cards, Check, GestureSign, Left, Link, Next, Pause, Play, Previous, Right, Swap } from './icons.tsx';
 import { Journey, LineMap } from './linemap.tsx';
@@ -18,6 +19,17 @@ export const seen = computed<Table>(() => {
   if (viewer.acting.value) return beat.after;
   // Everybody has chips by the time the button is drawn, but no hand has begun.
   return beat.event.type === 'hand_started' ? { ...beat.after, hand: -1 } : beat.before;
+});
+
+/**
+ * How likely each player is to win the hand from here, out of 100, worked out in this browser from the cards that lie
+ * open to the audience. It changes when a card has landed. Nobody at the table is told.
+ */
+export const chances = computed<{ odds: Odds; percent: [string, string] } | null>(() => {
+  const beat = viewer.beat.value, table = beat && !viewer.landed.value ? beat.before : seen.value;
+  if (!viewer.peek.value || !table.dealt || table.folded[0] || table.folded[1] || table.award || table.hole.some((h) => h.length < 2)) return null;
+  const now = odds(table.hole, table.board);
+  return { odds: now, percent: percents(now) };
 });
 
 const flapName = (seat: Seat, t: Table) => { const { player } = sideOf(seat, t.seats); return short(player); };

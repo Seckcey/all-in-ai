@@ -151,10 +151,11 @@ function Checks({ report }: { report: Report }) {
     <section class="block">
       <h3>Checked in your browser</h3>
       <ul class="checks">
-        {row('Nobody was told a hidden card', report.questions, 'question')}
+        {row('Nobody was told a hidden card or win chance', report.questions, 'question')}
         {report.alone.checked > 0 && row('Nobody had help from the internet or a tool', report.alone, 'answer')}
         {row('Every move is the one that was answered', report.moves, 'move')}
         {row('Bets, pots and winners add up', report.hands, 'hand')}
+        {!final && row('The score is right, with luck and without', report.score, 'deal')}
         {ladder && row('The cards are the ones everybody gets on this step', report.course, 'deal')}
         {ladder && others.length > 0 && row('Other climbs had the same seal on this step', { checked: others.length, wrong: others.filter((alike) => !alike).length }, 'climb')}
         {(!ladder || report.deals.checked > 0) && row('The cards were fixed before the deal', report.deals, 'deal', report.deals.sealed ? `, ${report.deals.sealed} sealed` : '')}

@@ -243,6 +243,6 @@ test('the cards of the ladder outlive a restart, and a lost seed is not replaced
 });
 
 test('a step is won or lost only when luck cannot explain it', () => {
-  const m = (net: number | null, low?: number, high?: number, status: MatchSummary['status'] = 'finished') => resultOf({ status, netBbPer100: net, range: low === undefined ? null : { low, high: high! } });
+  const m = (net: number | null, low?: number, high?: number, status: MatchSummary['status'] = 'finished') => resultOf({ status, adjusted: net === null ? null : { netBbPer100: net, range: low === undefined ? null : { low, high: high! } } });
   assert.deepEqual([m(300, 20, 580), m(-300, -580, -20), m(100, -50, 250), m(-75), m(0), m(null), m(300, 20, 580, 'running')], ['won', 'lost', 'close', 'lost', 'close', null, null]);
 });

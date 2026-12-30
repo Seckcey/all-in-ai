@@ -43,8 +43,9 @@ export const ROBOTS: readonly Robot[] = [
 
 /** What a step came to: a clear win or loss, or a difference that luck could still explain. */
 export type StepResult = 'won' | 'lost' | 'close';
-export function resultOf({ status, range, netBbPer100: net }: Pick<MatchSummary, 'status' | 'range' | 'netBbPer100'>): StepResult | null {
-  if (status !== 'finished' || net === null) return null;
+export function resultOf({ status, adjusted }: Pick<MatchSummary, 'status' | 'adjusted'>): StepResult | null {
+  if (status !== 'finished' || !adjusted) return null;
+  const { range, netBbPer100: net } = adjusted;
   // There is no range when every deal ended the same, and then nothing was down to luck.
   const [low, high] = range ? [range.low, range.high] : [net, net];
   return low > 0 ? 'won' : high < 0 ? 'lost' : 'close';

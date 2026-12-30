@@ -294,6 +294,12 @@ export interface Range {
   high: number;
 }
 
+/** A result without the chips that lucky cards on the board brought in, for side A. */
+export interface Adjusted {
+  netBbPer100: number;
+  range: Range | null;
+}
+
 export interface MatchSummary {
   id: string;
   number: number;
@@ -304,9 +310,11 @@ export interface MatchSummary {
   handsPlayed: number;
   pairsDone: number;
   events: number;
-  /** Side A's result; side B's is the negative of it. */
+  /** Side A's result as it was played; side B's is the negative of it. */
   netBbPer100: number | null;
   range: Range | null;
+  /** The same without lucky cards. This is the one that counts. */
+  adjusted: Adjusted | null;
   /** Final table only: what each player had after the last whole hand, and who won. */
   chips: Record<Side, number> | null;
   winner: Side | null;
@@ -338,6 +346,8 @@ export interface BenchmarkRow {
   range: Range | null;
   /** Net result of each completed pair for side A, in big blinds per hand, in play order. */
   pairResults: number[];
+  /** All of it without lucky cards. This is the one that counts. */
+  adjusted: Adjusted & { pairResults: number[] };
   tally: Record<Side, SideTally>;
 }
 
