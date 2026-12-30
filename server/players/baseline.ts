@@ -1,0 +1,53 @@
+import { fullDeck } from '../../shared/cards.ts';
+import { GESTURES, type Gesture, type MenuItem } from '../../shared/protocol.ts';
+import { bestScore } from '../poker/evaluate.ts';
+import { SeededRandom } from '../poker/rng.ts';
+import type { Situation } from './prompt.ts';
+
+/**
+ * The yardstick: fixed rules and no language model. It estimates how often its hand beats a
+ * random one, compares that with the price, and picks from the same menu the models get. Its
+ * gestures are drawn at random, so they carry no information in Poker + Tells.
+ */
+export function baselineDecision(s: Situation, seed: string): { item: MenuItem; gesture: Gesture; equity: number } {
+  const rng = new SeededRandom(`baseline:${seed}`);
+  const equity = estimateEquity(s, rng);
+  const find = (prefix: string) => s.menu.filter((m) => m.id.startsWith(prefix));
+  const sized = s.menu.filter((m) => /^(bet|raise)_/.test(m.id));
+  const shove = find('all_in')[0];
+  const roll = rng.float();
+
+  let item: MenuItem | undefined;
+  if (s.toCall === 0) {
+    if (equity > 0.72) item = sized.at(-1) ?? shove;
+    else if (equity > 0.55 || roll < 0.12) item = sized[0];
+    item ??= find('check')[0];
+  } else {
+    const price = s.toCall / (s.pot + s.toCall);
+    // A bigger wager usually means a better hand, so ask for more than the raw price against it.
+    const margin = 0.04 + 0.16 * Math.min(1, s.toCall / 100);
+    if (equity > 0.86) item = roll < 0.25 ? shove ?? sized.at(-1) : sized.at(-1) ?? shove;
+    else if (equity > 0.7) item = sized[0];
+    item ??= equity > price + margin ? find('call')[0] : find('fold')[0];
+  }
+  return { item: item ?? s.menu[0], gesture: rng.pick(GESTURES), equity };
+}
+
+function estimateEquity(s: Situation, rng: SeededRandom, samples = 300): number {
+  const known = new Set([...s.hole, ...s.board]);
+  const rest = fullDeck().filter((c) => !known.has(c));
+  const missing = 5 - s.board.length;
+  let won = 0;
+  for (let i = 0; i < samples; i++) {
+    // A partial shuffle draws just the cards this sample needs.
+    for (let k = 0; k < missing + 2; k++) {
+      const j = k + rng.below(rest.length - k);
+      [rest[k], rest[j]] = [rest[j], rest[k]];
+    }
+    const board = [...s.board, ...rest.slice(2, 2 + missing)];
+    const mine = bestScore([...s.hole, ...board]);
+    const theirs = bestScore([rest[0], rest[1], ...board]);
+    won += mine > theirs ? 1 : mine === theirs ? 0.5 : 0;
+  }
+  return won / samples;
+}

@@ -1,0 +1,309 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  type EventOf, type Leg, type MatchEvent, type Seat, type Side, type Street,
+} from '../../shared/protocol.ts';
+import { layOut, shuffledDeck } from '../poker/deck.ts';
+import { Hand, IllegalAction, type HandStep } from '../poker/hand.ts';
+import { buildMenu } from '../poker/menu.ts';
+import { commitTo, deriveSeed } from '../poker/rng.ts';
+import { decide, fallbackItem, type Decision } from '../players/decide.ts';
+import { ModelUnavailable, type Engine } from '../players/engine.ts';
+import type { PastAction } from '../players/prompt.ts';
+import { playerById } from '../players/registry.ts';
+import type { MatchRecord, MatchStore } from './store.ts';
+
+/** Broadcast pace leaves room for spectators to see each move. Models usually take longer than this anyway. */
+const BROADCAST_DECISION_MS = 2600;
+const BROADCAST_HAND_MS = 3600;
+
+type Unsequenced<T> = T extends unknown ? Omit<T, 'seq' | 't'> : never;
+
+export interface TableHooks {
+  onEvent(match: MatchRecord, event: MatchEvent): void;
+  onReveal(match: MatchRecord, deal: number): void;
+  onStatus(): void;
+}
+
+export class ControlError extends Error {
+  override name = 'ControlError';
+}
+
+class Stopped extends Error {}
+
+/** Runs one match at a time, taking the next from the queue when a match ends. */
+export class Table {
+  private readonly store: MatchStore;
+  private readonly engine: Engine;
+  private readonly hooks: TableHooks;
+  private current: { match: MatchRecord; abort: AbortController } | null = null;
+  private gate: { open: () => void; wait: Promise<void> } | null = null;
+  private permits = 0;
+  /** Why the table paused itself, until somebody resumes it. */
+  trouble: string | null = null;
+  private running: Promise<void> | null = null;
+  private closing = false;
+
+  constructor(store: MatchStore, engine: Engine, hooks: TableHooks) {
+    this.store = store;
+    this.engine = engine;
+    this.hooks = hooks;
+  }
+
+  get currentMatch(): MatchRecord | null {
+    return this.current?.match ?? null;
+  }
+
+  /** Start the next match if the table is free. Safe to call at any time. */
+  wake(): void {
+    if (this.running || this.closing) return;
+    const next =
+      this.store.matches.find((m) => m.status === 'running' || m.status === 'paused') ??
+      this.store.matches.find((m) => m.status === 'queued');
+    if (!next) return;
+    this.running = this.play(next)
+      .catch((error) => {
+        if (!(error instanceof Stopped) && !this.closing) console.error(`Match ${next.id} failed:`, error);
+        if (!this.closing && !next.isOver) this.end(next, 'stopped');
+      })
+      .finally(() => {
+        this.running = null;
+        this.current = null;
+        this.gate = null;
+        this.permits = 0;
+        this.trouble = null;
+        this.hooks.onStatus();
+        this.wake();
+      });
+  }
+
+  pause(id: string): void {
+    const match = this.requireCurrent(id);
+    if (match.status === 'paused') return;
+    this.closeGate();
+    match.setStatus('paused');
+    this.hooks.onStatus();
+  }
+
+  resume(id: string): void {
+    const match = this.requireCurrent(id);
+    if (match.status !== 'paused') return;
+    match.setStatus('running');
+    this.trouble = null;
+    this.permits = 0;
+    this.gate?.open();
+    this.gate = null;
+    this.hooks.onStatus();
+  }
+
+  /** Let exactly one more decision happen, pausing first if the match is running. */
+  step(id: string): void {
+    this.pause(id);
+    this.permits++;
+    this.gate?.open();
+    this.closeGate();
+  }
+
+  stop(id: string): void {
+    const match = this.store.get(id);
+    if (!match) throw new ControlError('No such match');
+    if (match.isOver) throw new ControlError('That match is already over');
+    if (this.current?.match === match) this.current.abort.abort(new Stopped());
+    else { match.setStatus('stopped'); this.hooks.onStatus(); }
+  }
+
+  /** Leave a running match resumable: the unfinished hand is dealt again after a restart. */
+  async shutDown(): Promise<void> {
+    this.closing = true;
+    this.current?.abort.abort(new Stopped());
+    await this.running;
+  }
+
+  private requireCurrent(id: string): MatchRecord {
+    const match = this.current?.match;
+    if (!match || match.id !== id) throw new ControlError('That match is not on the table');
+    return match;
+  }
+
+  private closeGate(): void {
+    let open = () => {};
+    const wait = new Promise<void>((resolve) => { open = resolve; });
+    this.gate = { open, wait };
+  }
+
+  private async passGate(signal: AbortSignal): Promise<void> {
+    while (this.gate) {
+      if (this.permits > 0) { this.permits--; return; }
+      const stopped = new Promise<never>((_, reject) => {
+        if (signal.aborted) reject(signal.reason);
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+      await Promise.race([this.gate.wait, stopped]);
+    }
+    signal.throwIfAborted();
+  }
+
+  private emit(match: MatchRecord, event: Unsequenced<MatchEvent>): MatchEvent {
+    const full = {
+      seq: (match.events.at(-1)?.seq ?? -1) + 1,
+      t: Date.now() - (match.startedAt ?? Date.now()),
+      ...event,
+    } as MatchEvent;
+    match.append(full);
+    this.hooks.onEvent(match, full);
+    return full;
+  }
+
+  private end(match: MatchRecord, reason: EventOf<'match_ended'>['reason']): void {
+    match.rewindToWholeHands();
+    this.emit(match, { type: 'match_ended', reason });
+    match.setStatus(reason);
+    this.hooks.onStatus();
+  }
+
+  private async play(match: MatchRecord): Promise<void> {
+    const abort = new AbortController();
+    this.current = { match, abort };
+    const { signal } = abort;
+    if (match.status === 'paused') this.closeGate();
+    else match.setStatus('running');
+    const firstHand = match.rewindToWholeHands();
+    this.hooks.onStatus();
+
+    for (let hand = firstHand; hand < match.settings.pairs * 2; hand++) await this.playHand(match, hand, signal);
+    this.end(match, 'finished');
+  }
+
+  private async playHand(match: MatchRecord, index: number, signal: AbortSignal): Promise<void> {
+    const { settings } = match;
+    const deal = index >> 1;
+    const leg = (index & 1) as Leg;
+    const button = (deal % 2) as Seat;
+    const seats: [Side, Side] = leg === 0 ? ['A', 'B'] : ['B', 'A'];
+    const dealSeed = deriveSeed(match.seed, `deal:${deal}`);
+    const cards = layOut(shuffledDeck(dealSeed), button);
+    const hand = new Hand({ deal: cards, button, stacks: [settings.stack, settings.stack], blinds: settings.blinds });
+    const past: { seat: Seat; street: Street; text: string; decision: Decision }[] = [];
+    const broadcast = settings.pace === 'broadcast';
+
+    await this.passGateWithoutPermit(signal);
+    this.emit(match, {
+      type: 'hand_started', hand: index, deal, leg, button, seats, stacks: [...hand.stacks], commitment: commitTo(dealSeed),
+    });
+    for (const step of hand.start()) this.emitStep(match, step);
+    this.emit(match, { type: 'dealt' });
+
+    while (!hand.over) {
+      await this.passGate(signal);
+      const seat = hand.toAct!;
+      const rival: Seat = seat === 0 ? 1 : 0;
+      const player = playerById(settings.players[seats[seat]]);
+      const legal = hand.legal(seat);
+      const menu = buildMenu(hand);
+      this.emit(match, { type: 'turn', seat, toCall: legal.call, menu: menu.map(({ id, label }) => ({ id, label })) });
+
+      const started = Date.now();
+      let decision = await this.ask(match, signal, () => decide(player, {
+        mode: settings.mode, hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
+        blinds: settings.blinds, pot: hand.pot, toCall: legal.call,
+        myStack: hand.stacks[seat], myBet: hand.bets[seat], rivalStack: hand.stacks[rival], rivalBet: hand.bets[rival],
+        history: past.map((p): PastAction => ({
+          street: p.street, who: p.seat === seat ? 'you' : 'opponent', text: p.text,
+          // Only a gesture the player actually chose counts as a tell.
+          gesture: p.decision.source === 'fallback' || p.decision.gestureDefaulted ? null : p.decision.gesture,
+        })),
+        menu,
+      }, {
+        engine: this.engine, timeoutMs: settings.timeoutMs, temperature: settings.temperature,
+        seed: deriveSeed(match.seed, `decision:${index}:${past.length}`), signal,
+      }));
+      signal.throwIfAborted();
+      if (broadcast) await sleep(Math.max(0, BROADCAST_DECISION_MS - (Date.now() - started)), undefined, { signal });
+
+      const street = hand.street;
+      let steps: HandStep[];
+      try {
+        steps = hand.act(seat, decision.item.action);
+      } catch (error) {
+        if (!(error instanceof IllegalAction)) throw error;
+        decision = {
+          ...decision, item: fallbackItem(menu), gesture: 'hold_still', gestureDefaulted: undefined,
+          source: 'fallback', cause: 'illegal_action', detail: error.message,
+        };
+        steps = hand.act(seat, decision.item.action);
+      }
+
+      for (const step of steps) {
+        if (step.type !== 'acted') { this.emitStep(match, step); continue; }
+        past.push({ seat, street, text: inWords(step), decision });
+        const event = this.emit(match, {
+          type: 'decision', seat, action: step.action, amount: step.amount, to: step.to, allIn: step.allIn,
+          gesture: decision.gesture, source: decision.source,
+          ...(decision.cause && { cause: decision.cause, detail: decision.detail }),
+          ...(decision.gestureDefaulted && { gestureDefaulted: true }),
+          latencyMs: decision.latencyMs,
+        });
+        match.trace({ seq: event.seq, hand: index, player: player.id, ...decision.trace });
+      }
+    }
+
+    match.keepSecret({ hand: index, dealSeed, hole: cards.hole, shown: hand.shown });
+    const net: [number, number] = [hand.stacks[0] - settings.stack, hand.stacks[1] - settings.stack];
+    this.emit(match, { type: 'hand_ended', net, stacks: [...hand.stacks] });
+    if (leg === 1) {
+      const out = match.events.findLast((e): e is EventOf<'hand_ended'> => e.type === 'hand_ended' && e.seq < match.events.at(-1)!.seq)!;
+      // On the way out side A sat in seat 0; on the way back it sat in seat 1.
+      const a = out.net[0] + net[1];
+      this.emit(match, { type: 'pair_ended', deal, net: { A: a, B: 0 - a } });
+      this.hooks.onReveal(match, deal);
+    }
+    this.hooks.onStatus();
+    if (broadcast) await sleep(BROADCAST_HAND_MS, undefined, { signal });
+  }
+
+  /** Ask for a decision. If the model cannot be reached at all, pause and ask again once somebody resumes the match. */
+  private async ask(match: MatchRecord, signal: AbortSignal, question: () => Promise<Decision>): Promise<Decision> {
+    for (;;) {
+      try {
+        return await question();
+      } catch (error) {
+        if (!(error instanceof ModelUnavailable)) throw error;
+        this.trouble = error.message;
+        this.permits = 0;
+        if (match.status === 'paused') this.hooks.onStatus();
+        else this.pause(match.id);
+        await this.passGate(signal);
+        this.trouble = null;
+      }
+    }
+  }
+
+  /** A paused match also waits between hands, without using up a step. */
+  private async passGateWithoutPermit(signal: AbortSignal): Promise<void> {
+    const before = this.permits;
+    if (this.gate && before === 0) { await this.passGate(signal); this.permits++; }
+    signal.throwIfAborted();
+  }
+
+  private emitStep(match: MatchRecord, step: Exclude<HandStep, { type: 'acted' }> | HandStep): void {
+    switch (step.type) {
+      case 'blind': this.emit(match, { type: 'blind', seat: step.seat, kind: step.kind, amount: step.amount }); break;
+      case 'board': this.emit(match, { type: 'board', street: step.street, cards: step.cards }); break;
+      case 'refund': this.emit(match, { type: 'refund', seat: step.seat, amount: step.amount }); break;
+      // Who showed what is a secret until the deal has been played both ways.
+      case 'showdown': this.emit(match, { type: 'showdown' }); break;
+      case 'award': this.emit(match, { type: 'award', amounts: step.amounts, by: step.by }); break;
+      case 'acted': break;
+    }
+  }
+}
+
+function inWords(step: Extract<HandStep, { type: 'acted' }>): string {
+  const allIn = step.allIn ? ', all-in' : '';
+  switch (step.action) {
+    case 'fold': return 'folded';
+    case 'check': return 'checked';
+    case 'call': return `called ${step.amount}${allIn}`;
+    case 'bet': return `bet ${step.to}${allIn}`;
+    case 'raise': return `raised to ${step.to}${allIn}`;
+  }
+}

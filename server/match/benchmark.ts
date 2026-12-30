@@ -1,0 +1,158 @@
+import {
+  BIG_BLIND, type Benchmark, type BenchmarkRow, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
+} from '../../shared/protocol.ts';
+import { seating } from '../../shared/players.ts';
+
+/** Fewer completed pairs than this and we show no range: the interval would be mostly guesswork. */
+export const MIN_PAIRS_FOR_RANGE = 10;
+
+/** Two-sided 95% critical values of Student's t for 1 to 30 degrees of freedom. */
+const T95 = [
+  12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131,
+  2.12, 2.11, 2.101, 2.093, 2.086, 2.08, 2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042,
+];
+export function tCritical(df: number): number {
+  if (df <= 30) return T95[df - 1];
+  // Interpolating on 1/df between the standard table rows is accurate to three decimals.
+  const rows: [number, number][] = [[30, 2.042], [40, 2.021], [60, 2.0], [120, 1.98], [Infinity, 1.96]];
+  for (let i = 1; i < rows.length; i++) {
+    const [lo, tLo] = rows[i - 1];
+    const [hi, tHi] = rows[i];
+    if (df <= hi) return tLo + ((tHi - tLo) * (1 / lo - 1 / df)) / (1 / lo - 1 / hi);
+  }
+  return 1.96;
+}
+
+/**
+ * Net big blinds per 100 hands from completed pairs, with a 95% range when there are enough of them.
+ * The pair is the unit of evidence: its two hands share a deck, so they are not independent.
+ * `pairs` holds side A's average result per hand in big blinds for each pair.
+ */
+export function score(pairs: number[]): { net: number | null; range: Range | null } {
+  const n = pairs.length;
+  if (n === 0) return { net: null, range: null };
+  const mean = pairs.reduce((a, b) => a + b, 0) / n;
+  const net = mean * 100;
+  if (n < MIN_PAIRS_FOR_RANGE) return { net, range: null };
+  const variance = pairs.reduce((sum, x) => sum + (x - mean) ** 2, 0) / (n - 1);
+  if (variance === 0) return { net, range: null };
+  const half = tCritical(n - 1) * Math.sqrt(variance / n) * 100;
+  return { net, range: { low: net - half, high: net + half } };
+}
+
+export function quantile(sorted: number[], q: number): number | null {
+  if (!sorted.length) return null;
+  const at = (sorted.length - 1) * q;
+  const low = Math.floor(at);
+  const high = Math.ceil(at);
+  return Math.round(sorted[low] + (sorted[high] - sorted[low]) * (at - low));
+}
+
+export interface Ledger {
+  hands: number;
+  /** Completed pairs, as side A's average big blinds per hand. */
+  pairs: number[];
+  latencies: Record<Side, number[]>;
+  tally: Record<Side, SideTally>;
+}
+
+const emptyTally = (): SideTally => ({
+  decisions: 0, accepted: 0, fallbacks: 0, causes: {}, gestures: {}, gesturesDefaulted: 0, medianMs: null, p90Ms: null,
+});
+
+export const emptyLedger = (): Ledger => ({
+  hands: 0, pairs: [], latencies: { A: [], B: [] }, tally: { A: emptyTally(), B: emptyTally() },
+});
+
+/** Read a match's public record into the numbers the benchmark needs. */
+export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLedger()): Ledger {
+  let seats: [Side, Side] = ['A', 'B'];
+  for (const e of events) {
+    if (e.type === 'hand_started') seats = e.seats;
+    else if (e.type === 'decision') {
+      const side = seats[e.seat];
+      const tally = into.tally[side];
+      tally.decisions++;
+      if (e.source === 'fallback') {
+        tally.fallbacks++;
+        if (e.cause) tally.causes[e.cause] = (tally.causes[e.cause] ?? 0) + 1;
+      } else {
+        tally.accepted++;
+        tally.gestures[e.gesture] = (tally.gestures[e.gesture] ?? 0) + 1;
+        if (e.gestureDefaulted) tally.gesturesDefaulted++;
+      }
+      into.latencies[side].push(e.latencyMs);
+    } else if (e.type === 'hand_ended') into.hands++;
+    else if (e.type === 'pair_ended') into.pairs.push(e.net.A / BIG_BLIND / 2);
+  }
+  return into;
+}
+
+/** Just the deals that were played from both seats, so every number in a row describes the same hands. */
+function completedPairs(events: MatchEvent[]): MatchEvent[] {
+  const done = new Set(events.flatMap((e) => (e.type === 'pair_ended' ? [e.deal] : [])));
+  let deal = -1;
+  return events.filter((e) => {
+    if (e.type === 'hand_started') deal = e.deal;
+    return done.has(deal);
+  });
+}
+
+export function closeLedger(ledger: Ledger): Record<Side, SideTally> {
+  for (const side of ['A', 'B'] as const) {
+    const sorted = [...ledger.latencies[side]].sort((a, b) => a - b);
+    ledger.tally[side].medianMs = quantile(sorted, 0.5);
+    ledger.tally[side].p90Ms = quantile(sorted, 0.9);
+  }
+  return ledger.tally;
+}
+
+export interface MatchForBenchmark {
+  mode: 'poker' | 'tells';
+  players: Record<Side, PlayerId>;
+  events: MatchEvent[];
+}
+
+/** One row per matchup and mode. A matchup always reads the same way round, whoever took which side. */
+export function benchmark(matches: MatchForBenchmark[]): Benchmark {
+  const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players'>; ledger: Ledger; matches: number }>();
+  for (const match of matches) {
+    const flip = seating(match.players.A, match.players.B) > 0;
+    const players = flip ? { A: match.players.B, B: match.players.A } : match.players;
+    const key = `${match.mode}|${players.A}|${players.B}`;
+    let group = groups.get(key);
+    if (!group) groups.set(key, (group = { row: { mode: match.mode, players }, ledger: emptyLedger(), matches: 0 }));
+    const ledger = readLedger(completedPairs(match.events));
+    if (!ledger.pairs.length) continue;
+    group.matches++;
+    const [a, b]: [Side, Side] = flip ? ['B', 'A'] : ['A', 'B'];
+    group.ledger.hands += ledger.hands;
+    group.ledger.pairs.push(...ledger.pairs.map((p) => (flip ? -p : p)));
+    group.ledger.latencies.A.push(...ledger.latencies[a]);
+    group.ledger.latencies.B.push(...ledger.latencies[b]);
+    merge(group.ledger.tally.A, ledger.tally[a]);
+    merge(group.ledger.tally.B, ledger.tally[b]);
+  }
+  const rows = [...groups.values()]
+    .filter((g) => g.ledger.pairs.length > 0)
+    .map(({ row, ledger, matches: count }): BenchmarkRow => {
+      const { net, range } = score(ledger.pairs);
+      return {
+        ...row, matches: count, pairs: ledger.pairs.length, hands: ledger.hands,
+        netBbPer100: net ?? 0, range, pairResults: ledger.pairs, tally: closeLedger(ledger),
+      };
+    });
+  rows.sort((x, y) => (x.mode === y.mode ? 0 : x.mode === 'poker' ? -1 : 1) || seating(x.players.A, y.players.A) || seating(x.players.B, y.players.B));
+  return { minPairsForRange: MIN_PAIRS_FOR_RANGE, rows };
+}
+
+function merge(into: SideTally, from: SideTally): void {
+  into.decisions += from.decisions;
+  into.accepted += from.accepted;
+  into.fallbacks += from.fallbacks;
+  into.gesturesDefaulted += from.gesturesDefaulted;
+  for (const key of ['causes', 'gestures'] as const) {
+    const target = into[key] as Record<string, number>;
+    for (const [k, v] of Object.entries(from[key])) target[k] = (target[k] ?? 0) + (v as number);
+  }
+}

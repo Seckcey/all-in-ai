@@ -1,0 +1,80 @@
+import { useEffect } from 'preact/hooks';
+import { MODE_LABELS } from '../../../shared/protocol.ts';
+import { go, link, page, panel, status, viewer, type Panel } from '../state.ts';
+import { LEGS } from '../words.ts';
+import { Band } from './band.tsx';
+import { BenchmarkPage } from './benchmark.tsx';
+import { Controls } from './controls.tsx';
+import { Chart, Lever, Log, Table } from './icons.tsx';
+import { HandLog } from './log.tsx';
+import { CarriageWindow } from './window.tsx';
+
+const toggle = (which: Panel) => () => { panel.value = panel.value === which ? null : which; };
+const local = (to: 'table' | 'benchmark') => (e: MouseEvent) => {
+  if (e.metaKey || e.ctrlKey) return;
+  e.preventDefault();
+  go(to);
+};
+
+function Service() {
+  const summary = viewer.summary.value;
+  const table = viewer.table.value;
+  const trouble = viewer.running.value ? status.value?.engine.trouble : null;
+  return (
+    <p class="service">
+      {link.value === 'lost' && <span class="warned"><i class="lamp bad" />Reconnecting</span>}
+      {trouble && link.value !== 'lost' && <span class="warned"><i class="lamp bad" />{trouble}</span>}
+      {viewer.failed.value && <span>{viewer.failed.value}</span>}
+      {summary && <><b>Match {summary.number}</b><span>{MODE_LABELS[summary.settings.mode]}</span></>}
+      {summary && table.hand >= 0 && <span>Deal {table.deal + 1} of {summary.settings.pairs}, {LEGS[table.leg]}</span>}
+    </p>
+  );
+}
+
+function Doors() {
+  return <>
+    <a href="/" onClick={local('table')} aria-current={page.value === 'table' ? 'page' : undefined}><Table />Table</a>
+    <a href="/benchmark" onClick={local('benchmark')} aria-current={page.value === 'benchmark' ? 'page' : undefined}><Chart />Benchmark</a>
+    <button type="button" onClick={toggle('log')} aria-expanded={panel.value === 'log'}><Log />Hand log</button>
+    <button type="button" onClick={toggle('controls')} aria-expanded={panel.value === 'controls'}><Lever />Controls</button>
+  </>;
+}
+
+export function App() {
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest('input, select, textarea, [contenteditable]')) return;
+      if (e.key === 'Escape' && panel.value) { panel.value = null; return; }
+      if (page.value !== 'table') return;
+      const act: Record<string, () => void> = {
+        ' ': () => viewer.toggle(), ArrowRight: () => viewer.step(1), ArrowLeft: () => viewer.step(-1), l: () => viewer.goLive(),
+        c: () => { viewer.peek.value = !viewer.peek.value; }, h: toggle('log'),
+      };
+      const run = act[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      if (!run || (e.key === ' ' && (e.target as HTMLElement).closest('button, a'))) return;
+      e.preventDefault();
+      run();
+    };
+    addEventListener('keydown', keys);
+    return () => removeEventListener('keydown', keys);
+  }, []);
+
+  const showing = page.value;
+  return (
+    <div class="page">
+    <div class={`car ${showing}`}>
+      <header class="roof">
+        <a class="wordmark" href="/" onClick={local('table')}>Model Poker</a>
+        {showing === 'table' && <Service />}
+        <nav class="doors" aria-label="Main"><Doors /></nav>
+      </header>
+      {/* The table stays put behind the benchmark, so coming back to it is instant. */}
+      <CarriageWindow />
+      {showing === 'table' ? <Band /> : <BenchmarkPage />}
+      <nav class="tabbar" aria-label="Main"><Doors /></nav>
+    </div>
+    {panel.value === 'log' && <HandLog />}
+    {panel.value === 'controls' && <Controls />}
+    </div>
+  );
+}

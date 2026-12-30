@@ -1,0 +1,27 @@
+name: opus-poker
+
+services:
+  app:
+    build: .
+    image: opus-poker
+    restart: unless-stopped
+    init: true
+    ports:
+      # host address : host port : container port
+      - "${BIND:-127.0.0.1}:${HOST_PORT:-14456}:3000"
+    environment:
+      CONTROLLER_KEY: ${CONTROLLER_KEY:?Copy .env.example to .env and set CONTROLLER_KEY}
+      DECISION_TIMEOUT_MS: ${DECISION_TIMEOUT_MS:-60000}
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    logging:
+      driver: json-file
+      options: { max-size: 5m, max-file: "3" }
+
+volumes:
+  data:

@@ -1,0 +1,268 @@
+import { computed, signal } from '@preact/signals';
+import type { Benchmark, MatchDocument, MatchSummary, Reveal, Seat, ServerStatus, Side, StreamMessage } from '../../shared/protocol.ts';
+import { pairOf } from '../../shared/players.ts';
+import { coloursOf } from './art/palette.ts';
+import { emptyTable, GESTURE_SECONDS, Timeline, type Beat } from './replay/timeline.ts';
+
+export type Page = 'table' | 'benchmark';
+export type Panel = 'log' | 'controls';
+
+export const page = signal<Page>('table');
+export const panel = signal<Panel | null>(null);
+export const status = signal<ServerStatus | null>(null);
+/** Whether news from the server is getting through. */
+export const link = signal<'connecting' | 'open' | 'lost'>('connecting');
+export const benchmark = signal<Benchmark | null>(null);
+
+export const matches = computed<MatchSummary[]>(() => status.value?.matches ?? []);
+export const current = computed(() => status.value?.current ?? null);
+
+/** A place in a match that a link can point at. */
+export interface Moment { event: number; at: number; cards: boolean }
+
+/**
+ * What this visitor is watching. Playback belongs to the visitor alone: pausing or rewinding here
+ * never touches the match on the server, and a live match keeps arriving in the background.
+ */
+class Viewer {
+  readonly summary = signal<MatchSummary | null>(null);
+  readonly beat = signal<Beat | null>(null);
+  /** Within a decision the gesture comes first, then the chips or cards move. */
+  readonly acting = signal(true);
+  readonly playing = signal(true);
+  /** Keeping up with a match as it happens. */
+  readonly live = signal(false);
+  readonly speed = signal(1);
+  readonly peek = signal(false);
+  readonly reveals = signal<ReadonlyMap<number, Reveal>>(new Map());
+  /** Goes up whenever the timeline grows, for anything that draws all of it. */
+  readonly length = signal(0);
+  readonly failed = signal<string | null>(null);
+  timeline = new Timeline();
+  time = 0;
+  /** Set when the visitor picked a match themselves, so a new one does not pull them away. */
+  private pinned = false;
+  private loading: string | null = null;
+  private readonly watchers = new Set<() => void>();
+
+  readonly table = computed(() => this.beat.value?.after ?? emptyTable());
+  readonly id = computed(() => this.summary.value?.id ?? null);
+  readonly running = computed(() => this.id.value !== null && this.id.value === current.value);
+
+  async open(id: string, options: { moment?: Moment; pinned?: boolean } = {}): Promise<void> {
+    this.pinned = options.pinned ?? false;
+    if (this.loading === id && !options.moment) return;
+    this.loading = id;
+    try {
+      const response = await fetch(`/api/matches/${encodeURIComponent(id)}`);
+      if (this.loading !== id) return;
+      if (!response.ok) { this.failed.value = response.status === 404 ? 'That match does not exist.' : 'The match could not be loaded.'; return; }
+      const doc = await response.json() as MatchDocument;
+      this.failed.value = null;
+      this.show(doc, options.moment);
+    } catch {
+      this.failed.value = 'The match could not be loaded. Check the connection and try again.';
+    } finally {
+      if (this.loading === id) this.loading = null;
+    }
+  }
+
+  private show(doc: MatchDocument, moment?: Moment): void {
+    const same = this.id.peek() === doc.summary.id;
+    this.timeline = new Timeline(doc.events);
+    this.summary.value = doc.summary;
+    this.reveals.value = new Map(doc.reveals.map((r) => [r.hand, r]));
+    this.length.value++;
+    const on = doc.summary.status === 'running' || doc.summary.status === 'paused';
+    if (moment) {
+      const beat = this.timeline.bySeq(moment.event) ?? this.timeline.beats.at(-1);
+      this.peek.value = moment.cards;
+      this.live.value = false;
+      this.playing.value = false;
+      this.time = (beat?.start ?? 0) + moment.at;
+    } else if (same && !this.live.peek()) {
+      this.time = Math.min(this.time, this.timeline.duration);
+    } else {
+      this.live.value = on;
+      this.playing.value = true;
+      this.time = on ? (this.timeline.beats.at(-1)?.start ?? 0) : 0;
+    }
+    this.settle();
+  }
+
+  receive(message: StreamMessage): void {
+    if (message.type === 'event' && message.match === this.id.peek()) {
+      const end = this.timeline.duration;
+      const last = this.timeline.beats.at(-1)?.event.seq ?? -1;
+      if (message.event.seq > last + 1) { void this.open(message.match, { pinned: this.pinned }); return; }
+      this.timeline.append(message.event);
+      // Somebody waiting at the edge, perhaps for a slow model, goes straight into what happens next.
+      if (this.time > end) this.time = Math.min(end, this.timeline.duration);
+      this.length.value++;
+    } else if (message.type === 'reveal' && message.match === this.id.peek()) {
+      this.reveals.value = new Map([...this.reveals.peek(), ...message.reveals.map((r) => [r.hand, r] as const)]);
+    } else if (message.type === 'status') {
+      const mine = message.status.matches.find((m) => m.id === this.id.peek());
+      if (mine) this.summary.value = mine;
+      const { current: now, matches: all } = message.status;
+      if (now && now !== this.id.peek() && !this.pinned) void this.open(now);
+      else if (!this.id.peek() && !this.loading && all.length) void this.open(all.at(-1)!.id);
+    }
+  }
+
+  /** Reload after a dropped connection, in case something was missed. */
+  refresh(): void {
+    const id = this.id.peek();
+    if (id && (this.summary.peek()?.status === 'running' || this.summary.peek()?.status === 'paused')) void this.open(id, { pinned: this.pinned });
+  }
+
+  advance(dt: number): void {
+    const end = this.timeline.duration;
+    const last = this.timeline.beats.at(-1);
+    if (!last || !this.playing.peek()) return;
+    if (this.live.peek()) {
+      // Play at normal speed while there is a little to catch up on, faster when there is a lot.
+      const behind = end - this.time;
+      this.time += dt * (behind > 16 ? 3 : behind > 8 ? 1.6 : behind > 5 ? 1.2 : 1);
+    } else {
+      this.time += dt * this.speed.peek();
+      if (this.time >= end) {
+        this.time = end;
+        if (this.running.peek()) this.live.value = true;
+        else if (last.event.type === 'match_ended') this.playing.value = false;
+      }
+    }
+    this.settle();
+  }
+
+  private settle(): void {
+    const found = this.timeline.at(this.time);
+    const beat = found?.beat ?? null;
+    if (beat !== this.beat.peek()) this.beat.value = beat;
+    this.acting.value = !beat || beat.event.type !== 'decision' || found!.into >= GESTURE_SECONDS;
+    for (const watch of this.watchers) watch();
+  }
+
+  /** Called whenever the playhead moves, without going through a re-render. */
+  watch(fn: () => void): () => void {
+    this.watchers.add(fn);
+    fn();
+    return () => this.watchers.delete(fn);
+  }
+
+  seek(time: number, keepPlaying = false): void {
+    this.time = Math.max(0, Math.min(time, this.timeline.duration - 0.001));
+    this.live.value = false;
+    if (!keepPlaying) this.playing.value = false;
+    this.settle();
+  }
+
+  /** Stop on a whole move: far enough in that a gesture has unfolded or an action has landed. */
+  step(by: 1 | -1): void {
+    const beat = this.beat.peek();
+    const stop = by === 1 ? this.timeline.next(beat ? beat.start : this.time) : this.timeline.previous(beat ? beat.start : this.time);
+    if (stop) this.seek(stop.start + (stop.event.type === 'decision' ? 0.85 : Math.max(0, stop.length - 0.1)));
+  }
+
+  toHand(index: number): void {
+    const hand = this.timeline.hands[Math.max(0, Math.min(index, this.timeline.hands.length - 1))];
+    if (hand) this.seek(hand.start + 0.01, this.playing.peek());
+  }
+
+  toggle(): void {
+    if (this.playing.peek()) { this.playing.value = false; this.live.value = false; return; }
+    if (this.time >= this.timeline.duration - 0.01 && !this.running.peek()) this.time = 0;
+    this.playing.value = true;
+  }
+
+  goLive(): void {
+    if (!this.running.peek()) { const id = current.peek(); if (id) void this.open(id); return; }
+    this.pinned = false;
+    this.live.value = true;
+    this.playing.value = true;
+    this.time = Math.max(this.time, this.timeline.beats.at(-1)?.start ?? 0);
+    this.settle();
+  }
+
+  /** How far through the match the playhead is, 0 to 1. */
+  progress(): number {
+    const beat = this.beat.peek();
+    const total = (this.summary.peek()?.settings.pairs ?? 1) * 2;
+    if (!beat || beat.after.hand < 0) return 0;
+    const span = this.timeline.handOf(beat);
+    const inside = span ? Math.min(1, (this.time - span.start) / Math.max(0.1, span.end - span.start)) : 0;
+    return Math.min(1, (beat.after.hand + inside) / total);
+  }
+
+  moment(): string {
+    const id = this.id.peek(), found = this.timeline.at(this.time);
+    if (!id || !found) return location.origin;
+    const url = new URL(`/match/${id}`, location.origin);
+    url.searchParams.set('event', String(found.beat.event.seq));
+    url.searchParams.set('at', found.into.toFixed(2));
+    if (this.peek.peek()) url.searchParams.set('cards', '1');
+    return url.href;
+  }
+}
+
+export const viewer = new Viewer();
+
+/** Who sits where, with a colour each. Two players of the same kind still get different colours. */
+export function sideOf(seat: Seat, seats: [Side, Side] = viewer.table.value.seats) {
+  const side = seats[seat];
+  const players = viewer.summary.value?.settings.players ?? { A: 'qwen2.5:1.5b', B: 'llama3.2:1b' };
+  const pair = pairOf(players);
+  return { side, player: pair[side], colour: coloursOf(pair.A.character, pair.B.character)[side === 'A' ? 0 : 1] };
+}
+
+export async function loadBenchmark(): Promise<void> {
+  try {
+    const response = await fetch('/api/benchmark');
+    if (response.ok) benchmark.value = await response.json() as Benchmark;
+  } catch { /* The page keeps showing the last results and tries again with the next status. */ }
+}
+
+let source: EventSource | null = null;
+
+/** Listen to the server. The browser reconnects by itself; what was missed is fetched afterwards. */
+export function connect(): void {
+  source?.close();
+  source = new EventSource('/api/stream');
+  let dropped = false;
+  source.onopen = () => {
+    link.value = 'open';
+    if (dropped) viewer.refresh();
+    dropped = false;
+  };
+  source.onerror = () => { link.value = 'lost'; dropped = true; };
+  source.onmessage = (e) => {
+    const message = JSON.parse(e.data as string) as StreamMessage;
+    if (message.type === 'status') {
+      const pairs = (s: ServerStatus | null) => s?.matches.reduce((n, m) => n + m.pairsDone, 0) ?? -1;
+      const changed = pairs(message.status) !== pairs(status.peek());
+      status.value = message.status;
+      if (changed) void loadBenchmark();
+    }
+    viewer.receive(message);
+  };
+}
+
+/** Read the address bar: /match/<id>?event=10&at=0.8&cards=1, or /benchmark. */
+export function openFromAddress(): void {
+  const parts = location.pathname.split('/').filter(Boolean);
+  page.value = parts[0] === 'benchmark' ? 'benchmark' : 'table';
+  if (parts[0] !== 'match' || !parts[1]) return;
+  const q = new URLSearchParams(location.search);
+  const moment = q.has('event')
+    ? { event: Number(q.get('event')) || 0, at: Math.max(0, Math.min(30, Number(q.get('at')) || 0)), cards: q.get('cards') === '1' }
+    : undefined;
+  void viewer.open(parts[1], { moment, pinned: true });
+}
+
+export function go(to: Page, match?: string): void {
+  page.value = to;
+  panel.value = null;
+  const path = to === 'benchmark' ? '/benchmark' : match ? `/match/${match}` : '/';
+  if (location.pathname + location.search !== path) history.pushState(null, '', path);
+  if (match) void viewer.open(match, { pinned: true });
+}

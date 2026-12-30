@@ -1,0 +1,183 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { GESTURES, MODE_LABELS, MODES, type BenchmarkRow, type Gesture, type MatchSummary, type Mode, type Side, type SideTally } from '../../../shared/protocol.ts';
+import { pairOf } from '../../../shared/players.ts';
+import { coloursOf } from '../art/palette.ts';
+import { benchmark, go, loadBenchmark, matches } from '../state.ts';
+import { DONE, plural, seconds } from '../words.ts';
+import { Download, GestureSign, Play } from './icons.tsx';
+import { versus } from './log.tsx';
+
+const thousands = (n: number) => Math.round(Math.abs(n)).toLocaleString('en-US');
+const withSign = (n: number) => (Math.round(n) === 0 ? '0' : `${n > 0 ? '+' : '−'}${thousands(n)}`);
+
+const ABOUT: Record<Mode, string> = {
+  poker: 'Gestures are only for the audience.',
+  tells: 'Each model is told what the other one did with its hands.',
+};
+
+export function BenchmarkPage() {
+  useEffect(() => { void loadBenchmark(); }, []);
+  const data = benchmark.value;
+  return (
+    <main class="station">
+      <div class="posters">
+        {MODES.map((mode) => {
+          const rows = data?.rows.filter((r) => r.mode === mode) ?? [];
+          return (
+            <section key={mode} class={`poster ${mode}`} aria-label={MODE_LABELS[mode]}>
+              <header><h2>{MODE_LABELS[mode]}</h2><p>{ABOUT[mode]}</p></header>
+              {rows.map((r) => <Matchup key={`${r.players.A}|${r.players.B}`} row={r} need={data!.minPairsForRange} />)}
+              {!rows.length && <p class="empty">No completed pairs in this mode yet.</p>}
+            </section>
+          );
+        })}
+      </div>
+      <Matches />
+      <section class="rules">
+        <h2>How it is scored</h2>
+        <p>Every hand starts with 200 chips each and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good cards help both of them equally.</p>
+        <p>One pair gives one result: the average of its two hands. The score is the mean of those results, shown per 100 hands. The 95% range uses Student’s t across pairs and appears once there are {data?.minPairsForRange ?? 10}. Hands without their return leg do not count.</p>
+        <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out.</p>
+      </section>
+    </main>
+  );
+}
+
+function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
+  const { A: a, B: b } = pairOf(row.players);
+  const [ca, cb] = coloursOf(a.character, b.character);
+  const ahead: Side = row.netBbPer100 >= 0 ? 'A' : 'B';
+  const leader = ahead === 'A' ? a : b;
+  const even = Math.round(row.netBbPer100) === 0;
+  const share = (t: SideTally) => Math.max(...GESTURES.map((g) => (t.gestures[g] ?? 0) / (t.accepted || 1)));
+  const top = Math.max(share(row.tally.A), share(row.tally.B), 0.01) * 100;
+  const settled = row.range && (row.range.low > 0 || row.range.high < 0);
+  return (
+    <article class="matchup">
+      <div class="headline">
+        <h3>{a.name} <span>against</span> {b.name}</h3>
+        <p>{plural(row.pairs, 'pair')}, {plural(row.hands, 'hand')}</p>
+      </div>
+      <p class="result">
+        <b>{even ? 'Even' : `${leader.name} +${thousands(row.netBbPer100)}`}</b> big blinds per 100 hands
+        <span>{row.range
+          ? `95% range ${withSign(ahead === 'A' ? row.range.low : -row.range.high)} to ${withSign(ahead === 'A' ? row.range.high : -row.range.low)}${settled ? '' : ', so it could still be either of them'}`
+          : row.pairs < need ? `Too early for a range: ${row.pairs} of ${need} pairs` : 'No range: every pair ended the same'}</span>
+      </p>
+      <Spread row={row} />
+      <table>
+        <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col">Median time</th><th scope="col">90% within</th><th scope="col">Decisions</th><th scope="col">Fallbacks</th></tr></thead>
+        <tbody>
+          {([['A', a, ca], ['B', b, cb]] as const).map(([side, p, colour]) => {
+            const t = row.tally[side];
+            return (
+              <tr key={side}>
+                <th scope="row"><i style={{ background: colour }} />{p.name}</th>
+                <td>{t.medianMs === null ? '–' : seconds(t.medianMs)}</td><td>{t.p90Ms === null ? '–' : seconds(t.p90Ms)}</td><td>{t.decisions}</td>
+                <td class={t.fallbacks ? 'warn' : ''} title={causes(t)}>{t.fallbacks}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <h4>How often each gesture was chosen</h4>
+      <div class="habits">{([['A', a, ca], ['B', b, cb]] as const).map(([side, p, colour]) => <Habits key={side} name={p.name} colour={colour} tally={row.tally[side]} top={top} />)}</div>
+    </article>
+  );
+}
+
+const causes = (t: SideTally) => Object.entries(t.causes).map(([k, n]) => `${k.replaceAll('_', ' ')}: ${n}`).join(', ') || undefined;
+
+/** How often each gesture was chosen. The bars share one scale, so the two players can be compared. */
+function Habits({ name, colour, tally, top }: { name: string; colour: string; tally: SideTally; top: number }) {
+  const total = tally.accepted || 1;
+  return (
+    <ul style={{ '--c': colour }} aria-label={`Gestures of ${name}`}>
+      {GESTURES.map((g: Gesture) => {
+        const share = Math.round(((tally.gestures[g] ?? 0) / total) * 100);
+        const says = `${name} ${DONE[g]}: ${share}% of decisions`;
+        return <li key={g} title={says} aria-label={says}><span class="column"><i style={{ height: `${(share / top) * 100}%` }} /></span><GestureSign gesture={g} /><small>{share}%</small></li>;
+      })}
+    </ul>
+  );
+}
+
+function nice(x: number): number {
+  const p = 10 ** Math.floor(Math.log10(x)), m = x / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+}
+
+/** Every pair as a dot, the mean as a marker and its range as a bar, on one line around zero. */
+function Spread({ row }: { row: BenchmarkRow }) {
+  const { A: a, B: b } = pairOf(row.players);
+  const [ca, cb] = coloursOf(a.character, b.character);
+  const values = row.pairResults.map((v) => v * 100);
+  const edge = nice(Math.max(100, ...values.map(Math.abs), Math.abs(row.range?.low ?? 0), Math.abs(row.range?.high ?? 0)) * 1.02);
+  // A's side of the line is on the left, like the seat plates.
+  const x = (v: number) => 50 - (v / edge) * 50;
+  const plot = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(540);
+  useEffect(() => {
+    const size = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    size.observe(plot.current!);
+    return () => size.disconnect();
+  }, []);
+  // Dots that would touch are stacked, so how many fit side by side depends on the room there is.
+  const apart = (11 / Math.max(width, 1)) * 100;
+  const lanes: number[] = [];
+  const dots = values.map((v, i) => ({ v, i })).sort((p, q) => p.v - q.v).map(({ v, i }) => {
+    const at = x(v);
+    let lane = lanes.findIndex((last) => Math.abs(last - at) >= apart);
+    if (lane < 0) lane = lanes.length < 5 ? lanes.length : i % 5;
+    lanes[lane] = at;
+    return { at, v, i, lane };
+  });
+  const says = (v: number) => (Math.round(v) === 0 ? 'even' : `${(v > 0 ? a : b).name} +${thousands(v)}`);
+  const ticks = [-1, -0.5, 0, 0.5, 1];
+  return (
+    <figure class="spread">
+      <div class="plot" ref={plot} role="img" aria-label={`Results of ${row.pairs} pairs. Mean: ${says(row.netBbPer100)} big blinds per 100 hands.`}>
+        {ticks.map((t) => <span key={t} class={`grid ${t === 0 ? 'zero' : ''}`} style={{ left: `${x(t * edge)}%` }} />)}
+        {row.range && <span class="range" style={{ left: `${x(row.range.high)}%`, right: `${100 - x(row.range.low)}%` }} />}
+        {dots.map((d) => (
+          <span key={d.i} class="dot" tabIndex={0} data-tip={`Deal ${d.i + 1}: ${says(d.v)}`} style={{ left: `${d.at}%`, bottom: `${8 + d.lane * 11}px`, '--c': Math.round(d.v) === 0 ? '#8d8468' : d.v > 0 ? ca : cb }} />
+        ))}
+        <span class="mean" style={{ left: `${x(row.netBbPer100)}%` }} data-tip={`Mean: ${says(row.netBbPer100)}`} />
+      </div>
+      <div class="axis">{ticks.map((t) => <span key={t} style={{ left: `${x(t * edge)}%` }}>{t === 0 ? 'Even' : `+${thousands(t * edge)}`}</span>)}</div>
+      <figcaption><span>{a.name} ahead</span><span>One dot per deal, black bar at the mean</span><span>{b.name} ahead</span></figcaption>
+    </figure>
+  );
+}
+
+const day = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const STATUS: Record<MatchSummary['status'], string> = { queued: 'Waiting', running: 'Playing now', paused: 'Paused', finished: 'Finished', stopped: 'Stopped early' };
+
+function Matches() {
+  const all = [...matches.value].reverse();
+  return (
+    <section class="services">
+      <h2>Matches</h2>
+      {!all.length ? <p class="empty">No matches have been played yet.</p> : (
+        <div class="scroller"><table>
+          <thead><tr><th scope="col">No.</th><th scope="col">Players</th><th scope="col">Mode</th><th scope="col">Pairs</th><th scope="col">Result per 100 hands</th><th scope="col">Fallbacks</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col"><span class="unseen">Open</span></th></tr></thead>
+          <tbody>
+            {all.map((m) => {
+              const { A: a, B: b } = pairOf(m.settings.players);
+              const net = m.netBbPer100;
+              return (
+                <tr key={m.id}>
+                  <td>{m.number}</td><th scope="row">{versus(m)}</th><td>{MODE_LABELS[m.settings.mode]}</td><td>{m.pairsDone} of {m.settings.pairs}</td>
+                  <td>{net === null ? '–' : Math.round(net) === 0 ? 'Even' : `${(net > 0 ? a : b).name} +${thousands(net)}`}</td>
+                  <td class={m.tally.A.fallbacks + m.tally.B.fallbacks ? 'warn' : ''}>{m.tally.A.fallbacks + m.tally.B.fallbacks}</td>
+                  <td>{day(m.createdAt)}</td><td>{STATUS[m.status]}</td>
+                  <td class="open"><button type="button" onClick={() => go('table', m.id)} disabled={!m.events}><Play />{m.status === 'running' ? 'Watch' : 'Replay'}</button><a href={`/api/matches/${m.id}/export`} download aria-label={`Download match ${m.number} as JSON`} title="Download as JSON"><Download /></a></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}

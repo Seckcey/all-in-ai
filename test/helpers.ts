@@ -1,0 +1,55 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GESTURES, type MatchSettings } from '../shared/protocol.ts';
+import { MatchStore } from '../server/match/store.ts';
+import { Table, type TableHooks } from '../server/match/table.ts';
+import type { Engine, ModelReply, ModelRequest } from '../server/players/engine.ts';
+import { SeededRandom } from '../server/poker/rng.ts';
+
+export const settings = (over: Partial<MatchSettings> = {}): MatchSettings => ({
+  players: { A: 'qwen2.5:1.5b', B: 'llama3.2:1b' }, mode: 'poker', pairs: 4, stack: 200, blinds: [1, 2],
+  timeoutMs: 1000, temperature: 0.8, pace: 'express', ...over,
+});
+
+export function tempDir(): { dir: string; clean: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), 'model-poker-test-'));
+  return { dir, clean: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+export const menuOf = (request: ModelRequest): string[] =>
+  (request.schema as { properties: { action: { enum: string[] } } }).properties.action.enum;
+
+export const reply = (text: string, ms = 5): ModelReply => ({ text, ms, promptTokens: 1, replyTokens: 1 });
+
+/** Stands in for a model: picks from the menu using only the request's seed, so runs are repeatable. */
+export class FakeEngine implements Engine {
+  readonly requests: ModelRequest[] = [];
+  before: (n: number) => void | Promise<void> = () => {};
+  answer: ((request: ModelRequest) => ModelReply) | null = null;
+
+  async chat(request: ModelRequest): Promise<ModelReply> {
+    this.requests.push(request);
+    await this.before(this.requests.length);
+    request.signal?.throwIfAborted();
+    if (this.answer) return this.answer(request);
+    const rng = new SeededRandom(String(request.seed));
+    return reply(JSON.stringify({ action: rng.pick(menuOf(request)), gesture: rng.pick(GESTURES) }));
+  }
+}
+
+const quiet: TableHooks = { onEvent() {}, onReveal() {}, onStatus() {} };
+
+export function open(dir: string, engine: Engine = new FakeEngine(), hooks: Partial<TableHooks> = {}) {
+  const store = new MatchStore(dir);
+  const table = new Table(store, engine, { ...quiet, ...hooks });
+  return { store, table };
+}
+
+export async function until(condition: () => boolean, what: string, ms = 8000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting until ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}

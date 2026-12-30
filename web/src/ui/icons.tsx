@@ -1,0 +1,67 @@
+import type { Gesture } from '../../../shared/protocol.ts';
+
+/** Station-sign pictograms, one per gesture. Drawn on a 48 unit square in the current colour. */
+export function GestureSign({ gesture }: { gesture: Gesture }) {
+  return <svg viewBox="0 0 48 48" class="sign-art" aria-hidden="true">{ART[gesture]}</svg>;
+}
+
+const ART: Record<Gesture, preact.JSX.Element> = {
+  look_at_cards: (
+    <g>
+      <path d="M24 5.500c7.500 0 13 5.200 15.500 8.500-2.500 3.300-8 8.500-15.500 8.500S11 17.300 8.500 14C11 10.700 16.500 5.500 24 5.500z" fill="currentColor" />
+      <circle cx="24" cy="14" r="5.600" fill="var(--sign)" /><circle cx="24" cy="14.800" r="2.900" fill="currentColor" />
+      <rect x="11.500" y="26" width="12.500" height="17.500" rx="2" fill="currentColor" transform="rotate(-9 18 35)" />
+      <rect x="24" y="26" width="12.500" height="17.500" rx="2" fill="currentColor" transform="rotate(9 30 35)" />
+    </g>
+  ),
+  tap_felt: (
+    <g>
+      <rect x="15" y="3.500" width="22" height="7" rx="1.800" fill="currentColor" />
+      <path d="M17 13h18a2 2 0 0 1 2 2v9.200a2.900 2.900 0 0 1-5.800 0 2.900 2.900 0 0 1-5.800 1.600 2.900 2.900 0 0 1-2.400.700v8.300a3 3 0 0 1-6 0V21.500l-2.700 2.100a2.700 2.700 0 0 1-3.500-4.100l5-5.300A2 2 0 0 1 17 13z" fill="currentColor" />
+      <path d="M11.300 35.200 7.500 32.500M28.700 35.200l3.800-2.700" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+      <rect x="5" y="40.500" width="38" height="4" rx="2" fill="currentColor" />
+    </g>
+  ),
+  count_chips: (
+    <g fill="currentColor">
+      <rect x="13" y="37.500" width="24" height="5.500" rx="2.200" /><rect x="11.500" y="30.500" width="24" height="5.500" rx="2.200" />
+      <rect x="13" y="23.500" width="24" height="5.500" rx="2.200" /><rect x="12" y="9" width="24" height="5.500" rx="2.200" transform="rotate(-14 24 12)" />
+      <path d="M41 24V11m-4.200 4L41 10.500 45.200 15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  ),
+  lean_back: (
+    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="13.500" cy="11" r="5.200" fill="currentColor" stroke="none" />
+      <path d="M17 21l7.500 13H36l4.500 8" stroke-width="6" />
+      <path d="M8.500 19 18 42h12" stroke-width="3" />
+      <path d="M22.500 23.500 32 25" stroke-width="4" />
+    </g>
+  ),
+  hold_still: (
+    <g fill="currentColor">
+      <circle cx="24" cy="12.500" r="6.300" />
+      <path d="M13 42V29.500A7.500 7.500 0 0 1 20.500 22h7a7.500 7.500 0 0 1 7.500 7.500V42z" />
+      <rect x="4.500" y="24" width="3.600" height="18" rx="1.800" /><rect x="39.900" y="24" width="3.600" height="18" rx="1.800" />
+    </g>
+  ),
+};
+
+const line = { fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
+const icon = (body: preact.ComponentChildren) => () => <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">{body}</svg>;
+
+export const Play = icon(<path d="M7.500 4.800v14.400L19.500 12z" fill="currentColor" stroke="currentColor" stroke-width="1.600" stroke-linejoin="round" />);
+export const Pause = icon(<g fill="currentColor"><rect x="6" y="4.500" width="4.200" height="15" rx="1.200" /><rect x="13.800" y="4.500" width="4.200" height="15" rx="1.200" /></g>);
+export const Next = icon(<g fill="currentColor"><path d="M5.500 5.200v13.600L15.500 12z" stroke="currentColor" stroke-width="1.400" stroke-linejoin="round" /><rect x="16.800" y="4.700" width="2.900" height="14.600" rx="1" /></g>);
+export const Previous = icon(<g fill="currentColor"><path d="M18.500 5.200v13.600L8.500 12z" stroke="currentColor" stroke-width="1.400" stroke-linejoin="round" /><rect x="4.300" y="4.700" width="2.900" height="14.600" rx="1" /></g>);
+export const Left = icon(<path d="M14.500 5.500 8 12l6.500 6.500" {...line} />);
+export const Right = icon(<path d="M9.500 5.500 16 12l-6.500 6.500" {...line} />);
+export const Close = icon(<path d="M6 6l12 12M18 6 6 18" {...line} />);
+export const Cards = icon(<g {...line} stroke-width="1.900"><rect x="4.200" y="5.500" width="9" height="13" rx="1.600" transform="rotate(-8 8.700 12)" /><path d="M14.800 5.700l3.600.600a1.600 1.600 0 0 1 1.300 1.800l-1.500 9a1.600 1.600 0 0 1-1.800 1.300l-1.600-.300" /></g>);
+export const Link = icon(<path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-.800.800M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l.800-.800" {...line} />);
+export const Check = icon(<path d="M5 12.500 10 17.500 19.500 7" {...line} />);
+export const Log = icon(<path d="M5 4.500h14v15l-2.300-1.600-2.400 1.600-2.300-1.600-2.300 1.600-2.400-1.600L5 19.500zM8.500 9h7M8.500 13h5" {...line} stroke-width="1.900" />);
+export const Chart = icon(<path d="M4.500 19.500h15M7.500 16v-4M12 16V6M16.500 16v-7" {...line} />);
+export const Table = icon(<path d="M3.500 10.500c0-2.500 3.800-4 8.500-4s8.500 1.500 8.500 4-3.800 4-8.500 4-8.500-1.500-8.500-4zM12 14.500v5M8.500 19.500h7" {...line} stroke-width="1.900" />);
+export const Lever = icon(<path d="M5 19.500h14M12 19.500V12M12 12l5-6M9 12h6" {...line} />);
+export const Download = icon(<path d="M12 4.500v10M7.800 11 12 15l4.200-4M5 19.500h14" {...line} />);
+export const Copy = icon(<g {...line} stroke-width="1.900"><rect x="8.500" y="8.500" width="11" height="11" rx="2" /><path d="M15.500 8.500V6.500a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></g>);

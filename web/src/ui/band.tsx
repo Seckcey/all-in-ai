@@ -1,0 +1,152 @@
+import { computed, signal } from '@preact/signals';
+import type { Seat } from '../../../shared/protocol.ts';
+import { emptyTable, type Table } from '../replay/timeline.ts';
+import { sideOf, status, viewer } from '../state.ts';
+import { board, cardText, DONE, did, NOW, seconds, why } from '../words.ts';
+import { fit, Flaps } from './flaps.tsx';
+import { Cards, Check, GestureSign, Left, Link, Next, Pause, Play, Previous, Right } from './icons.tsx';
+import { Journey, LineMap } from './linemap.tsx';
+import { PHONE } from './size.ts';
+
+/** The table as the audience sees it: chips have not moved while a player is still making their gesture. */
+export const seen = computed<Table>(() => {
+  const beat = viewer.beat.value;
+  return !beat ? emptyTable() : viewer.acting.value ? beat.after : beat.before;
+});
+
+const phone = matchMedia(PHONE);
+export const narrow = signal(phone.matches);
+phone.addEventListener('change', () => { narrow.value = phone.matches; });
+
+const flapName = (seat: Seat, t: Table) => { const { player } = sideOf(seat, t.seats); return player.kind === 'baseline' ? 'Baseline' : player.name; };
+
+function Departures() {
+  const beat = viewer.beat.value;
+  const columns = narrow.value ? 24 : 28;
+  const waiting = status.value?.engine.stalled && viewer.running.value && viewer.live.value;
+  const stuck = status.value?.engine.trouble && viewer.running.value && viewer.live.value;
+  const lines = stuck ? { now: ['Play is paused'], last: ['A model is out of reach'] }
+    : waiting ? { now: ['Waiting for the models'], last: ['No PC is running them'] }
+    : board(beat, viewer.acting.value, flapName);
+  return (
+    <div class="departures" role="status">
+      <span class="which">Now</span><Flaps text={lines.now} columns={columns} />
+      <span class="which">Last</span><Flaps text={lines.last} columns={columns} />
+    </div>
+  );
+}
+
+function Plate({ seat }: { seat: Seat }) {
+  const beat = viewer.beat.value;
+  const table = seen.value;
+  const { player, colour } = sideOf(seat, beat?.after.seats ?? table.seats);
+  const e = beat?.event;
+  const gesturing = e?.type === 'decision' && e.seat === seat && !viewer.acting.value;
+  const act = gesturing ? e : table.acts[seat];
+  const turn = e?.type === 'turn' && e.seat === seat;
+  const reveal = viewer.reveals.value.get(table.hand);
+  const open = reveal && (viewer.peek.value || table.showdown) && table.dealt;
+  const won = table.award && table.award.amounts[seat] > table.award.amounts[seat === 0 ? 1 : 0];
+
+  // Two lines: what the player did with chips and cards, and how they carried themselves while doing it.
+  const last = act && !gesturing ? did(act) : null;
+  let line = table.hand < 0 ? 'Ready to play' : table.button === seat ? 'On the button' : 'In the big blind';
+  let manner = '';
+  if (act && !gesturing) manner = act.source === 'fallback' ? why(act) : `${capital(DONE[act.gesture])}${act.source === 'model' ? ` in ${seconds(act.latencyMs)}` : ''}`;
+  if (turn) { line = 'Thinking'; if (last) manner = `Last: ${last.toLowerCase()}`; }
+  else if (gesturing) { line = capital(NOW[e.gesture]); manner = 'About to act'; }
+  else if (table.award) line = won ? `Won ${table.award.amounts[seat]}` : table.award.amounts[seat] ? `Split, took ${table.award.amounts[seat]}` : table.folded[seat] ? 'Folded' : 'Lost the pot';
+  else if (last) line = last;
+
+  return (
+    <section class={`plate seat${seat} ${turn || gesturing ? 'on' : ''} ${table.folded[seat] ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
+      <div class="sign" title={act ? capital(DONE[act.gesture]) : undefined}>{act ? <GestureSign gesture={act.gesture} key={act.seq} /> : <span class="dot" />}</div>
+      <div class="who">
+        <h2>{narrow.value && player.kind === 'baseline' ? 'Baseline' : player.name}{player.kind === 'model' && <small>{player.detail}</small>}{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
+        <div class="words">
+        <p class="deed">{act?.source === 'fallback' && !gesturing && !turn && !table.award && <b class="stamp">Fallback</b>}{line}</p>
+        <p class="manner">{open ? <CardsLine cards={reveal.hole[seat]} label={table.showdown && reveal.shown ? reveal.shown[seat].label : ''} /> : manner}</p>
+        </div>
+      </div>
+      <p class="stack"><b>{table.stacks[seat]}</b> <span>chips</span></p>
+    </section>
+  );
+}
+
+function CardsLine({ cards, label }: { cards: string[]; label: string }) {
+  return <>{cards.map((c) => <span key={c} class={`mini ${/[dh]$/.test(c) ? 'red' : ''}`}>{cardText(c)}</span>)}{label && <span class="made">{label}</span>}</>;
+}
+
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+const copied = signal(false);
+async function copyLink() {
+  const url = viewer.moment();
+  try { await navigator.clipboard.writeText(url); copied.value = true; setTimeout(() => { copied.value = false; }, 1600); } catch { prompt('Link to this moment', url); }
+}
+
+const SPEEDS = [1, 2, 4];
+
+function Transport() {
+  const playing = viewer.playing.value;
+  return (
+    <div class="transport">
+      <button type="button" onClick={() => viewer.step(-1)} aria-label="Previous move" title="Previous move (left arrow)"><Previous /></button>
+      <button type="button" class="play" onClick={() => viewer.toggle()} aria-label={playing ? 'Pause' : 'Play'} title={`${playing ? 'Pause' : 'Play'} (space)`}>{playing ? <Pause /> : <Play />}</button>
+      <button type="button" onClick={() => viewer.step(1)} aria-label="Next move" title="Next move (right arrow)"><Next /></button>
+      <button
+        type="button" class="speed" title="Playback speed" aria-label={`Playback speed ${viewer.speed.value} times`} disabled={viewer.live.value}
+        onClick={() => { viewer.speed.value = SPEEDS[(SPEEDS.indexOf(viewer.speed.value) + 1) % SPEEDS.length]; }}
+      >{viewer.speed.value}×</button>
+    </div>
+  );
+}
+
+function HandPicker() {
+  const beat = viewer.beat.value;
+  void viewer.length.value;
+  const hand = beat?.after.hand ?? -1;
+  const total = (viewer.summary.value?.settings.pairs ?? 0) * 2;
+  return (
+    <div class="handpicker">
+      <button type="button" disabled={hand <= 0} onClick={() => viewer.toHand(hand - 1)} aria-label="Previous hand"><Left /></button>
+      <p><b>{hand < 0 ? 'No hand yet' : `Hand ${hand + 1}`}</b>{total > 0 && <span> of {total}</span>}</p>
+      <button type="button" disabled={hand + 1 >= viewer.timeline.hands.length} onClick={() => viewer.toHand(hand + 1)} aria-label="Next hand"><Right /></button>
+    </div>
+  );
+}
+
+function Extras() {
+  const beat = viewer.beat.value;
+  const sealed = !beat || !viewer.reveals.value.has(beat.after.hand);
+  const live = status.value?.current != null;
+  return (
+    <div class="extras">
+      <button
+        type="button" class="switch" aria-label="Show cards" aria-pressed={viewer.peek.value} onClick={() => { viewer.peek.value = !viewer.peek.value; }}
+        title={sealed ? 'These hole cards stay sealed until this deal has been played from both seats' : 'Show both players’ cards (C)'}
+      ><Cards /><span>{viewer.peek.value && sealed ? 'Cards sealed' : viewer.peek.value ? 'Hide cards' : 'Show cards'}</span></button>
+      <button type="button" class="icon-only" onClick={() => void copyLink()} aria-label="Copy a link to this moment" title="Copy a link to this moment">{copied.value ? <Check /> : <Link />}</button>
+      {live && <button type="button" class={`live ${viewer.live.value ? 'on' : ''}`} onClick={() => viewer.goLive()} aria-pressed={viewer.live.value} title="Watch live (L)"><i />Live</button>}
+    </div>
+  );
+}
+
+/** Everything below the window: who is playing, what just happened, and where in the match you are. */
+export function Band() {
+  return (
+    <div class="band">
+      <div class="scoreline">
+        <Plate seat={0} />
+        <Departures />
+        <Plate seat={1} />
+      </div>
+      <div class="line">
+        <Transport />
+        <div class="maps"><LineMap /><div class="under"><HandPicker /><Journey /></div></div>
+        <Extras />
+      </div>
+    </div>
+  );
+}
+
+export { fit };

@@ -1,0 +1,45 @@
+import type { Character } from '../../../shared/protocol.ts';
+
+/** One set of colours for the page and the room, so the carriage outside and inside belong together. */
+export const PAINT = {
+  magnolia: '#c3cbb2',
+  magnoliaLight: '#d6dcc8',
+  magnoliaDeep: '#a3ae93',
+  bottle: '#1c3a33',
+  bottleDeep: '#10251f',
+  cream: '#f3ead6',
+  ivory: '#fbf5e6',
+  vermilion: '#d8432a',
+  brass: '#c79a45',
+  ink: '#1b211f',
+  navy: '#1d2b50',
+  oxblood: '#6d1f24',
+  plum: '#4a2036',
+  walnut: '#6a4128',
+  ochre: '#cf8a22',
+  petrol: '#17505a',
+} as const;
+
+/** Each player keeps one colour on plates, tickets and charts. */
+const PLAYER_COLOURS: Record<Character, string> = {
+  quail: '#1f4fa8',
+  llama: '#c97b12',
+  suitcase: '#4f7a3a',
+  fox: '#b9502e',
+  badger: '#0b7f77',
+  raven: '#6f4bb3',
+  hare: '#b0386a',
+};
+
+/** When both players come from one company, the second wears charcoal so they can be told apart. */
+export const TWIN = { plate: '#434951', cloth: '#4b525c', trim: '#22262c' } as const;
+
+export const coloursOf = (a: Character, b: Character): [string, string] => [PLAYER_COLOURS[a], a === b ? TWIN.plate : PLAYER_COLOURS[b]];
+
+export const CHIP_VALUES = [100, 25, 5, 1] as const;
+export const CHIP_COLOURS: Record<number, { body: string; spot: string; ink: string }> = {
+  1: { body: '#e9dcbd', spot: '#23468c', ink: '#23468c' },
+  5: { body: '#b3200e', spot: '#f6ecd6', ink: '#b5321e' },
+  25: { body: '#0f5a66', spot: '#f0dfb8', ink: '#124c55' },
+  100: { body: '#4b2146', spot: '#e0ac44', ink: '#4b2146' },
+};
