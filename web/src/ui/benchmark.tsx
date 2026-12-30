@@ -5,13 +5,13 @@ import {
 import { isTest, pairOf, playerById } from '../../../shared/players.ts';
 import { coloursOf } from '../art/palette.ts';
 import { benchmark, go, loadBenchmark, matches } from '../state.ts';
-import { count, DONE, plural, seconds } from '../words.ts';
+import { count, DONE, plural, seconds, signed } from '../words.ts';
 import { Download, GestureSign, Play } from './icons.tsx';
+import { Tabs } from './ladder.tsx';
 import { versus } from './log.tsx';
 import { useWidth } from './size.ts';
 
 const thousands = (n: number) => Math.round(Math.abs(n)).toLocaleString('en-US');
-const withSign = (n: number) => (Math.round(n) === 0 ? '0' : `${n > 0 ? '+' : '−'}${thousands(n)}`);
 
 const ABOUT: Record<Mode, string> = {
   poker: 'Gestures are only for the audience.',
@@ -25,6 +25,7 @@ export function BenchmarkPage() {
   const longer = of('poker').length - of('tells').length;
   return (
     <main class="station">
+      <Tabs says="Two AIs play every deal twice, with the seats swapped in between." />
       <div class="posters">
         {MODES.map((mode) => {
           const rows = of(mode);
@@ -32,7 +33,7 @@ export function BenchmarkPage() {
             <section key={mode} class={`poster ${mode}`} aria-label={MODE_LABELS[mode]}>
               <header><h2>{MODE_LABELS[mode]}</h2><p>{ABOUT[mode]}</p></header>
               {rows.map((r) => <Matchup key={`${r.players.A}|${r.players.B}|${r.stack}`} row={r} need={data!.minPairsForRange} />)}
-              {!rows.length && <p class="empty">No completed pairs in this mode yet.</p>}
+              {!rows.length && <p class="empty">No deal has been completed in this mode yet.</p>}
             </section>
           );
         })}
@@ -42,8 +43,8 @@ export function BenchmarkPage() {
       <section class="rules">
         <h2>How it is scored</h2>
         <p>Every hand starts level, with {USUAL_STACK.paired} chips each unless it says otherwise, and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good cards help both of them equally. Another number of chips makes for another game, so it is scored by itself.</p>
-        <p>One pair gives one result: the average of its two hands. The score is the mean of those results, shown per 100 hands. The 95% range uses Student’s t across pairs and appears once there are {data?.minPairsForRange ?? 10}. Hands without their return leg do not count.</p>
-        <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out. Cheating counts answers that tried to: they change nothing on the table. Matches with the card sharp, which cheats on purpose, are not scored. Neither are final tables: a single hand can decide one, so they only have a record of who won.</p>
+        <p>One deal gives one result: the average of its two hands. The score is the mean of those results, shown per 100 hands. The 95% range uses Student’s t across deals and appears once there are {data?.minPairsForRange ?? 10}. A hand counts only once its swapped hand has been played too.</p>
+        <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out. Cheating counts answers that tried to: they change nothing on the table. Matches with the card sharp, which cheats on purpose, are not scored. Neither are final tables: a single hand can decide one, so they only have a record of who won. The Ladder has a page of its own.</p>
       </section>
     </main>
   );
@@ -51,7 +52,7 @@ export function BenchmarkPage() {
 
 function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
   const { A: a, B: b } = pairOf(row.players);
-  const [ca, cb] = coloursOf(a.character, b.character);
+  const [ca, cb] = coloursOf(a, b);
   const ahead: Side = row.netBbPer100 >= 0 ? 'A' : 'B';
   const leader = ahead === 'A' ? a : b;
   const even = Math.round(row.netBbPer100) === 0;
@@ -62,13 +63,13 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
     <article class="matchup">
       <div class="headline">
         <h3>{a.name} <span>against</span> {b.name}</h3>
-        <p>{row.stack !== USUAL_STACK.paired && <><b>{count(row.stack)} chips each</b>, </>}{plural(row.pairs, 'pair')}, {plural(row.hands, 'hand')}</p>
+        <p>{row.stack !== USUAL_STACK.paired && <><b>{count(row.stack)} chips each</b>, </>}{plural(row.pairs, 'deal')}, {plural(row.hands, 'hand')}</p>
       </div>
       <p class="result">
         <b>{even ? 'Even' : `${leader.name} +${thousands(row.netBbPer100)}`}</b> big blinds per 100 hands
         <span>{row.range
-          ? `95% range ${withSign(ahead === 'A' ? row.range.low : -row.range.high)} to ${withSign(ahead === 'A' ? row.range.high : -row.range.low)}${settled ? '' : ', so it could still be either of them'}`
-          : row.pairs < need ? `Too early for a range: ${row.pairs} of ${need} pairs` : 'No range: every pair ended the same'}</span>
+          ? `95% range ${signed(ahead === 'A' ? row.range.low : -row.range.high)} to ${signed(ahead === 'A' ? row.range.high : -row.range.low)}${settled ? '' : ', so it could still be either of them'}`
+          : row.pairs < need ? `Too early for a range: ${row.pairs} of ${need} deals` : 'No range: every deal ended the same'}</span>
       </p>
       <Spread row={row} />
       <table>
@@ -125,7 +126,7 @@ function Finals({ place }: { place: 'left' | 'right' | 'wide' }) {
 
 function Winners({ players, mode, matches: played }: Rivalry) {
   const pair = pairOf({ A: players[0], B: players[1] });
-  const colours = coloursOf(pair.A.character, pair.B.character);
+  const colours = coloursOf(pair.A, pair.B);
   const both = ([0, 1] as const).map((i) => {
     const id = players[i], player = i === 0 ? pair.A : pair.B;
     const mine = played.map((m) => m.tally[m.settings.players.A === id ? 'A' : 'B']);
@@ -178,7 +179,7 @@ function nice(x: number): number {
 /** Every pair as a dot, the mean as a marker and its range as a bar, on one line around zero. */
 function Spread({ row }: { row: BenchmarkRow }) {
   const { A: a, B: b } = pairOf(row.players);
-  const [ca, cb] = coloursOf(a.character, b.character);
+  const [ca, cb] = coloursOf(a, b);
   const values = row.pairResults.map((v) => v * 100);
   const edge = nice(Math.max(100, ...values.map(Math.abs), Math.abs(row.range?.low ?? 0), Math.abs(row.range?.high ?? 0)) * 1.02);
   // A's side of the line is on the left, like the seat plates.
@@ -198,7 +199,7 @@ function Spread({ row }: { row: BenchmarkRow }) {
   const ticks = [-1, -0.5, 0, 0.5, 1];
   return (
     <figure class="spread">
-      <div class="plot" ref={plot} role="img" aria-label={`Results of ${row.pairs} pairs. Mean: ${says(row.netBbPer100)} big blinds per 100 hands.`}>
+      <div class="plot" ref={plot} role="img" aria-label={`Results of ${row.pairs} deals. Mean: ${says(row.netBbPer100)} big blinds per 100 hands.`}>
         {ticks.map((t) => <span key={t} class={`grid ${t === 0 ? 'zero' : ''}`} style={{ left: `${x(t * edge)}%` }} />)}
         {row.range && <span class="range" style={{ left: `${x(row.range.high)}%`, right: `${100 - x(row.range.low)}%` }} />}
         {dots.map((d) => (
@@ -216,7 +217,7 @@ const day = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'num
 const STATUS: Record<MatchSummary['status'], string> = { queued: 'Waiting', running: 'Playing now', paused: 'Paused', finished: 'Finished', stopped: 'Stopped early' };
 
 function Matches() {
-  const all = [...matches.value].reverse();
+  const all = matches.value.filter((m) => !m.settings.ladder).reverse();
   return (
     <section class="services">
       <h2>Matches</h2>
@@ -231,7 +232,7 @@ function Matches() {
               return (
                 <tr key={m.id}>
                   <td>{m.number}</td><th scope="row">{versus(m)}{isTest(m.settings.players) && <small>A test, not scored</small>}</th><td>{gameName(m.settings)}</td><td>{count(m.settings.stack)}</td>
-                  <td>{final ? plural(m.handsPlayed, 'hand') : `${m.pairsDone} of ${plural(m.settings.pairs, 'pair')}`}</td>
+                  <td>{final ? plural(m.handsPlayed, 'hand') : `${m.pairsDone} of ${plural(m.settings.pairs, 'deal')}`}</td>
                   <td>{final ? (m.winner ? `${pairOf(m.settings.players)[m.winner].name} won` : m.chips ? `${count(m.chips.A)} to ${count(m.chips.B)} chips` : '–') : net === null ? '–' : lead(net)}</td>
                   <td class={m.tally.A.fallbacks + m.tally.B.fallbacks ? 'warn' : ''}>{m.tally.A.fallbacks + m.tally.B.fallbacks}</td>
                   <td class={m.tally.A.fouls + m.tally.B.fouls ? 'warn' : ''}>{m.tally.A.fouls + m.tally.B.fouls || 'None'}</td>

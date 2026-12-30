@@ -56,10 +56,10 @@ export async function loadPuppetMesh(url: string): Promise<PuppetMesh> {
 /** Vertex colours are stored as square roots, see tools/sculpt/build.ts. */
 const stored = (hex: string) => new THREE.Color(hex).toArray().map((c) => Math.sqrt(c) * 255);
 
-/** The same puppet in other clothes, for when both players come from one company. */
-export function redress(source: PuppetMesh, cloth: string, trim: string): PuppetMesh {
-  if (!source.wears) return source;
-  const swaps = [[source.wears[0], cloth], [source.wears[1], trim]].map(([from, to]) => ({ from: stored(from), to: stored(to) }));
+/** The same puppet in other clothes, for when both players come from one company, and to tell the robots apart. */
+export function redress(source: PuppetMesh, cloth: string, trim: string, wears = source.wears): PuppetMesh {
+  if (!wears) return source;
+  const swaps = [[wears[0], cloth], [wears[1], trim]].map(([from, to]) => ({ from: stored(from), to: stored(to) }));
   const old = source.geometry.getAttribute('color').array as Uint8Array;
   const colour = old.slice();
   for (let i = 0; i < old.length; i += 4) {

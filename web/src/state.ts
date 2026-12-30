@@ -4,9 +4,9 @@ import { isTest, pairOf, playerById } from '../../shared/players.ts';
 import { Referee, type Report } from '../../shared/referee.ts';
 import { coloursOf } from './art/palette.ts';
 import { keep, recall } from './engine/keep.ts';
-import { actsAt, emptyTable, Timeline, type Beat } from './replay/timeline.ts';
+import { actsAt, emptyTable, Timeline, type Beat, type LeftOut } from './replay/timeline.ts';
 
-export type Page = 'table' | 'benchmark';
+export type Page = 'table' | 'benchmark' | 'ladder';
 export type Panel = 'log' | 'fair' | 'controls';
 
 export const page = signal<Page>('table');
@@ -44,6 +44,14 @@ class Viewer {
   readonly speed = signal(1);
   /** Both hands are open to the audience unless this visitor prefers to guess along. */
   readonly peek = signal(recall('cards') !== 'hidden');
+  /** The swapped hands are part of every score. Somebody who has just seen the same cards may want to see only what came of them. */
+  readonly skip = signal(recall('swapped') === 'skip');
+  /** Playback is held up until the swapped hand is over. */
+  readonly waiting = signal(false);
+  /** A swapped hand that the visitor picked on purpose is shown all the same. */
+  private chosen = -1;
+  /** The last beat that playback went to by leaving out a hand. */
+  emergedAt = -1;
   /** Opened seals by hand, and what was said by decision: with the events, all that the referee needs. */
   readonly seals = signal<ReadonlyMap<number, Reveal>>(new Map());
   readonly exchanges = signal<ReadonlyMap<number, Exchange>>(new Map());
@@ -53,6 +61,7 @@ class Viewer {
   readonly report = signal<Report | null>(null);
   private referee = new Referee();
   private events: MatchEvent[] = [];
+  private course: string[] | undefined;
   private reviewing = 0;
   /** Goes up whenever the timeline grows, for anything that draws all of it. */
   readonly length = signal(0);
@@ -88,7 +97,9 @@ class Viewer {
 
   private show(doc: MatchDocument, moment?: Moment): void {
     const same = this.id.peek() === doc.summary.id;
-    this.timeline = new Timeline(doc.events, doc.summary.settings.stack);
+    this.timeline = new Timeline(doc.events, doc.summary.settings.stack, !!doc.summary.settings.ladder);
+    this.course = doc.course;
+    this.emergedAt = -1;
     this.events = [...doc.events];
     this.summary.value = doc.summary;
     this.seals.value = new Map(doc.reveals.map((r) => [r.hand, r]));
@@ -104,6 +115,7 @@ class Viewer {
       this.live.value = false;
       this.playing.value = false;
       this.time = (beat?.start ?? 0) + moment.at;
+      this.choose();
     } else if (same && !this.live.peek()) {
       this.time = Math.min(this.time, this.timeline.duration);
     } else {
@@ -141,7 +153,10 @@ class Viewer {
       const mine = message.status.matches.find((m) => m.id === this.id.peek());
       if (mine) this.summary.value = mine;
       const { current: now, matches: all } = message.status;
-      if (now && now !== this.id.peek() && !this.pinned) void this.open(now);
+      // Somebody who follows a climb goes on to the next step with it, even if they picked this one themselves.
+      const climb = (id: string | null | undefined) => all.find((m) => m.id === id)?.settings.ladder?.id;
+      const follows = this.live.peek() && climb(now) !== undefined && climb(now) === climb(this.id.peek());
+      if (now && now !== this.id.peek() && (!this.pinned || follows)) void this.open(now, { pinned: this.pinned });
       else if (!this.id.peek() && !this.loading && all.length) void this.open(betweenGames(all).id);
     }
   }
@@ -151,7 +166,7 @@ class Viewer {
     clearTimeout(this.reviewing);
     this.reviewing = window.setTimeout(() => {
       const { settings } = this.summary.peek()!;
-      const report = this.referee.review({ settings, events: this.events, exchanges: this.exchanges.peek(), seals: this.seals.peek() }, 12);
+      const report = this.referee.review({ settings, events: this.events, exchanges: this.exchanges.peek(), seals: this.seals.peek(), course: this.course }, 12);
       this.report.value = report;
       if (report.unread) this.review();
     }, 30);
@@ -160,6 +175,21 @@ class Viewer {
   showCards(on: boolean): void {
     this.peek.value = on;
     keep('cards', on ? null : 'hidden');
+  }
+
+  skipSwapped(on: boolean): void {
+    this.skip.value = on;
+    this.chosen = -1;
+    keep('swapped', on ? 'skip' : null);
+  }
+
+  private get leftOut(): LeftOut | undefined { return this.skip.peek() ? { except: this.chosen } : undefined; }
+
+  /** Whoever goes to a swapped hand themselves gets to see that one. */
+  private choose(): void {
+    const beat = this.timeline.at(this.time)?.beat;
+    this.waiting.value = false;
+    this.chosen = beat?.after.leg === 1 && beat.event.type !== 'pair_ended' && beat.event.type !== 'match_ended' ? beat.after.hand : -1;
   }
 
   /** Reload after a dropped connection, in case something was missed. */
@@ -174,7 +204,7 @@ class Viewer {
     if (!last || !this.playing.peek()) return;
     if (this.live.peek()) {
       // Play at normal speed while there is a little to catch up on, faster when there is a lot.
-      const behind = end - this.time;
+      const behind = this.waiting.peek() ? 0 : end - this.time;
       this.time += dt * (behind > 16 ? 3 : behind > 8 ? 1.6 : behind > 5 ? 1.2 : 1);
     } else {
       this.time += dt * this.speed.peek();
@@ -184,6 +214,11 @@ class Viewer {
         else if (last.event.type === 'match_ended') this.playing.value = false;
       }
     }
+    const { leftOut } = this, to = leftOut ? this.timeline.skipSwapped(this.time, leftOut) : { time: this.time, waiting: false };
+    if (to.waiting && this.running.peek()) this.live.value = true;
+    if (to.time !== this.time && !to.waiting) this.emergedAt = this.timeline.at(to.time)!.beat.index;
+    this.waiting.value = to.waiting;
+    this.time = to.time;
     this.settle();
   }
 
@@ -191,6 +226,7 @@ class Viewer {
     const found = this.timeline.at(this.time);
     const beat = found?.beat ?? null;
     if (beat !== this.beat.peek()) this.beat.value = beat;
+    if (beat?.after.hand !== this.chosen) this.chosen = -1;
     this.acting.value = !beat || found!.into >= actsAt(beat.event);
     for (const watch of this.watchers) watch();
   }
@@ -206,14 +242,24 @@ class Viewer {
     this.time = Math.max(0, Math.min(time, this.timeline.duration - 0.001));
     this.live.value = false;
     if (!keepPlaying) this.playing.value = false;
+    this.emergedAt = -1;
+    this.choose();
     this.settle();
   }
 
   /** Stop on a whole move: far enough in that a gesture has unfolded or an action has landed. */
   step(by: 1 | -1): void {
     const beat = this.beat.peek();
-    const stop = by === 1 ? this.timeline.next(beat ? beat.start : this.time) : this.timeline.previous(beat ? beat.start : this.time);
+    const from = beat ? beat.start : this.time, stop = by === 1 ? this.timeline.next(from, this.leftOut) : this.timeline.previous(from, this.leftOut);
     if (stop) this.seek(stop.start + restingPoint(stop));
+  }
+
+  /** The next hand or the one before, past the ones that are left out. */
+  neighbour(by: 1 | -1): number | null {
+    const { hands } = this.timeline;
+    let hand = (this.beat.value?.after.hand ?? -1) + by;
+    while (this.skip.value && hands[hand]?.leg === 1) hand += by;
+    return hands[hand] ? hand : null;
   }
 
   toHand(index: number): void {
@@ -230,6 +276,7 @@ class Viewer {
   goLive(): void {
     if (!this.running.peek()) { const id = current.peek(); if (id) void this.open(id); return; }
     this.pinned = false;
+    this.chosen = -1;
     this.live.value = true;
     this.playing.value = true;
     this.time = Math.max(this.time, this.timeline.beats.at(-1)?.start ?? 0);
@@ -275,7 +322,7 @@ export function sideOf(seat: Seat, seats: [Side, Side] = viewer.table.value.seat
   const side = seats[seat];
   const players = viewer.summary.value?.settings.players ?? { A: 'qwen2.5:1.5b', B: 'llama3.2:1b' };
   const pair = pairOf(players);
-  return { side, player: pair[side], colour: coloursOf(pair.A.character, pair.B.character)[side === 'A' ? 0 : 1] };
+  return { side, player: pair[side], colour: coloursOf(pair.A, pair.B)[side === 'A' ? 0 : 1] };
 }
 
 export async function loadBenchmark(): Promise<void> {
@@ -323,10 +370,10 @@ export function connect(): void {
   };
 }
 
-/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, or /benchmark. */
+/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /benchmark or /ladder. */
 export function openFromAddress(): void {
   const parts = location.pathname.split('/').filter(Boolean);
-  page.value = parts[0] === 'benchmark' ? 'benchmark' : 'table';
+  page.value = parts[0] === 'benchmark' || parts[0] === 'ladder' ? parts[0] : 'table';
   if (parts[0] !== 'match' || !parts[1]) return;
   const q = new URLSearchParams(location.search);
   const moment = q.has('event')
@@ -338,7 +385,7 @@ export function openFromAddress(): void {
 export function go(to: Page, match?: string): void {
   page.value = to;
   panel.value = null;
-  const path = to === 'benchmark' ? '/benchmark' : match ? `/match/${match}` : '/';
+  const path = to !== 'table' ? `/${to}` : match ? `/match/${match}` : '/';
   if (location.pathname + location.search !== path) history.pushState(null, '', path);
   if (match) void viewer.open(match, { pinned: true });
 }

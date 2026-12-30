@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { cardName } from '../shared/cards.ts';
 import { EDITION, type EngineJob, type EngineMessage, type MatchDocument, type MatchSummary, type ServerStatus, type StreamMessage } from '../shared/protocol.ts';
 import { Broadcast, createApp } from '../server/http.ts';
+import { Course } from '../server/match/course.ts';
 import { MatchStore } from '../server/match/store.ts';
 import { Table } from '../server/match/table.ts';
 import { EngineRoom } from '../server/players/engine.ts';
@@ -39,7 +40,7 @@ before(async () => {
     models: Object.fromEntries(PLAYERS.map((p) => [p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown'])),
   });
   const config = { port: 0, host: '127.0.0.1', dataDir: dir, webDir: join(dir, 'web'), controllerKey: KEY, defaultTimeoutMs: 5000 };
-  const server = createApp({ config, store, table, broadcast, engine, status });
+  const server = createApp({ config, store, course: new Course(dir), table, broadcast, engine, status });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   stop = () => { void table.shutDown(); engine.close(); broadcast.close(); server.closeAllConnections(); server.close(); };
@@ -103,7 +104,7 @@ test('spectators can read but not control', async () => {
     const { status, headers } = await fetch(`${base}/${path}`, { method: 'HEAD' });
     assert.deepEqual([path, status, headers.get('content-type')!.split('/')[0]], [path, 200, path ? 'application' : 'text'], 'monitors may ask for the headers alone');
   }
-  for (const path of ['matches', 'key', 'engine', 'matches/x/pause']) {
+  for (const path of ['matches', 'ladder', 'key', 'engine', 'matches/x/pause']) {
     assert.equal((await post(`/api/control/${path}`, MATCH, null)).status, 401, path);
   }
   assert.equal((await post('/api/control/matches', MATCH, 'wrong')).status, 401);
@@ -263,6 +264,35 @@ test('either game can start with another number of chips', async () => {
     assert.equal((await post(`/api/control/matches/${id}/stop`)).status, 200);
     await until(() => store.get(id)!.isOver, 'the match stops');
   }
+  pc.close(); await pc.done;
+});
+
+test('one call deals a climb up the whole ladder, on the same terms for everybody', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const climb = { player: 'qwen2.5:1.5b', pace: 'express' };
+  const refusal = async (body: object) => { const response = await post('/api/control/ladder', body); return [response.status, ((await response.json()) as { error: string }).error] as const; };
+  for (const player of [undefined, 'gpt', 'baseline', 'robot/dice', '__proto__']) assert.match((await refusal({ player })).join(' '), /^400 player must be a model/);
+  assert.equal((await post('/api/control/matches', { ...MATCH, players: { A: 'qwen2.5:1.5b', B: 'robot/dice' } })).status, 400, 'the robots stay on the ladder');
+  assert.match((await refusal(climb)).join(' '), /^409 No PC is running/);
+  const old = await connectPc(['qwen2.5:1.5b'], () => null, 2);
+  assert.match((await refusal(climb)).join(' '), /^409 .*Reload it there/);
+  old.close(); await old.done;
+  await until(() => !engine.online, 'the old page is gone');
+
+  const pc = await connectPc(['qwen2.5:1.5b'], () => null);
+  assert.match((await refusal({ player: 'llama3.2:1b' })).join(' '), /^409 .*ollama pull llama3\.2:1b/);
+  const before = store.matches.length;
+  // Whatever else is asked for, the conditions are the same.
+  const created = await post('/api/control/ladder', { ...climb, seed: 'mine', stack: 5000, pairs: 1, temperature: 0, timeoutMs: 100, mode: 'tells' });
+  assert.equal(created.status, 201);
+  const first = (await created.json()) as MatchSummary, steps = store.matches.slice(before);
+  assert.deepEqual([first.id, steps.length], [steps[0].id, 6]);
+  for (const { settings: s } of steps) assert.deepEqual([s.players.A, s.mode, s.format, s.stack, s.pairs, s.temperature, s.timeoutMs, s.pace], ['qwen2.5:1.5b', 'poker', 'paired', 200, 25, 0.8, 5000, 'express']);
+  const doc = (await (await fetch(`${base}/api/matches/${first.id}`)).json()) as MatchDocument;
+  assert.deepEqual([doc.seed, doc.course!.length], [null, 25], 'the seals are out before the cards');
+  assert.equal((await post(`/api/control/matches/${first.id}/stop`)).status, 200);
+  await until(() => steps[0].isOver, 'the climb stops');
+  assert.deepEqual(store.matches.slice(before).map((m) => m.id), [first.id], 'and takes the steps after it along');
   pc.close(); await pc.done;
 });
 

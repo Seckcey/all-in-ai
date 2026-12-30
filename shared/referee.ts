@@ -1,5 +1,6 @@
 import { cardName, fullDeck, higher, RANKS, type Card } from './cards.ts';
 import { inspect } from './inspect.ts';
+import { COURSE, DEALS_PER_STEP, ROBOTS } from './ladder.ts';
 import { playerById } from './players.ts';
 import { inWords, tableReport, type PastAction } from './prompt.ts';
 import {
@@ -21,6 +22,8 @@ export interface Evidence {
   exchanges: ReadonlyMap<number, Exchange>;
   /** Opened seals, by hand. */
   seals: ReadonlyMap<number, Reveal>;
+  /** Ladder only: the seals of all the deals of this step. */
+  course?: readonly string[];
 }
 
 export interface Remark {
@@ -53,6 +56,8 @@ export interface Report {
   hands: Count;
   /** Deals whose shuffle matches the seal published before the first card. The rest are still sealed. */
   deals: Count & { sealed: number };
+  /** Ladder only: deals that are the ones everybody gets on this step. */
+  course: Count;
   /** Model files that answered, for each player. More than one means somebody swapped them. */
   files: Record<Side, string[]>;
   /** How many answers of each player were read, and how many of them held more than a move. */
@@ -87,11 +92,12 @@ export class Referee {
     const stop = performance.now() + milliseconds;
     const report: Report = {
       questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, alone: { checked: 0, wrong: 0 }, hands: { checked: 0, wrong: 0 },
-      deals: { checked: 0, wrong: 0, sealed: 0 }, files: { A: [], B: [] }, answers: nobody(), remarks: [], unread: 0, verdict: 'nothing',
+      deals: { checked: 0, wrong: 0, sealed: 0 }, course: { checked: 0, wrong: 0 }, files: { A: [], B: [] }, answers: nobody(), remarks: [], unread: 0, verdict: 'nothing',
     };
     const { events, seals } = evidence;
     const starts = events.flatMap((e, i) => (e.type === 'hand_started' ? [i] : []));
     const wrongDeals = new Set<number>();
+    const { ladder } = evidence.settings, course = ladder && !changedCourse(evidence) ? evidence.course! : [];
     let previous: readonly MatchEvent[] = [], fresh = 0;
     for (const [n, from] of starts.entries()) {
       const hand = events.slice(from, starts[n + 1]).filter((e) => e.type !== 'match_ended');
@@ -112,6 +118,13 @@ export class Referee {
       const first = hand[0] as EventOf<'hand_started'>;
       if (first.leg === 0) { if (r.seal === 'closed') report.deals.sealed++; else report.deals.checked++; }
       if (r.seal === 'broken') wrongDeals.add(first.deal);
+      if (ladder && first.leg === 0) {
+        report.course.checked++;
+        if (course[first.deal] !== first.commitment) {
+          report.course.wrong++;
+          report.remarks.push({ seq: first.seq, hand: n, side: null, grade: 'broken', what: 'This is not the deal that everybody gets on this step' });
+        }
+      }
       for (const side of ['A', 'B'] as const) for (const k of ['read', 'wordy', 'illegal', 'fouls'] as const) report.answers[side][k] += r.answers[side][k];
       for (const [side, digest, seq] of r.files) {
         if (report.files[side].length && !report.files[side].includes(digest)) report.remarks.push({ seq, hand: n, side, grade: 'broken', what: 'A different model file answered from here on' });
@@ -132,6 +145,14 @@ export class Referee {
     report.verdict = has('broken') ? 'broken' : has('cheat') ? 'tried' : report.questions.checked + report.hands.checked ? 'clean' : 'nothing';
     return report;
   }
+}
+
+/** Whether a step of the Ladder differs in any way from the one that everybody else takes. */
+function changedCourse({ settings, course }: Evidence): boolean {
+  const { ladder, players, mode, format, pairs, stack, blinds } = settings;
+  if (!ladder || !course || course.length !== pairs || hex(sha256(course.join(''))) !== ladder.cards) return true;
+  // What an older course was like is not known here any more.
+  return ladder.course === COURSE && !same([players.B, mode, format, pairs, stack, blinds], [ROBOTS[ladder.step - 1]?.id, 'poker', 'paired', DEALS_PER_STEP, 200, [1, 2]]);
 }
 
 /** The hand is still being played, so there is nothing more to check yet. */

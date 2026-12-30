@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, NoiseEffect, RenderPass, VignetteEffect } from 'postprocessing';
 import type { Card } from '../../../shared/cards.ts';
-import type { Character, Seat, Side } from '../../../shared/protocol.ts';
-import { CHIP_VALUES, TWIN } from '../art/palette.ts';
+import type { Character, PlayerInfo, Seat, Side } from '../../../shared/protocol.ts';
+import { CHIP_VALUES, ROBOT_COLOURS, SUITCASE, TWIN } from '../art/palette.ts';
 import { actsAt, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
 import { ease, heldAt, marks, perform, type Blocking, type Performance } from './acting.ts';
 import { Actor } from './actor.ts';
@@ -18,11 +18,13 @@ export interface View {
   time: number;
   /** The visitor stopped to look, so the time stands still. */
   paused: boolean;
-  cast: Record<Side, Character>;
+  cast: Record<Side, PlayerInfo>;
   /** Stand both players' own cards up for the audience. Otherwise they lie face down until the showdown. */
   peek: boolean;
   /** 0 at the first hand of the match, 1 at the last: sets the hour outside. */
   progress: number;
+  /** The beat that playback reached by leaving out a swapped hand. The train comes out of the tunnel there. */
+  emergedAt: number;
 }
 
 export type Anchor = 'pot' | 'bet0' | 'bet1' | 'stack0' | 'stack1' | 'mind0' | 'mind1' | 'hole0' | 'hole1' | 'window';
@@ -215,13 +217,14 @@ export class Stage {
   }
 
   /** Seat the two players in both positions, so swapping seats is only a change of visibility. */
-  private async seatCast(cast: Record<Side, Character>): Promise<void> {
-    const key = `${cast.A}|${cast.B}|${this.layout.name}`;
+  private async seatCast(cast: Record<Side, PlayerInfo>): Promise<void> {
+    const key = `${cast.A.id}|${cast.B.id}|${this.layout.name}`;
     if (key === this.castKey) return;
     this.castKey = key;
-    const [a, same] = await Promise.all([this.load(cast.A), this.load(cast.B)]);
+    const [a, same] = await Promise.all([this.load(cast.A.character), this.load(cast.B.character)]);
     if (this.castKey !== key) return;
-    const b = cast.A === cast.B ? redress(same, TWIN.cloth, TWIN.trim) : same;
+    const robot = ROBOT_COLOURS[cast.B.id];
+    const b = robot ? redress(same, robot.cloth, robot.trim, [SUITCASE.cloth, SUITCASE.trim]) : cast.A.character === cast.B.character ? redress(same, TWIN.cloth, TWIN.trim) : same;
     for (const old of this.actors.values()) old.rig.root.removeFromParent();
     this.actors = new Map();
     for (const [side, mesh] of [['A', a], ['B', b]] as const)
@@ -298,6 +301,7 @@ export class Stage {
       dark = ease((into - 0.1) / 0.4) * (1 - ease((into - 1.05) / 0.5));
       swapped = into > 0.72;
     }
+    if (beat.index === view.emergedAt) dark = 1 - ease(into / 0.5);
     // The end of a final table: one lamp goes up, and the other goes out.
     const champion = event.type === 'match_ended' && event.winner ? after.seats.indexOf(event.winner) : null;
     const out = champion === null ? 0 : ease((into - 0.6) / 1.6);

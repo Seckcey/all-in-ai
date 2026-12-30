@@ -24,7 +24,7 @@ export function FairMark() {
 export function FairPlay() {
   const report = viewer.report.value;
   const summary = viewer.summary.value;
-  const final = summary?.settings.format === 'final';
+  const final = summary?.settings.format === 'final', ladder = summary?.settings.ladder;
   return (
     <Drawer title="Fair play" tools={summary && <a class="tool" href={`/api/matches/${summary.id}/export`} download title="Everything this check is based on, as JSON"><Download />JSON</a>}>
       <div class="desk fair">
@@ -48,6 +48,7 @@ export function FairPlay() {
             <h3>What this cannot show</h3>
             <p>The models run on the PC of whoever holds the controller key. That person could answer in a model’s place, and the server would have to take their word for it.</p>
             <p>A model behind an API key runs at its company. If the company looked something up without saying so in its response, nobody outside could tell.</p>
+            {ladder && <p>The audience sees both hands, on the Ladder too. So whoever has watched a climb knows the cards of these steps. Nobody tells the models about them, but the person who runs them could.</p>}
             <p>An attempt in very unusual words could go unnoticed. It would still change nothing.</p>
           </section>
           <Demonstration />
@@ -100,7 +101,7 @@ function Tally({ report }: { report: Report }) {
         <tfoot>{row('Answers read so far', (side) => report.answers[side].read, '')}</tfoot>
       </table>
       {report.answers.A.illegal + report.answers.B.illegal > 0 && <p class="note">A move that is not allowed can be an honest mistake. The table checks or folds instead.</p>}
-      {bots.length > 0 && <p class="note">The {bots[0].name.toLowerCase()} follows fixed rules and is not asked anything.</p>}
+      {bots.length > 0 && <p class="note">{bots[0].id === 'baseline' ? 'The baseline bot' : bots[0].name} follows fixed rules and is not asked anything.</p>}
     </section>
   );
 }
@@ -142,7 +143,9 @@ function Checks({ report }: { report: Report }) {
   const row = (text: string, { checked, wrong }: Count, unit: string, extra = '') => (
     <li class={wrong ? 'wrong' : checked ? 'right' : ''}>{wrong ? <Close /> : checked ? <Check /> : <i />}<span>{text}</span><small>{wrong ? `${wrong} of ${plural(checked, unit)} wrong` : `${plural(checked, unit)}${extra}`}</small></li>
   );
-  const final = viewer.summary.value!.settings.format === 'final';
+  const { format, ladder } = viewer.summary.value!.settings, final = format === 'final';
+  // The others who took this step, and whether they were dealt the very same cards.
+  const others = ladder ? matches.value.flatMap(({ settings: { ladder: l } }) => (l && l.course === ladder.course && l.step === ladder.step && l.id !== ladder.id ? [l.cards === ladder.cards] : [])) : [];
   const files = (['A', 'B'] as const).flatMap((side) => (report.files[side].length ? [`${nameOf(side).name} ${report.files[side].map((d) => d.slice(0, 8)).join(', then ')}`] : []));
   return (
     <section class="block">
@@ -152,9 +155,13 @@ function Checks({ report }: { report: Report }) {
         {report.alone.checked > 0 && row('Nobody had help from the internet or a tool', report.alone, 'answer')}
         {row('Every move is the one that was answered', report.moves, 'move')}
         {row('Bets, pots and winners add up', report.hands, 'hand')}
-        {row('The cards were fixed before the deal', report.deals, 'deal', report.deals.sealed ? `, ${report.deals.sealed} sealed` : '')}
+        {ladder && row('The cards are the ones everybody gets on this step', report.course, 'deal')}
+        {ladder && others.length > 0 && row('Other climbs had the same seal on this step', { checked: others.length, wrong: others.filter((alike) => !alike).length }, 'climb')}
+        {(!ladder || report.deals.checked > 0) && row('The cards were fixed before the deal', report.deals, 'deal', report.deals.sealed ? `, ${report.deals.sealed} sealed` : '')}
       </ul>
-      <p class="note">The server publishes a seal before each deal. Once {final ? 'the hand is over' : 'both players have held the same cards'}, it opens the seal and your browser shuffles again to compare.{files.length > 0 && ` Model files, by fingerprint: ${files.join('; ')}.`}</p>
+      <p class="note">{ladder
+        ? 'The server sealed every deal of this step before the first card, and the seals are the same for everybody who takes it. They stay shut, because the next climber gets these cards as well.'
+        : `The server publishes a seal before each deal. Once ${final ? 'the hand is over' : 'both players have held the same cards'}, it opens the seal and your browser shuffles again to compare.`}{files.length > 0 && ` Model files, by fingerprint: ${files.join('; ')}.`}</p>
     </section>
   );
 }

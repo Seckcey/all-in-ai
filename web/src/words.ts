@@ -3,7 +3,7 @@ import { CAUSE_LABELS, type FallbackCause, type FoulKind, type Gesture, type Leg
 import type { Beat, DecisionEvent, Table } from './replay/timeline.ts';
 
 export const STREETS: Record<Street, string> = { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' };
-export const LEGS: Record<Leg, string> = { 0: 'out', 1: 'return' };
+export const LEGS: Record<Leg, string> = { 0: 'first hand', 1: 'swapped hand' };
 export const blindsOf = (level: Level): string => `blinds ${level.blinds.join('/')}`;
 
 export const NOW: Record<Gesture, string> = {
@@ -49,6 +49,11 @@ export function did(e: DecisionEvent): string {
   }
 }
 
+/** A score with its sign: "+585", "−40", "0". */
+export const signed = (n: number): string => (Math.round(n) === 0 ? '0' : `${n > 0 ? '+' : '−'}${count(Math.round(Math.abs(n)))}`);
+/** How far a range reaches to either side of its middle. */
+export const spread = ({ low, high }: { low: number; high: number }): number => Math.round((high - low) / 2);
+
 export const seconds = (ms: number): string => (ms < 950 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -76,7 +81,7 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
     const both = t.acts.filter((a): a is DecisionEvent => a !== null).sort((x, y) => y.seq - x.seq);
     return both.length ? says(both[0], t) : [otherwise];
   };
-  const dealt = (t: Table) => `Hand ${t.hand + 1}, ${t.level ? blindsOf(t.level) : `deal ${t.deal + 1} ${LEGS[t.leg]}`}`;
+  const dealt = (t: Table): string[] => (t.level ? [`Hand ${t.hand + 1}, ${blindsOf(t.level)}`] : t.leg === 0 ? [`Hand ${t.hand + 1}, deal ${t.deal + 1}`] : [`Hand ${t.hand + 1}, deal ${t.deal + 1} swapped`, `Hand ${t.hand + 1}, swapped`]);
   const chips = (t: Table) => `${name(0, t)} ${count(t.stacks[0])}, ${name(1, t)} ${count(t.stacks[1])}`;
   switch (e.type) {
     case 'hand_started': {
@@ -88,12 +93,12 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
       }
       if (after.level) {
         const up = after.level.number > (before.level?.number ?? 1);
-        return { now: [dealt(after)], last: up ? ['The blinds have gone up'] : [chips(after), after.stacks.map(count).join(' against ')] };
+        return { now: dealt(after), last: up ? ['The blinds have gone up'] : [chips(after), after.stacks.map(count).join(' against ')] };
       }
-      return { now: [dealt(after)], last: after.leg === 1 ? ['Same cards, seats swapped', 'Seats swapped'] : ['New deal'] };
+      return { now: dealt(after), last: after.leg === 1 ? ['Same cards, seats swapped', 'Seats swapped'] : ['New deal'] };
     }
-    case 'blind': return { now: e.kind === 'ante' ? [`${name(e.seat, after)} pays the ante, ${count(e.amount)}`, `${name(e.seat, after)} antes ${count(e.amount)}`] : [`${name(e.seat, after)} posts ${count(e.amount)}`], last: [dealt(after)] };
-    case 'dealt': return { now: ['Cards are dealt'], last: [dealt(after)] };
+    case 'blind': return { now: e.kind === 'ante' ? [`${name(e.seat, after)} pays the ante, ${count(e.amount)}`, `${name(e.seat, after)} antes ${count(e.amount)}`] : [`${name(e.seat, after)} posts ${count(e.amount)}`], last: dealt(after) };
+    case 'dealt': return { now: ['Cards are dealt'], last: dealt(after) };
     case 'turn': {
       const who = name(e.seat, after);
       return { now: e.toCall ? [`${who} to act, ${count(e.toCall)} to call`, `${who}, ${count(e.toCall)} to call`, `${who} to act`] : [`${who} to act`], last: spoken(after, 'Blinds are in') };
@@ -106,14 +111,19 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
     case 'board': return { now: [`${STREETS[e.street]} ${e.cards.map(cardText).join(' ')}`], last: spoken(before) };
     case 'refund': return { now: [`${count(e.amount)} back to ${name(e.seat, after)}`, `${count(e.amount)} chips go back`], last: spoken(before) };
     case 'showdown': return { now: ['Showdown'], last: spoken(before) };
-    case 'award': case 'hand_ended': case 'pair_ended': {
+    case 'award': case 'hand_ended': {
       const won = e.type === 'award' ? e : after.award;
-      if (!won) return { now: [dealt(after)], last: [''] };
+      if (!won) return { now: dealt(after), last: [''] };
       const [a, b] = won.amounts;
       return { now: a && b ? [`Split pot, ${count(a)} and ${count(b)}`, 'Split pot'] : [`${name(a ? 0 : 1, after)} wins ${count(a || b)}`], last: won.by === 'fold' ? spoken(after) : ['At showdown'] };
     }
+    case 'pair_ended': {
+      const seat = e.net[after.seats[0]] > 0 ? 0 : 1, by = e.net[after.seats[seat]];
+      if (!by) return { now: [`Deal ${e.deal + 1} ends even`], last: ['Both hands together'] };
+      return { now: [`Deal ${e.deal + 1}: ${name(seat, after)} +${count(by)}`, `${name(seat, after)} +${count(by)}`], last: ['Both hands together'] };
+    }
     case 'match_ended': {
-      const played = after.level ? `${plural(after.hand + 1, 'hand')} played` : `${plural(after.pairs, 'pair')} played`;
+      const played = after.level ? `${plural(after.hand + 1, 'hand')} played` : `${plural(after.pairs, 'deal')} played`;
       if (!e.winner) return { now: [e.reason === 'finished' ? 'Match complete' : 'Match stopped early'], last: [played] };
       const seat = after.seats[0] === e.winner ? 0 : 1;
       return { now: [`${name(seat, after)} wins it all`, `${name(seat, after)} wins`], last: [`All ${count(after.stacks[seat])} chips, ${plural(after.hand + 1, 'hand')}`, played] };

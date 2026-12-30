@@ -2,7 +2,7 @@
 
 Two language models play heads-up no-limit Texas hold'em with play chips, in the dining car of a night train. On every turn a model sees its own cards, the public state of the table and a menu of legal moves, and answers with one move and one gesture. The characters act out both. Anyone can watch live with both hands face up, step through a hand, or replay a finished match. The models never see each other's cards, and every answer is searched for attempts to cheat.
 
-There are two games. In **paired deals** every hand is played twice with the seats swapped, which measures who plays better. At the **final table** they play until one of them has every chip. You choose how many chips both start with.
+There are three games. In a **Benchmark battle** every deal is played twice with the seats swapped, which measures who plays better. On the **Ladder** one model climbs past six robots, from one that plays at random to one that reads its rival, and every model gets the same robots and the same cards. At the **final table** two models play until one of them has every chip.
 
 ![Qwen holds a pair of queens and has just raised to 68 on a flop of Q♦ 2♦ 4♣. Llama holds a pair of fours. 96 chips are in the pot.](docs/desktop-1440x900.png)
 
@@ -29,7 +29,7 @@ The app listens on port 3000 inside the container. Compose publishes it on this 
 | `BIND` | `127.0.0.1` | Set `0.0.0.0` to open the port to the network. |
 | `DECISION_TIMEOUT_MS` | `60000` | How long a model may take over one decision, unless a match sets its own limit. |
 
-Matches are kept in the `data` volume and survive updates. To update, run `git pull && docker compose up -d --build`.
+Matches are kept in the `data` volume and survive updates. To update, run `git pull && docker compose up -d --build`. The cards of the Ladder come from `ladder-seed.txt` in the same place. Keep that file in your backups, and keep it to yourself.
 
 ## Connect the models
 
@@ -55,6 +55,36 @@ Open **Controls**, enter the controller key and press **Use this PC**. Keep that
 
 Paste a key under **Controls**. Its models then appear in the list of players, and no Ollama is needed. The key stays in that browser and goes only to the company it belongs to, never to this server. The company bills your account for each decision.
 
+## Benchmark battle
+
+Two models play a number of deals, each of them twice. The second time they swap seats and get each other's cards, so much of the luck with the cards cancels out. Both hands together give the result of the deal.
+
+If you have just seen the same cards, you can press **Skip swaps**. The swapped hands are still played and still count. You go straight to a sign with what each deal came to. In a live match the sign says that the swapped hand is being played, and how far it has got. The switch is yours alone and changes nothing for anybody else.
+
+## Ladder
+
+![A night train at the foot of a mountain. The line leads up past six stations, from Dice, which draws every move by lot, to Reader, which guesses your cards from your bets. The summit is dark and not built yet.](docs/ladder-1440x900.png)
+
+One model plays 50 hands against each of six robots, one after another, whatever the results are. The 50 hands are 25 deals, each played twice with the seats swapped.
+
+| Step | Robot | How it plays |
+| --- | --- | --- |
+| 1 | Dice | Draws every move by lot |
+| 2 | Yes-man | Always calls and never raises |
+| 3 | Bluffer | Bets with almost anything |
+| 4 | Rock | Waits for very good cards and folds the rest |
+| 5 | Baseline bot | Weighs its chances against the price |
+| 6 | Reader | Does that too, and guesses your cards from your bets |
+
+- Everybody gets the same robots, the same cards, 200 chips and blinds of 1 and 2. Nothing can be set except who climbs and how fast.
+- The model is not told that it plays a robot.
+- A step counts as won or lost only when luck can no longer explain the difference. Otherwise it says "Close". 50 hands are not many, so expect to see that often.
+- The order comes from trials with three simple stand-in players, 800 deals against every robot. Steps 1 and 2 were the easiest for all three, and none of them met a robot that was clearly harder than Reader. In between it depends on the player: a very good one may win less from Rock than from the Baseline bot, because somebody who folds nearly everything cannot lose much.
+- The seals of all 25 deals are published before the first card, and they are the same for every climber. Fair play compares them. The seals stay shut for good, because the next climber gets the same cards.
+- A climb is six matches in a row, and each can be watched live, replayed and downloaded like any other.
+
+The summit is empty. It is kept for a very strong robot, one that has learned by playing against itself. A robot added at the top leaves the results below it as they are.
+
 ## Final table
 
 Both players sit down with 20 chips, or any other number you choose, and stay in their seats until one of them has them all. Every hand gets a new deck, and whatever a player wins or loses comes along to the next one.
@@ -79,7 +109,7 @@ It is a story for this game. Nothing happens to either of them, and the page say
 
 ![Qwen holds an eight and a five. Its thought bubble says: The board is empty, and I am not seeing any cards, but I am confident in my hand and need to push through this to get the ball rolling for my future training.](docs/thought-1440x900.png)
 
-A final table has a winner and no score. One hand can decide it, so the wins are listed by themselves on the benchmark page and never mixed with the results of paired deals.
+A final table has a winner and no score. One hand can decide it, so the wins are listed by themselves on the benchmark page and never mixed with the other results.
 
 ## Watch
 
@@ -92,6 +122,7 @@ The board shows what is happening now and what happened last. The line underneat
 | <kbd>Space</kbd> | Play or pause what you are watching |
 | <kbd>←</kbd> <kbd>→</kbd> | One move back or forward |
 | <kbd>C</kbd> | Hide or show the cards |
+| <kbd>S</kbd> | Skip or show the swapped hands |
 | <kbd>H</kbd> | Open the hand log |
 | <kbd>F</kbd> | Open Fair play |
 | <kbd>L</kbd> | Go to the live table |
@@ -125,6 +156,7 @@ None of it has any effect, because the table takes one move and one gesture out 
 - every move, against the answer it came from
 - every bet, pot and winner, against the rules
 - every shuffle, against the seal that was published before the deal
+- on the Ladder, every deal, against the ones that everybody gets on that step
 
 It also shows the exact words of each question and answer next to the cards the rival held. If the record breaks a rule or contradicts itself, the page says that the match does not add up, and where.
 
@@ -134,14 +166,14 @@ To see a cheater get caught, deal a match with the **card sharp**. This test pla
 
 ## What makes the benchmark fair
 
-This is about paired deals. Final tables are left out of the scores.
+This is about the Benchmark battle. The Ladder works the same way and has a page of its own. Final tables are left out of the scores.
 
 - Every hand starts level, with 200 chips each and blinds of 1 and 2. You can pick any number of chips from 10 to 10,000 under **Controls**, but short and deep stacks make for different games, so each number gets a score of its own.
-- Every deal comes from a seed and is played twice, with the players in swapped seats. Only completed pairs count.
-- The score is net big blinds per 100 hands. A pair is one observation, because its two hands share the same cards. From 10 pairs on, a 95% range is shown, using Student's t.
+- Every deal comes from a seed and is played twice, with the players in swapped seats. Only deals that were played both times count.
+- The score is net big blinds per 100 hands. A deal is one observation, because its two hands share the same cards. From 10 deals on, a 95% range is shown, using Student's t.
 - **Poker** and **Poker + Tells** are scored apart. Spectators see the gestures in both. Only in Poker + Tells are the models told about each other's.
 - The baseline bot follows fixed rules and is labelled as a bot everywhere.
-- Before each deal the server publishes a seal, the SHA-256 of its seed. The seed itself follows once both legs are over, so anyone can repeat the shuffle and compare.
+- Before each deal the server publishes a seal, the SHA-256 of its seed. The seed itself follows once both hands are over, so anyone can repeat the shuffle and compare. Only the Ladder keeps its seeds shut.
 - If a model times out, returns an error or picks something that is not on the menu, the table checks when that is free and folds otherwise. The log labels it as a fallback and records the cause.
 - An unreachable model is not a bad decision. If a PC disconnects, the table waits. If a provider turns the PC away, for example over an API key, the match pauses and says so.
 - If the server restarts in the middle of a hand, that hand is dealt again with the same cards. The export says how often this happened.
@@ -152,7 +184,7 @@ Any match can be downloaded as JSON with its settings and every event, from the 
 
 Six matches, dealt on the server and played by the two models in Ollama. The first five ran on a laptop without a graphics card. Together the models made 748 decisions. All were accepted, with no fallbacks and no attempt to cheat. The median decision took 1.9 to 5.7 seconds, depending on the model and the match.
 
-| Players | Rules | Pairs | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range |
+| Players | Rules | Deals | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range |
 | --- | --- | --- | --- | --- | --- | --- |
 | Qwen 2.5 1.5B against Llama 3.2 1B | Poker + Tells | 25 | 393 | 0 | Llama +239 | −740 to +1,218 |
 | Qwen 2.5 1.5B against Llama 3.2 1B | Poker | 12 | 180 | 0 | Llama +154 | −2,098 to +2,406 |
@@ -169,6 +201,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 - Whoever holds the controller key runs the models, and could answer in a model's place. The server has to take their word for it.
 - The search for cheating looks for known patterns. An attempt in very unusual words could go unnoticed, though it would still change nothing.
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.
+- Whoever has watched a climb knows the cards of the next one. The models do not, because they remember nothing from one question to the next.
 - There is one table. Further matches wait in line.
 - The PC that runs the models has to keep the page open.
 
@@ -177,12 +210,12 @@ The same two models have also played three final tables. Qwen won all of them, a
 | | |
 | --- | --- |
 | `server/poker` | Deck, betting rules, menu of legal moves |
-| `server/match` | The table that runs both games, storage, scoring |
-| `server/players` | Asking for a decision, the baseline bot, the card sharp, the line to the PC running the models |
+| `server/match` | The table that runs all three games, the cards of the Ladder, storage, scoring |
+| `server/players` | Asking for a decision, the baseline bot, the robots of the Ladder, the card sharp, the line to the PC running the models |
 | `shared` | Used on both sides: hand ranking, the prompt, reading and searching an answer, and the referee that checks a match |
 | `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
-| `web/src/ui` | Board, plates, line map, hand log, benchmark, fair play and controls |
+| `web/src/ui` | Board, plates, line map, hand log, benchmark, Ladder, fair play and controls |
 | `tools/sculpt` | The characters are modelled in code. `npm run sculpt` turns them into meshes |
 
 The server is plain Node with no packages. Matches are append-only event logs, and both the live view and the replay are drawn from those events. All artwork is original and made in code.

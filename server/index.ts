@@ -1,6 +1,7 @@
 import type { ServerStatus } from '../shared/protocol.ts';
 import { loadConfig } from './config.ts';
 import { Broadcast, createApp } from './http.ts';
+import { Course } from './match/course.ts';
 import { MatchStore } from './match/store.ts';
 import { Table } from './match/table.ts';
 import { EngineRoom } from './players/engine.ts';
@@ -8,6 +9,7 @@ import { PLAYERS } from './players/registry.ts';
 
 const config = loadConfig();
 const store = new MatchStore(config.dataDir);
+const course = new Course(config.dataDir);
 const broadcast = new Broadcast();
 const announce = () => broadcast.send({ type: 'status', status: status() });
 const engine = new EngineRoom(announce);
@@ -31,7 +33,7 @@ function status(): ServerStatus {
   };
 }
 
-const server = createApp({ config, store, table, broadcast, engine, status });
+const server = createApp({ config, store, course, table, broadcast, engine, status });
 server.listen(config.port, config.host, () => {
   console.log(`Model Poker is on http://${config.host}:${config.port} with ${store.matches.length} saved matches`);
 });

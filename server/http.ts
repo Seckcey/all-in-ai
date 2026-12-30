@@ -3,12 +3,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import {
-  BIG_BLIND, EDITION, FORMATS, HANDS_PER_LEVEL, levelsFor, MODES, SMALL_BLIND, STACK_LIMITS, USUAL_STACK,
-  type Benchmark, type EngineHello, type EngineReply, type MatchSettings, type ServerStatus, type StreamMessage,
+  BIG_BLIND, EDITION_FOR, FORMATS, HANDS_PER_LEVEL, levelsFor, MODES, SMALL_BLIND, STACK_LIMITS, USUAL_STACK,
+  type Benchmark, type EngineHello, type EngineReply, type Game, type MatchSettings, type MatchSummary, type Pace, type PlayerId, type ServerStatus, type StreamMessage,
 } from '../shared/protocol.ts';
 import { ControllerAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import { benchmark } from './match/benchmark.ts';
+import type { Course } from './match/course.ts';
 import type { MatchStore } from './match/store.ts';
 import { ControlError, type Table } from './match/table.ts';
 import type { EngineRoom } from './players/engine.ts';
@@ -93,6 +94,7 @@ export class Broadcast {
 export interface AppContext {
   config: Config;
   store: MatchStore;
+  course: Course;
   table: Table;
   broadcast: Broadcast;
   engine: EngineRoom;
@@ -163,22 +165,14 @@ export function createApp(app: AppContext): Server {
     if (parts[1] === 'engine' && parts[2] && parts[3] === 'leave') return json(200, { left: app.engine.leave(parts[2]) });
     if (parts[1] === 'matches' && parts.length === 2) {
       const { settings, seed } = readSettings(await readBody(request), app.config.defaultTimeoutMs);
-      const thinks = Object.values(settings.players).some((id) => playerById(id).kind === 'model');
-      if (settings.format === 'final' && thinks && app.engine.online && app.engine.hello!.edition < EDITION) {
-        throw new RequestError(409, 'The page on the PC that runs the models is from before the last update. Reload it there, then deal again.');
-      }
-      for (const id of Object.values(settings.players)) {
-        const { kind, provider, name } = playerById(id);
-        if (kind !== 'model' || app.engine.has(id)) continue;
-        if (!app.engine.online) throw new RequestError(409, 'No PC is running the models yet. Connect one first.');
-        throw new RequestError(409, provider && provider !== 'ollama'
-          ? `The PC running the models cannot use ${name}. Check its ${HOSTED[provider].company} API key.`
-          : `The PC running the models does not have ${id}. Run: ollama pull ${id}`);
-      }
-      const match = app.store.create(settings, seed);
-      app.table.wake();
-      app.broadcast.send({ type: 'status', status: app.status() });
-      return json(201, match.summary());
+      requireModels(settings.format, Object.values(settings.players));
+      return json(201, deal([{ settings, seed }]));
+    }
+    // A climb up the Ladder takes a match for every robot. The cards and the conditions are not up to anybody.
+    if (parts[1] === 'ladder' && parts.length === 2) {
+      const { player, pace } = readClimb(await readBody(request));
+      requireModels('ladder', [player]);
+      return json(201, deal(app.course.climb(player, pace, app.config.defaultTimeoutMs)));
     }
     if (parts[1] === 'matches' && parts[2] && parts[3]) {
       const id = parts[2], match = app.store.get(id);
@@ -193,11 +187,40 @@ export function createApp(app: AppContext): Server {
     }
     throw new RequestError(404, 'Not found');
   }
+
+  /** Make sure that the connected PC can play for everybody who has to think. */
+  function requireModels(game: Game, players: PlayerId[]): void {
+    const models = players.map(playerById).filter((p) => p.kind === 'model');
+    if (models.length && app.engine.online && app.engine.hello!.edition < EDITION_FOR[game]) {
+      throw new RequestError(409, 'The page on the PC that runs the models is from before the last update. Reload it there, then deal again.');
+    }
+    for (const { id, provider, name } of models) {
+      if (app.engine.has(id)) continue;
+      if (!app.engine.online) throw new RequestError(409, 'No PC is running the models yet. Connect one first.');
+      throw new RequestError(409, provider && provider !== 'ollama'
+        ? `The PC running the models cannot use ${name}. Check its ${HOSTED[provider].company} API key.`
+        : `The PC running the models does not have ${id}. Run: ollama pull ${id}`);
+    }
+  }
+
+  /** Put matches at the end of the queue. Returns the first of them. */
+  function deal(matches: { settings: MatchSettings; seed: string }[]): MatchSummary {
+    const [first] = matches.map(({ settings, seed }) => app.store.create(settings, seed));
+    app.table.wake();
+    app.broadcast.send({ type: 'status', status: app.status() });
+    return first.summary();
+  }
+}
+
+export function readClimb(body: unknown): { player: PlayerId; pace: Pace } {
+  const { player, pace } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  if (!isPlayer(player) || playerById(player).kind === 'baseline') throw new RequestError(400, 'player must be a model, such as qwen2.5:1.5b or anthropic/claude-haiku-5-5');
+  return { player, pace: pace === 'express' ? 'express' : 'broadcast' };
 }
 
 function readBenchmark(app: AppContext): Benchmark {
   return benchmark(
-    app.store.matches.map(({ settings: { mode, format, players, stack }, events }) => ({ mode, format, players, stack, events })),
+    app.store.matches.map(({ settings: { mode, format, players, stack, ladder }, events }) => ({ mode, format, players, stack, ladder, events })),
   );
 }
 

@@ -113,6 +113,7 @@ export interface MatchForBenchmark {
   format: Format;
   players: Record<Side, PlayerId>;
   stack: number;
+  ladder?: unknown;
   events: MatchEvent[];
 }
 
@@ -120,12 +121,12 @@ export interface MatchForBenchmark {
  * One row per matchup, mode and size of the stacks, because short stacks make for another game than deep ones.
  * A matchup always reads the same way round, whoever took which side.
  * Matches against the card sharp are there to test the table and do not count. Final tables have a winner
- * instead of a score: their hands are not played twice, so luck would weigh too much.
+ * instead of a score: their hands are not played twice, so luck would weigh too much. The Ladder keeps its own results.
  */
 export function benchmark(matches: MatchForBenchmark[]): Benchmark {
   const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players' | 'stack'>; ledger: Ledger; matches: number }>();
   for (const match of matches) {
-    if (isTest(match.players) || match.format === 'final') continue;
+    if (isTest(match.players) || match.format === 'final' || match.ladder) continue;
     const flip = seating(match.players.A, match.players.B) > 0;
     const players = flip ? { A: match.players.B, B: match.players.A } : match.players;
     const { mode, stack } = match, key = `${mode}|${players.A}|${players.B}|${stack}`;

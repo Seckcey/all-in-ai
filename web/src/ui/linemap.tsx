@@ -160,7 +160,7 @@ function Pairs() {
             const h = deal * 2 + leg, played = h < hands.length;
             return (
               <button
-                key={leg} type="button" disabled={!played} class={`${played ? 'played' : ''} ${h === now ? 'here' : ''} ${h < now ? 'past' : ''} ${flagged.has(h) ? 'flagged' : ''}`}
+                key={leg} type="button" disabled={!played} class={`${played ? 'played' : ''} ${h === now ? 'here' : ''} ${h < now ? 'past' : ''} ${leg && viewer.skip.value ? 'skipped' : ''} ${flagged.has(h) ? 'flagged' : ''}`}
                 aria-label={says(h, deal, leg)} title={says(h, deal, leg)} onClick={() => viewer.toHand(h)}
               />
             );

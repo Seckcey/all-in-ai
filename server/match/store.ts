@@ -1,10 +1,12 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Card } from '../../shared/cards.ts';
+import { COURSE } from '../../shared/ladder.ts';
 import { systemPrompt } from '../../shared/prompt.ts';
 import type {
   EventOf, Exchange, MatchDocument, MatchEvent, MatchSettings, MatchStatus, MatchSummary, Reveal, ShownHand, Side,
 } from '../../shared/protocol.ts';
+import { commitTo, deriveSeed } from '../poker/rng.ts';
 import { closeLedger, readLedger, score } from './benchmark.ts';
 
 /** What opens the seal on a hand's deck. It stays here until nobody will be dealt from it again. */
@@ -23,6 +25,9 @@ type Line =
   | { k: 'trace'; t: Exchange }
   /** A hand interrupted by a restart: forget everything from this event on and deal it again. */
   | { k: 'void'; from: number };
+
+/** The seal on every deal of a match, in order. */
+export const sealsOf = (seed: string, deals: number): string[] => Array.from({ length: deals }, (_, deal) => commitTo(deriveSeed(seed, `deal:${deal}`)));
 
 export class MatchRecord {
   readonly id: string;
@@ -159,8 +164,14 @@ export class MatchRecord {
     return this.status === 'finished' || this.status === 'stopped';
   }
 
+  /** Everybody who climbs the Ladder is dealt the same cards, so its decks stay sealed for as long as it stands. */
+  private get reserved(): boolean {
+    return (this.settings.ladder?.course ?? 0) >= COURSE;
+  }
+
   /** Deals that will not be played again. Opening any other would give away the rest of its deck. */
   private openDeals(): Set<number> {
+    if (this.reserved) return new Set();
     const done = this.settings.format === 'final' ? 'hand_ended' : 'pair_ended';
     const open = new Set<number>();
     let deal = -1;
@@ -201,13 +212,19 @@ export class MatchRecord {
 
   /** The master seed would give away every deck, so it stays private unless every deal has been completed. */
   private publicSeed(): string | null {
-    return this.status === 'finished' ? this.seed : null;
+    return this.status === 'finished' && !this.reserved ? this.seed : null;
+  }
+
+  /** The seals of a whole step of the Ladder, so that everybody can compare them before the first card. */
+  private course(): { course?: string[] } {
+    const { ladder, pairs } = this.settings;
+    return ladder ? { course: sealsOf(this.seed, pairs) } : {};
   }
 
   document(): MatchDocument {
     return {
       summary: this.summary(), seed: this.publicSeed(), events: this.events, reveals: this.reveals(),
-      exchanges: [...this.exchanges.values()], briefing: systemPrompt(this.settings),
+      exchanges: [...this.exchanges.values()], briefing: systemPrompt(this.settings), ...this.course(),
     };
   }
 
@@ -216,7 +233,8 @@ export class MatchRecord {
     return {
       format: 'model-poker/match@2',
       exportedAt: new Date().toISOString(),
-      note: `The seed of a deal appears once ${this.settings.format === 'final' ? 'the hand is over' : 'it has been played from both seats'}. "npm run check -- <this file>" goes over the whole match again.`,
+      note: `${this.reserved ? 'Everybody on this step of the Ladder gets the same cards, so its decks stay sealed.'
+        : `The seed of a deal appears once ${this.settings.format === 'final' ? 'the hand is over' : 'it has been played from both seats'}.`} "npm run check -- <this file>" goes over the whole match again.`,
       match: { id: this.id, number: this.number, status: this.status, createdAt: this.createdAt, endedAt: this.endedAt },
       settings: { ...this.settings, seed: this.publicSeed() },
       result: {
@@ -226,6 +244,7 @@ export class MatchRecord {
         hands: summary.handsPlayed, redealtHands: this.voidedHands, players: summary.tally,
       },
       briefing: systemPrompt(this.settings),
+      ...this.course(),
       events: this.events,
       reveals: this.reveals(),
       decisions: [...this.exchanges.values()].filter((x) => x.seq <= (this.events.at(-1)?.seq ?? -1)),

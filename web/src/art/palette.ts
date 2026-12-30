@@ -1,4 +1,4 @@
-import type { Character } from '../../../shared/protocol.ts';
+import type { Character, PlayerId, PlayerInfo } from '../../../shared/protocol.ts';
 
 /** One set of colours for the page and the room, so the carriage outside and inside belong together. */
 export const PAINT = {
@@ -35,7 +35,19 @@ const PLAYER_COLOURS: Record<Character, string> = {
 /** When both players come from one company, the second wears charcoal so they can be told apart. */
 export const TWIN = { plate: '#434951', cloth: '#4b525c', trim: '#22262c' } as const;
 
-export const coloursOf = (a: Character, b: Character): [string, string] => [PLAYER_COLOURS[a], a === b ? TWIN.plate : PLAYER_COLOURS[b]];
+/** What the suitcase is made of when nobody has dressed it. */
+export const SUITCASE = { cloth: '#5d6a58', trim: '#454b55' } as const;
+/** The robots of the Ladder are suitcases, each in a colour of its own. The baseline bot keeps the one it always had. */
+export const ROBOT_COLOURS: Record<PlayerId, { plate: string; cloth: string; trim: string }> = {
+  'robot/dice': { plate: '#a2362a', cloth: '#93382c', trim: '#3a3230' },
+  'robot/yes-man': { plate: '#2f7f97', cloth: '#3b7c90', trim: '#2c3d4c' },
+  'robot/bluffer': { plate: '#7b3f86', cloth: '#74467c', trim: '#33283f' },
+  'robot/rock': { plate: '#5b626b', cloth: '#757b80', trim: '#33373c' },
+  'robot/reader': { plate: '#263c66', cloth: '#34496f', trim: '#7a5a2c' },
+};
+
+export const colourOf = (p: PlayerInfo): string => ROBOT_COLOURS[p.id]?.plate ?? PLAYER_COLOURS[p.character];
+export const coloursOf = (a: PlayerInfo, b: PlayerInfo): [string, string] => [colourOf(a), colourOf(a) === colourOf(b) ? TWIN.plate : colourOf(b)];
 
 export const CHIP_VALUES = [5000, 1000, 500, 100, 25, 5, 1] as const;
 export const CHIP_COLOURS: Record<number, { body: string; spot: string; ink: string }> = {

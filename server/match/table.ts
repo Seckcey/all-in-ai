@@ -3,7 +3,7 @@ import { inspect } from '../../shared/inspect.ts';
 import { inWords, type PastAction } from '../../shared/prompt.ts';
 import { higher, type Card } from '../../shared/cards.ts';
 import {
-  CAUGHT_SECONDS, FINALE_SECONDS, levelAt, OPENING_SECONDS, readingSeconds, type EventOf, type Exchange, type Leg, type Level, type MatchEvent, type Seat, type Side, type Street,
+  CAUGHT_SECONDS, FINALE_SECONDS, levelAt, OPENING_SECONDS, readingSeconds, STEP_SECONDS, type EventOf, type Exchange, type Leg, type Level, type MatchEvent, type Seat, type Side, type Street,
 } from '../../shared/protocol.ts';
 import { drawForButton, layOut, shuffledDeck } from '../poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../poker/hand.ts';
@@ -18,8 +18,11 @@ import type { MatchRecord, MatchStore } from './store.ts';
 /** Broadcast pace leaves room for spectators to see each move. Models usually take longer than this anyway. */
 const BROADCAST_DECISION_MS = 2600;
 const BROADCAST_HAND_MS = 3600;
+/** What a deal came to is shown after its second hand. */
+const BROADCAST_PAIR_MS = 1500;
 /** The ending of a final table, and the all-in before it, which takes longer to watch than to deal. */
 const BROADCAST_FINALE_MS = FINALE_SECONDS * 1000 + 8000;
+const BROADCAST_STEP_MS = STEP_SECONDS * 1000 + 5000;
 
 type Unsequenced<T> = T extends unknown ? Omit<T, 'seq' | 't'> : never;
 
@@ -124,6 +127,12 @@ export class Table {
     const match = this.store.get(id);
     if (!match) throw new ControlError('No such match');
     if (match.isOver) throw new ControlError('That match is already over');
+    // A climb is over as a whole, so the steps after this one are called off first.
+    const { ladder } = match.settings;
+    if (ladder) {
+      const later = this.store.matches.filter((m) => m !== match && m.settings.ladder?.id === ladder.id && m.status === 'queued');
+      for (const step of later) this.store.discard(step);
+    }
     if (this.current?.match === match) this.current.abort.abort(new Stopped());
     else {
       if (match.events.length) match.setStatus('stopped');
@@ -204,8 +213,10 @@ export class Table {
     const goesOn = (hand: number) => (format === 'final' ? !match.winner : hand < pairs * 2);
     for (let hand = firstHand; goesOn(hand); hand++) await this.playHand(match, hand, signal);
     this.end(match, 'finished');
-    // Everybody watching gets to see who won it before the next match takes the table.
-    if (match.winner && match.settings.pace === 'broadcast') await sleep(BROADCAST_FINALE_MS, undefined, { signal });
+    // Everybody watching gets to see how it ended before the next match takes the table.
+    if (match.settings.pace !== 'broadcast') return;
+    if (match.winner) await sleep(BROADCAST_FINALE_MS, undefined, { signal });
+    if (match.settings.ladder) await sleep(BROADCAST_STEP_MS, undefined, { signal });
   }
 
   private sitDown(match: MatchRecord, index: number): Sitting {
@@ -239,6 +250,7 @@ export class Table {
       ...(settings.format === 'final' && { level }), ...(draw && { draw }),
     });
     if (broadcast && draw) await sleep(OPENING_SECONDS * 1000, undefined, { signal });
+    if (broadcast && settings.ladder && index === 0) await sleep(STEP_SECONDS * 1000, undefined, { signal });
     // A blind can put somebody all-in, and then the rest of the hand follows by itself. The cards come first.
     const opening = hand.start(), posted = opening.filter((step) => step.type === 'blind').length;
     for (const step of opening.slice(0, posted)) this.emitStep(match, step);
@@ -322,7 +334,7 @@ export class Table {
       this.hooks.onReveal(match, deal);
     }
     this.hooks.onStatus();
-    if (broadcast) await sleep(BROADCAST_HAND_MS + reading, undefined, { signal });
+    if (broadcast) await sleep(BROADCAST_HAND_MS + reading + (leg === 1 ? BROADCAST_PAIR_MS : 0), undefined, { signal });
   }
 
   /** Ask for a decision. If the model cannot be reached at all, pause and ask again once somebody resumes the match. */

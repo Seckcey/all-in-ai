@@ -57,6 +57,8 @@ export const Left = icon(<path d="M14.500 5.500 8 12l6.500 6.500" {...line} />);
 export const Right = icon(<path d="M9.500 5.500 16 12l-6.500 6.500" {...line} />);
 export const Close = icon(<path d="M6 6l12 12M18 6 6 18" {...line} />);
 export const Cards = icon(<g {...line} stroke-width="1.900"><rect x="4.200" y="5.500" width="9" height="13" rx="1.600" transform="rotate(-8 8.700 12)" /><path d="M14.800 5.700l3.600.600a1.600 1.600 0 0 1 1.300 1.800l-1.500 9a1.600 1.600 0 0 1-1.800 1.300l-1.600-.300" /></g>);
+export const Swap = icon(<path d="M4.500 8.500h13M14 4.800l3.800 3.700L14 12.200M19.500 15.500h-13M10 11.800l-3.800 3.700L10 19.200" {...line} />);
+export const Mountain = icon(<path d="M3 19.500 9.500 7l4 7.200 2.200-3.600L21 19.500zM9.500 7V3.500l3.600 1.500-3.600 1.500" {...line} stroke-width="1.900" />);
 export const Link = icon(<path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-.800.800M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l.800-.800" {...line} />);
 export const Check = icon(<path d="M5 12.500 10 17.500 19.500 7" {...line} />);
 export const Log = icon(<path d="M5 4.500h14v15l-2.300-1.600-2.400 1.600-2.300-1.600-2.300 1.600-2.400-1.600L5 19.500zM8.500 9h7M8.500 13h5" {...line} stroke-width="1.900" />);

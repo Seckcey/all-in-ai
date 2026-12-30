@@ -1,8 +1,9 @@
 import type { DecisionSource, Exchange, FallbackCause, Gesture, MatchSettings, MenuItem, PlayerInfo } from '../../shared/protocol.ts';
 import { replySchema, systemPrompt, tableReport } from '../../shared/prompt.ts';
 import { DEFAULT_GESTURE, readReply } from '../../shared/reply.ts';
-import { baselineDecision, type Turn } from './baseline.ts';
+import type { Turn } from './baseline.ts';
 import { PlayerFailure, type Engine } from './engine.ts';
+import { robotDecision } from './robots.ts';
 import { sharpReply } from './sharp.ts';
 
 export interface Decision {
@@ -26,7 +27,7 @@ export interface DecideOptions {
   signal?: AbortSignal;
 }
 
-/** Everything a player is told about this decision. The baseline bot works from the numbers instead. */
+/** Everything a player is told about this decision. A robot works from the numbers instead. */
 export const questionFor = (player: PlayerInfo, turn: Turn): string | null => (player.kind === 'baseline' ? null : tableReport(turn));
 
 /** Check when it is free, otherwise fold. */
@@ -43,11 +44,11 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   const started = performance.now();
   const aloud = turn.format === 'final';
   if (player.kind === 'baseline') {
-    const { item, gesture, equity } = baselineDecision(turn, options.seed);
+    const { item, gesture, equity, note } = robotDecision(player.id, turn, options.seed);
     return {
-      item, gesture, source: 'baseline', latencyMs: Math.round(performance.now() - started), answer: { reply: `estimated equity ${equity.toFixed(3)}` },
+      item, gesture, source: 'baseline', latencyMs: Math.round(performance.now() - started), answer: { reply: note },
       // It does not think, but it does have a number in mind.
-      ...(aloud && { thought: `These cards win about ${Math.round(equity * 100)} times out of 100.` }),
+      ...(aloud && equity !== undefined && { thought: `These cards win about ${Math.round(equity * 100)} times out of 100.` }),
     };
   }
 

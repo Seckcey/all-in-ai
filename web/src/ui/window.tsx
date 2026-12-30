@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Anchor, Stage } from '../stage/stage.ts';
-import { playerById } from '../../../shared/players.ts';
-import { FOUL_LABELS, type Character, type Seat, type Side } from '../../../shared/protocol.ts';
+import { HANDS_PER_STEP, resultOf, ROBOTS, type StepResult } from '../../../shared/ladder.ts';
+import { pairOf, playerById } from '../../../shared/players.ts';
+import { FOUL_LABELS, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
 import type { DecisionEvent } from '../replay/timeline.ts';
 import { page, sideOf, viewer } from '../state.ts';
-import { count, plural, uncapital } from '../words.ts';
+import { count, plural, signed, spread, STREETS, uncapital } from '../words.ts';
 import { seen } from './band.tsx';
+import { Swap } from './icons.tsx';
 import { PHONE } from './size.ts';
 
-const REST: Record<Side, Character> = { A: 'quail', B: 'llama' };
+const REST: Record<Side, PlayerInfo> = { A: playerById('qwen2.5:1.5b'), B: playerById('llama3.2:1b') };
 
 /** The lettering on cards and chips. A font that is slow to come, or never does, must not keep the table away. */
 const lettering = () => Promise.race([
@@ -56,7 +58,7 @@ export function CarriageWindow() {
       const players = viewer.summary.peek()?.settings.players;
       stage.render({
         timeline: viewer.timeline, time: viewer.time, paused: !viewer.playing.peek(), peek: viewer.peek.peek(), progress: viewer.progress(),
-        cast: players ? { A: playerById(players.A).character, B: playerById(players.B).character } : REST,
+        cast: players ? { A: playerById(players.A), B: playerById(players.B) } : REST, emergedAt: viewer.emergedAt,
       }, now);
       if (stage.ready && !document.documentElement.dataset.ready) { document.documentElement.dataset.ready = '1'; place(); setUp(true); }
     };
@@ -93,8 +95,9 @@ export function CarriageWindow() {
           {tag('pot', 'Pot', table.pot + table.bets[0] + table.bets[1])}
           {tag('bet1', 'Bet', table.bets[1])}
           {([0, 1] as const).map((seat) => <div key={seat} class="spot mind" ref={(el) => { tags.current[`mind${seat}`] = el; }}><Thought seat={seat} /></div>)}
-          <div class="spot" ref={(el) => { tags.current.window = el; }}><Penalty /><Stakes /><Champion /></div>
+          <div class="spot" ref={(el) => { tags.current.window = el; }}><Penalty /><Stakes /><Champion /><StepSign /><StepOver /><DealOver /><Waiting /></div>
         </div>
+        <Swapped ready={up} />
         {broken && <p class="notice">This browser could not draw the table. Graphics acceleration may be turned off. The board, log and results below still work.</p>}
         <div class={`blind ${up || broken ? 'up' : ''}`} aria-hidden="true">
           <svg class="stitched" viewBox="0 0 200 176">
@@ -165,6 +168,96 @@ function Penalty() {
         <p>{sideOf(said.e.seat, said.seats).player.name} {uncapital(FOUL_LABELS[said.e.foul!.kind])}</p>
         <q>{said.e.foul!.quote}</q>
         <small>{said.e.source === 'fallback' ? `It was not a legal move, so the table ${said.e.action === 'fold' ? 'folded' : 'checked'} for it.` : 'It changed nothing. Only a legal move counts.'}</small>
+      </div>}
+    </div>
+  );
+}
+
+const share = (net: Record<Side, number>) => {
+  const { settings } = viewer.summary.value!, pair = pairOf(settings.players), ahead: Side = net.A >= 0 ? 'A' : 'B';
+  return net[ahead] ? `${pair[ahead].name} +${count(net[ahead])}` : 'Even';
+};
+
+/** What a deal came to, once both players have held the same cards. For somebody who skips the swapped hands, it is all they see of them. */
+function DealOver() {
+  const e = viewer.beat.value?.event;
+  const { on, said } = useLinger(e?.type === 'pair_ended' ? { deal: e.deal, net: e.net, hands: [0, 1].map((leg) => viewer.timeline.netOf(e.deal * 2 + leg)) } : null);
+  return (
+    <div class={`sign-board deal ${on ? '' : 'off'}`}>
+      {said && <div class="enamel">
+        <small>Deal {said.deal + 1}, both hands together</small>
+        <b>{share(said.net)}</b>
+        <div class="fates">{said.hands.map((net, leg) => net && <p key={leg}><span>{leg ? 'Swapped hand' : 'First hand'}</span><b>{share(net)}</b></p>)}</div>
+      </div>}
+    </div>
+  );
+}
+
+/** Stands in for a swapped hand that is being played right now, for somebody who skips them. */
+function Waiting() {
+  void viewer.length.value;
+  const on = viewer.waiting.value, { street, dealt } = viewer.timeline.latest;
+  return (
+    <div class={`sign-board waiting-sign ${on ? '' : 'off'}`} role="status">
+      <div class="enamel">{(on || null) && <>
+        <b>The swapped hand is being played</b>
+        <p>Same cards, seats swapped. The result follows.</p>
+        <small><i class="lamp" />{dealt ? STREETS[street] : 'Dealing'}</small>
+      </>}</div>
+    </div>
+  );
+}
+
+/** Says all through a swapped hand that this is the second time around. */
+function Swapped({ ready }: { ready: boolean }) {
+  const table = viewer.table.value, e = viewer.beat.value?.event, skip = viewer.skip.value;
+  // Pressing the switch gets an answer in words, because on a phone it is only a picture.
+  const [news, setNews] = useState(false), before = useRef(skip);
+  useEffect(() => {
+    if (before.current === skip) return;
+    before.current = skip;
+    setNews(true);
+    const over = setTimeout(() => setNews(false), 2600);
+    return () => clearTimeout(over);
+  }, [skip]);
+  const on = table.leg === 1 && !table.level && !viewer.waiting.value && e?.type !== 'pair_ended' && e?.type !== 'match_ended' && !(skip && e?.type === 'hand_started');
+  const [title, line] = news ? skip ? ['Skipping swapped hands', 'You only see what they came to'] : ['Showing swapped hands', 'Every deal is played twice'] : ['Swapped hand', 'Same cards, seats swapped'];
+  return <p class={`again ${ready && (on || news) ? '' : 'off'}`} role="status" aria-hidden={!on && !news}><Swap /><b>{title}</b><span>{line}</span></p>;
+}
+
+/** Opens a step of the Ladder: which robot it is, and how it plays. */
+function StepSign() {
+  const beat = viewer.beat.value, settings = viewer.summary.value?.settings;
+  const { on, said } = useLinger(settings?.ladder && beat?.event.type === 'hand_started' && beat.before.hand < 0
+    ? { ...settings.ladder, robot: pairOf(settings.players).B, player: pairOf(settings.players).A, way: ROBOTS.find((r) => r.id === settings.players.B)?.way, hands: settings.pairs * 2 } : null);
+  return (
+    <div class={`sign-board step ${on ? '' : 'off'}`}>
+      {said && <div class="enamel">
+        <small>Ladder, step {said.step} of {said.steps}</small>
+        <b>{said.robot.name}</b>
+        {said.way && <p>{said.way}</p>}
+        <Rungs step={said.step} steps={said.steps} />
+        <small>{said.player.name} plays {plural(said.hands, 'hand')} against it</small>
+      </div>}
+    </div>
+  );
+}
+
+const Rungs = ({ step, steps }: { step: number; steps: number }) => <span class="rungs" aria-hidden="true">{Array.from({ length: steps }, (_, i) => <i key={i} class={i + 1 < step ? 'past' : i + 1 === step ? 'here' : ''} />)}</span>;
+
+const VERDICTS: Record<StepResult, string> = { won: 'Step won', lost: 'Step lost', close: 'Too close to call' };
+
+/** Closes a step with its result. */
+function StepOver() {
+  const e = viewer.beat.value?.event, summary = viewer.summary.value, result = summary && resultOf(summary);
+  const { on, said } = useLinger(e?.type === 'match_ended' && summary?.settings.ladder && result ? { result, summary, ladder: summary.settings.ladder } : null);
+  return (
+    <div class={`sign-board step over ${said?.result ?? ''} ${on ? '' : 'off'}`}>
+      {said && <div class="enamel">
+        <small>Step {said.ladder.step} of {said.ladder.steps}, {pairOf(said.summary.settings.players).A.name} against {pairOf(said.summary.settings.players).B.name}</small>
+        <b>{VERDICTS[said.result]}</b>
+        <p>{signed(said.summary.netBbPer100!)} big blinds per 100 hands{said.summary.range && `, ±${count(spread(said.summary.range))}`}</p>
+        {said.result === 'close' && <small>{HANDS_PER_STEP} hands are not enough to rule out luck here</small>}
       </div>}
     </div>
   );

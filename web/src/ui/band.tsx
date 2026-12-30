@@ -2,12 +2,12 @@ import { computed, signal } from '@preact/signals';
 import { useRef } from 'preact/hooks';
 import type { Card } from '../../../shared/cards.ts';
 import { soFar } from '../../../shared/evaluate.ts';
-import type { Seat } from '../../../shared/protocol.ts';
+import type { PlayerInfo, Seat } from '../../../shared/protocol.ts';
 import type { Table } from '../replay/timeline.ts';
 import { sideOf, status, viewer } from '../state.ts';
 import { board, brief, capital, cardText, count, DONE, did, NOW, seconds, why } from '../words.ts';
 import { fit, Flaps } from './flaps.tsx';
-import { Cards, Check, GestureSign, Left, Link, Next, Pause, Play, Previous, Right } from './icons.tsx';
+import { Cards, Check, GestureSign, Left, Link, Next, Pause, Play, Previous, Right, Swap } from './icons.tsx';
 import { Journey, LineMap } from './linemap.tsx';
 import { narrow, useWidth } from './size.ts';
 
@@ -20,7 +20,9 @@ export const seen = computed<Table>(() => {
   return beat.event.type === 'hand_started' ? { ...beat.after, hand: -1 } : beat.before;
 });
 
-const flapName = (seat: Seat, t: Table) => { const { player } = sideOf(seat, t.seats); return player.kind === 'baseline' ? 'Baseline' : player.name; };
+const flapName = (seat: Seat, t: Table) => { const { player } = sideOf(seat, t.seats); return short(player); };
+/** The one name that is too long for a board or a phone. */
+const short = (player: PlayerInfo) => (player.id === 'baseline' ? 'Baseline' : player.name);
 
 function Departures() {
   const beat = viewer.beat.value;
@@ -28,6 +30,7 @@ function Departures() {
   const waiting = status.value?.engine.stalled && viewer.running.value && viewer.live.value;
   const stuck = status.value?.engine.trouble && viewer.running.value && viewer.live.value;
   const lines = stuck ? { now: ['Play is paused'], last: ['A model is out of reach'] }
+    : viewer.waiting.value ? { now: ['Swapped hand in play'], last: ['The result follows'] }
     : waiting ? { now: ['Waiting for the models'], last: ['No PC is running them'] }
     : board(beat, viewer.acting.value, flapName);
   return (
@@ -67,7 +70,7 @@ function Plate({ seat }: { seat: Seat }) {
     <section ref={plate} class={`plate seat${seat} ${turn || gesturing || (table.winner && !beaten) ? 'on' : ''} ${table.folded[seat] || beaten ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
       <div class="sign" title={act ? capital(DONE[act.gesture]) : undefined}>{act ? <GestureSign gesture={act.gesture} key={act.seq} /> : <span class="dot" />}</div>
       <div class="who">
-        <h2 class={player.name.length > (table.stacks[seat] > 9999 ? 8 : 9) ? 'long' : ''}><span class="called"><span>{narrow.value && player.kind === 'baseline' ? 'Baseline' : player.name}</span>{player.kind === 'model' && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
+        <h2 class={player.name.length > (table.stacks[seat] > 9999 ? 8 : 9) ? 'long' : ''}><span class="called"><span>{narrow.value ? short(player) : player.name}</span>{(player.kind === 'model' || player.id.startsWith('robot/')) && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
         <div class="words">
         <p class="deed">{act && !gesturing && !turn && !table.award && (act.foul ? <b class="stamp">Caught</b> : act.source === 'fallback' && <b class="stamp">Fallback</b>)}{line}</p>
         <p class={`manner ${cards ? 'cards' : ''}`}>{cards ? <CardsLine cards={cards} tight={tight} label={table.shown?.[seat].label ?? soFar(cards, table.board)} /> : manner}</p>
@@ -114,12 +117,13 @@ function HandPicker() {
   const hand = beat?.after.hand ?? -1;
   const summary = viewer.summary.value;
   // A final table has as many hands as it takes, so there is no total before it is over.
+  const before = viewer.neighbour(-1), after = viewer.neighbour(1);
   const total = summary?.settings.format === 'final' ? (summary.endedAt ? viewer.timeline.hands.length : 0) : (summary?.settings.pairs ?? 0) * 2;
   return (
     <div class="handpicker">
-      <button type="button" disabled={hand <= 0} onClick={() => viewer.toHand(hand - 1)} aria-label="Previous hand"><Left /></button>
+      <button type="button" disabled={before === null} onClick={() => viewer.toHand(before!)} aria-label="Previous hand"><Left /></button>
       <p><b>{hand < 0 ? 'No hand yet' : `Hand ${hand + 1}`}</b>{total > 0 && <span> of {total}</span>}</p>
-      <button type="button" disabled={hand + 1 >= viewer.timeline.hands.length} onClick={() => viewer.toHand(hand + 1)} aria-label="Next hand"><Right /></button>
+      <button type="button" disabled={after === null} onClick={() => viewer.toHand(after!)} aria-label="Next hand"><Right /></button>
     </div>
   );
 }
@@ -132,6 +136,10 @@ function Extras() {
         type="button" class="switch" aria-label="Show both hands" aria-pressed={viewer.peek.value} onClick={() => viewer.showCards(!viewer.peek.value)}
         title="Both hands are open to you, never to the players (C)"
       ><Cards /><span>{viewer.peek.value ? 'Hide cards' : 'Show cards'}</span></button>
+      {viewer.summary.value?.settings.format === 'paired' && <button
+        type="button" class="switch" aria-label="Skip the swapped hands" aria-pressed={viewer.skip.value} onClick={() => viewer.skipSwapped(!viewer.skip.value)}
+        title={viewer.skip.value ? 'You see only what the swapped hands came to. They are still played, and they still count (S)' : 'Every deal is played again with the seats swapped. See only what came of it (S)'}
+      ><Swap /><span>{viewer.skip.value ? 'Skipping swaps' : 'Skip swaps'}</span></button>}
       <button type="button" class="icon-only" onClick={() => void copyLink()} aria-label="Copy a link to this moment" title="Copy a link to this moment">{copied.value ? <Check /> : <Link />}</button>
       {live && <button type="button" class={`live ${viewer.live.value ? 'on' : ''}`} onClick={() => viewer.goLive()} aria-pressed={viewer.live.value} title="Watch live (L)"><i />Live</button>}
     </div>

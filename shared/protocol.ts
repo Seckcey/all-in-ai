@@ -1,4 +1,5 @@
 import type { Card } from './cards.ts';
+import type { Climb } from './ladder.ts';
 
 /** Seat 0 is the left-hand seat as the spectator sees the table, seat 1 the right-hand seat. */
 export type Seat = 0 | 1;
@@ -19,10 +20,13 @@ export const MODE_LABELS: Record<Mode, string> = { poker: 'Poker', tells: 'Poker
  */
 export type Format = 'paired' | 'final';
 export const FORMATS: readonly Format[] = ['paired', 'final'];
-export const FORMAT_LABELS: Record<Format, string> = { paired: 'Paired deals', final: 'Final table' };
-/** What a match is called: by its rules, or as the final table it is. */
-export const gameName = ({ format, mode }: { format: Format; mode: Mode }): string =>
-  format === 'final' ? `${FORMAT_LABELS.final}${mode === 'tells' ? ' + Tells' : ''}` : MODE_LABELS[mode];
+/** What can be dealt. A climb up the Ladder is a row of paired matches against robots, see shared/ladder.ts. */
+export type Game = Format | 'ladder';
+export const GAMES: readonly Game[] = ['paired', 'ladder', 'final'];
+export const GAME_LABELS: Record<Game, string> = { paired: 'Benchmark battle', ladder: 'Ladder', final: 'Final table' };
+/** What a match is called. */
+export const gameName = ({ format, mode, ladder }: Pick<MatchSettings, 'format' | 'mode' | 'ladder'>): string =>
+  ladder ? `${GAME_LABELS.ladder}, step ${ladder.step} of ${ladder.steps}` : `${GAME_LABELS[format]}${mode === 'tells' ? ' + Tells' : ''}`;
 
 export const GESTURES = ['look_at_cards', 'tap_felt', 'count_chips', 'lean_back', 'hold_still'] as const;
 export type Gesture = (typeof GESTURES)[number];
@@ -51,7 +55,7 @@ export interface MenuItem {
 
 /**
  * Chips each player starts with, unless whoever deals the match picks another number. Scores only compare when
- * the stacks are equally deep, so 200 is the standard for paired deals.
+ * the stacks are equally deep, so 200 is the standard for a Benchmark battle.
  */
 export const USUAL_STACK: Record<Format, number> = { paired: 200, final: 20 };
 /** With fewer chips the blinds decide everything, and with more a final table could go on all night. */
@@ -126,6 +130,8 @@ export const readingSeconds = (thought?: string): number => (thought ? Math.min(
 export const OPENING_SECONDS = 9;
 /** The end of a final table: the last chips are in, and one of the two is out. */
 export const FINALE_SECONDS = 6;
+/** On the Ladder a sign tells who waits on the next step, and at the end of it how it went. */
+export const STEP_SECONDS = 5;
 
 interface Base {
   seq: number;
@@ -213,7 +219,7 @@ export interface Exchange {
   seq: number;
   hand: number;
   player: PlayerId;
-  /** Null for the baseline bot, which follows rules and is not asked anything. */
+  /** Null for a robot, which follows rules and is not asked anything. */
   prompt: string | null;
   /** Null while the player is still thinking, and when no answer came. */
   reply: string | null;
@@ -236,7 +242,7 @@ export interface PlayerInfo {
   name: string;
   /** Second line on the seat plate, for example "1.5B". */
   detail: string;
-  /** A "test" player cheats on purpose, to show what the table makes of it. */
+  /** A "baseline" player is a robot with fixed rules. A "test" player cheats on purpose, to show what the table makes of it. */
   kind: 'model' | 'baseline' | 'test';
   provider?: Provider;
   character: Character;
@@ -259,6 +265,8 @@ export interface MatchSettings {
   timeoutMs: number;
   temperature: number;
   pace: Pace;
+  /** Set when the match is a step of the Ladder. Side A climbs, side B is the robot. */
+  ladder?: Climb;
 }
 
 /** What a hand costs. The blinds only ever change between two hands. */
@@ -314,6 +322,8 @@ export interface MatchDocument {
   exchanges: Exchange[];
   /** What every player is told before the first question. */
   briefing: string;
+  /** Ladder only: the seals of all the deals of this step, from before the first card. */
+  course?: string[];
 }
 
 export interface BenchmarkRow {
@@ -361,8 +371,13 @@ export interface EngineHello {
   models: { name: string; digest: string; quantization: string }[];
 }
 
-/** Since edition 2 a page leaves room for a thought, and looks for signs of outside help in every answer. */
-export const EDITION = 2;
+/**
+ * Since edition 2 a page leaves room for a thought, and looks for signs of outside help in every answer. Edition 3
+ * knows the robots of the Ladder.
+ */
+export const EDITION = 3;
+/** The oldest page that can run the models for a game. */
+export const EDITION_FOR: Record<Game, number> = { paired: 1, ladder: 3, final: 2 };
 
 export type EngineJob =
   | { id: string; kind: 'warm'; model: string; system: string; timeoutMs: number }

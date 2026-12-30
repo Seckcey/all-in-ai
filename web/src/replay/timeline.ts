@@ -1,6 +1,6 @@
 import type { Card } from '../../../shared/cards.ts';
 import {
-  CAUGHT_SECONDS, FINALE_SECONDS, OPENING_SECONDS, readingSeconds, USUAL_STACK, type EventOf, type Leg, type Level, type MatchEvent, type Seat, type ShownHand,
+  CAUGHT_SECONDS, FINALE_SECONDS, OPENING_SECONDS, readingSeconds, STEP_SECONDS, USUAL_STACK, type EventOf, type Leg, type Level, type MatchEvent, type Seat, type ShownHand,
   type Side, type Street,
 } from '../../../shared/protocol.ts';
 
@@ -119,6 +119,8 @@ export interface HandSpan {
 /** How long a gesture takes to unfold. */
 export const GESTURE_SECONDS = 1.35;
 export const ACTION_SECONDS = 0.95;
+/** How far into the tunnel between two hands it is dark, with the players already in their new seats. */
+export const TUNNEL_SECONDS = 0.8;
 
 /**
  * How far into an event the thing it is about happens. A gesture comes before the poker action, and so does a
@@ -133,10 +135,10 @@ export function actsAt(e: MatchEvent): number {
   }
 }
 
-/** Seconds an event takes at normal speed. */
-export function lengthOf(e: MatchEvent, before: Table): number {
+/** Seconds an event takes at normal speed. A step of the Ladder starts and ends with a sign to read. */
+export function lengthOf(e: MatchEvent, before: Table, ladder = false): number {
   switch (e.type) {
-    case 'hand_started': return e.draw ? OPENING_SECONDS : before.hand < 0 ? 0.9 : 1.7;
+    case 'hand_started': return e.draw ? OPENING_SECONDS : before.hand >= 0 ? 1.7 : ladder ? STEP_SECONDS : 0.9;
     case 'blind': return 0.45;
     case 'dealt': return 1.15;
     case 'turn': return 0.95;
@@ -146,9 +148,17 @@ export function lengthOf(e: MatchEvent, before: Table): number {
     case 'showdown': return 1.9;
     case 'award': return 1.6;
     case 'hand_ended': return 0.8;
-    case 'pair_ended': return 1.1;
-    case 'match_ended': return e.winner ? FINALE_SECONDS : 1.4;
+    case 'pair_ended': return 2.2;
+    case 'match_ended': return e.winner ? FINALE_SECONDS : ladder && e.reason === 'finished' ? STEP_SECONDS : 1.4;
   }
+}
+
+/** The swapped hands are left out, apart from one that the visitor asked for. */
+export interface LeftOut { except: number }
+
+/** Whether a beat belongs to a hand that is left out. What the deal came to never does. */
+function passed({ event, after }: Beat, leftOut?: LeftOut): boolean {
+  return !!leftOut && after.leg === 1 && after.hand !== leftOut.except && event.type !== 'pair_ended' && event.type !== 'match_ended';
 }
 
 /**
@@ -160,9 +170,11 @@ export class Timeline {
   readonly hands: HandSpan[] = [];
 
   private readonly stack?: number;
+  private readonly ladder: boolean;
 
-  constructor(events: Iterable<MatchEvent> = [], stack?: number) {
+  constructor(events: Iterable<MatchEvent> = [], stack?: number, ladder = false) {
     this.stack = stack;
+    this.ladder = ladder;
     for (const e of events) this.append(e);
   }
 
@@ -182,7 +194,7 @@ export class Timeline {
     if (clash >= 0) this.truncate(clash);
     const before = this.latest;
     const index = this.beats.length;
-    const beat: Beat = { index, event, before, after: apply(before, event), start: this.duration, length: lengthOf(event, before) };
+    const beat: Beat = { index, event, before, after: apply(before, event), start: this.duration, length: lengthOf(event, before, this.ladder) };
     this.beats.push(beat);
     if (event.type === 'hand_started') {
       this.hands.push({ hand: event.hand, deal: event.deal, leg: event.leg, first: index, last: index, start: beat.start, end: beat.start + beat.length });
@@ -223,15 +235,33 @@ export class Timeline {
 
   /** Beats worth stopping at when stepping: things that somebody did or that changed the table. */
   static isStop(e: MatchEvent): boolean {
-    return e.type === 'decision' || e.type === 'board' || e.type === 'showdown' || e.type === 'award' || e.type === 'dealt' || e.type === 'match_ended'
+    return e.type === 'decision' || e.type === 'board' || e.type === 'showdown' || e.type === 'award' || e.type === 'dealt' || e.type === 'pair_ended' || e.type === 'match_ended'
       || (e.type === 'hand_started' && !!e.draw);
   }
 
-  next(time: number): Beat | undefined {
-    return this.beats.find((b) => b.start > time + 0.001 && Timeline.isStop(b.event));
+  next(time: number, leftOut?: LeftOut): Beat | undefined {
+    return this.beats.find((b) => b.start > time + 0.001 && Timeline.isStop(b.event) && !passed(b, leftOut));
   }
 
-  previous(time: number): Beat | undefined {
-    return this.beats.findLast((b) => b.start < time - 0.001 && Timeline.isStop(b.event));
+  previous(time: number, leftOut?: LeftOut): Beat | undefined {
+    return this.beats.findLast((b) => b.start < time - 0.001 && Timeline.isStop(b.event) && !passed(b, leftOut));
+  }
+
+  /**
+   * Where playback goes from a moment without the swapped hands: into the tunnel, and out of it at what the deal came
+   * to. While the swapped hand is still being played, it waits at the end of the hand before.
+   */
+  skipSwapped(time: number, leftOut: LeftOut): { time: number; waiting: boolean } {
+    const beat = this.at(time)?.beat, hand = beat && this.handOf(beat);
+    if (!hand || !passed(beat, leftOut)) return { time, waiting: false };
+    const out = this.beats.slice(hand.first).find((b) => !passed(b, leftOut));
+    if (!out) return { time: hand.start - 0.001, waiting: true };
+    return { time: time < hand.start + TUNNEL_SECONDS ? time : out.start, waiting: false };
+  }
+
+  /** What a hand brought each side, once it is over. */
+  netOf(hand: number): Record<Side, number> | null {
+    const span = this.hands[hand], after = span && this.beats[span.last].after;
+    return after?.net ? { [after.seats[0]]: after.net[0], [after.seats[1]]: after.net[1] } as Record<Side, number> : null;
   }
 }

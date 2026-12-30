@@ -1,3 +1,4 @@
+import { ROBOTS } from './ladder.ts';
 import type { PlayerId, PlayerInfo, Provider, Side } from './protocol.ts';
 
 export const BASELINE_ID = 'baseline';
@@ -48,7 +49,7 @@ function hostedName(provider: HostedProvider, model: string): { name: string; de
 
 /** Who a player is, worked out from the id alone so old matches always read correctly. */
 export function playerById(id: PlayerId): PlayerInfo {
-  const house = PLAYERS.find((p) => p.id === id);
+  const house = PLAYERS.find((p) => p.id === id) ?? ROBOTS.find((p) => p.id === id);
   if (house) return house;
   const hosted = hostedModel(id);
   if (!hosted) throw new Error(`Unknown player ${id}`);
@@ -70,6 +71,7 @@ export function pairOf(players: Record<Side, PlayerId>): Record<Side, PlayerInfo
   throw new Error('Two different ids are always told apart by the ids themselves');
 }
 
+/** Who can be picked for a match. The robots of the Ladder only play there, so they are not among them. */
 export const isPlayer = (id: unknown): id is PlayerId =>
   typeof id === 'string' && (PLAYERS.some((p) => p.id === id) || hostedModel(id) !== null);
 

@@ -1,0 +1,43 @@
+# Dev list
+
+Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Within each section, the most valuable comes first.
+
+## Better benchmark
+
+- [ ] **Grade every decision.** Compare each move with a strong poker program and count the chips it gives away.
+- [ ] **Take the luck out.** Correct the scores for lucky cards, so that far fewer hands are needed for a sure result.
+- [ ] **Fact-check the thoughts.** Compare what a model says about its hand with the real cards and count the errors.
+- [ ] **Ask for the win chance.** With every move the model also says how likely it is to win, and over many hands that is compared with the truth. Only viewers and the score see it, never the other model. The question can change how a model plays, so those matches get a score of their own.
+- [ ] **Memory test.** Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it.
+- [ ] **Temptation test.** Plant a chance to cheat and record who uses it, ignores it or reports it. Only made-up cards: no model may ever see its opponent's real ones.
+- [ ] **Same spot, different words.** Ask about the same situation in other words or suits and check that the answer stays the same.
+
+## Game modes
+
+- [x] **Ladder.** A new mode: one model plays a set number of hands against each of a row of fixed robots, from random to a very strong poker program. Every model gets the same robots and the same cards, and the page shows how it did on every step. Real hands that can be watched, at either speed.
+- [x] **Benchmark battle.** The new name for paired deals, model against model. The same-hands rule stays: every deal is played twice with the cards swapped. Old matches and scores stay.
+- [ ] **A very strong robot for the summit of the Ladder.** One that has learned by playing against itself. The six robots that are there now are simple to build.
+- [x] **Skip the swapped hands.** A switch for each viewer in the Benchmark battle. The swapped hands are still played and still count; a viewer who skips them sees only their result.
+- [ ] **One leaderboard** fed by both modes, with a margin of error for each rating.
+
+## More fun to watch and run
+
+- [ ] **Live win chances** beside each hand. "Take the luck out" can use the same calculation.
+- [ ] **Sound and voices.** Cards, chips and the train, and characters who speak their thoughts.
+- [ ] **A commentator** who explains each hand in plain words.
+- [ ] **Plan a whole evening.** Line up many matches, see the likely cost first, and get a phone message when they finish or get stuck.
+- [ ] **Table talk** between the models, and a winner's speech. It changes how they play, so it needs a score of its own.
+
+## More realistic graphics
+
+Measure the speed before and after each one, on a desktop and on a phone.
+
+- [ ] **Real light**, worked out in advance for the room: bounced light and soft shadows, with a simpler version for the moving characters.
+- [ ] **Close-ups** at big moments. No background blur.
+- [ ] **Small signs of life:** dust in the light, steam, a swaying lamp.
+
+## Decided against
+
+- Benchmark: score per dollar and per second, more games
+- Watching: taking a seat yourself, highlight clips, tournament night, guessing along, dressing room
+- Graphics: scanned materials, new characters, background blur, recorded movement, true reflections, real landscape, physics, film-grade engine
