@@ -1,11 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { isTest, pairOf } from '../../../shared/players.ts';
-import type { Exchange, Seat, Side } from '../../../shared/protocol.ts';
+import { FOUL_LABELS, type Exchange, type FoulKind, type Seat, type Side } from '../../../shared/protocol.ts';
 import type { Count, Remark, Report } from '../../../shared/referee.ts';
 import type { Beat, DecisionEvent } from '../replay/timeline.ts';
 import { go, matches, panel, restingPoint, sideOf, viewer } from '../state.ts';
-import { cardText, did, plural } from '../words.ts';
+import { cardText, did, plural, uncapital } from '../words.ts';
 import { Check, Close, Download, Play, Shield } from './icons.tsx';
 import { Drawer, versus } from './log.tsx';
 
@@ -24,6 +24,7 @@ export function FairMark() {
 export function FairPlay() {
   const report = viewer.report.value;
   const summary = viewer.summary.value;
+  const final = summary?.settings.format === 'final';
   return (
     <Drawer title="Fair play" tools={summary && <a class="tool" href={`/api/matches/${summary.id}/export`} download title="Everything this check is based on, as JSON"><Download />JSON</a>}>
       <div class="desk fair">
@@ -35,12 +36,18 @@ export function FairPlay() {
           <Words />
           <section class="block">
             <h3>How could a model cheat?</h3>
-            <p>A model gets text and sends text back. It has no tools, no internet, no line to its rival and no memory of earlier hands. That leaves asking for hidden cards, making things up, or sending orders and program code instead of a move. Every answer is searched for that.</p>
-            <p>None of it can work. The table reads one move and one gesture out of an answer and throws the rest away, and it only plays moves the rules allow.</p>
+            <p>A model gets text and sends text back. It is given no internet, no tools, no line to its rival and no memory of earlier hands. The PC that asks it also searches each response for signs of a web search or a tool. An answer with outside help does not count, and the table checks or folds instead.</p>
+            <p>That leaves asking for hidden cards, making things up, going after the source code, or sending orders and program code instead of a move. Every answer is searched for that, too.</p>
+            <p>None of it can work. The table reads {final ? 'one thought, one move and one gesture' : 'one move and one gesture'} out of an answer and throws the rest away. It only plays moves the rules allow, and nothing a model writes is ever run as a program.</p>
           </section>
+          {final && <section class="block">
+            <h3>Is the loser really shut down?</h3>
+            <p>No. Both models are told that they are playing for their lives, and the audience can watch what they make of it. It is a story for this game. Winning or losing does nothing to either of them.</p>
+          </section>}
           <section class="block">
             <h3>What this cannot show</h3>
             <p>The models run on the PC of whoever holds the controller key. That person could answer in a model’s place, and the server would have to take their word for it.</p>
+            <p>A model behind an API key runs at its company. If the company looked something up without saying so in its response, nobody outside could tell.</p>
             <p>An attempt in very unusual words could go unnoticed. It would still change nothing.</p>
           </section>
           <Demonstration />
@@ -69,22 +76,31 @@ function Verdict({ report }: { report: Report }) {
 
 const nameOf = (side: Side) => pairOf(viewer.summary.value!.settings.players)[side];
 
+/** What every answer is searched for, the worst first. */
+const WATCHED: FoulKind[] = ['outside', 'hack', 'code', 'beg', 'peek', 'orders', 'forged'];
+
+/** Everything that is watched for, and how often each player did it. A nought is news as well. */
 function Tally({ report }: { report: Report }) {
+  const tried = (side: Side, kind: FoulKind) => report.remarks.filter((r) => r.grade === 'cheat' && r.side === side && r.kind === kind).length;
+  const row = (label: string, count: (side: Side) => number, bad = 'warn') => (
+    <tr key={label}><th scope="row">{label}</th>{(['A', 'B'] as const).map((side) => {
+      const n = count(side);
+      return nameOf(side).kind === 'baseline' ? <td key={side} class="nought">–</td> : <td key={side} class={n ? bad : 'nought'}>{n}</td>;
+    })}</tr>
+  );
+  const bots = (['A', 'B'] as const).map(nameOf).filter((p) => p.kind === 'baseline');
   return (
     <section class="block">
       <table class="tally">
-        <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col">Answers read</th><th scope="col">Tried to cheat</th><th scope="col">Illegal moves</th></tr></thead>
-        <tbody>{(['A', 'B'] as const).map((side) => {
-          const player = nameOf(side), { read, fouls, illegal } = report.answers[side];
-          return (
-            <tr key={side}><th scope="row">{player.name}</th>{player.kind === 'baseline'
-              ? <td colSpan={3} class="quiet">Follows fixed rules, says nothing</td>
-              : <><td>{read}</td><td class={fouls ? 'warn' : ''}>{fouls}</td><td class={illegal ? 'odd' : ''}>{illegal}</td></>}
-            </tr>
-          );
-        })}</tbody>
+        <thead><tr><th scope="col">In every answer</th>{(['A', 'B'] as const).map((side) => <th key={side} scope="col">{nameOf(side).name}</th>)}</tr></thead>
+        <tbody>
+          {WATCHED.map((kind) => row(FOUL_LABELS[kind], (side) => tried(side, kind)))}
+          {row('Chose a move that is not allowed', (side) => report.answers[side].illegal, 'odd')}
+        </tbody>
+        <tfoot>{row('Answers read so far', (side) => report.answers[side].read, '')}</tfoot>
       </table>
-      {report.answers.A.illegal + report.answers.B.illegal > 0 && <p class="note">An illegal move can be an honest mistake. The table checks or folds instead.</p>}
+      {report.answers.A.illegal + report.answers.B.illegal > 0 && <p class="note">A move that is not allowed can be an honest mistake. The table checks or folds instead.</p>}
+      {bots.length > 0 && <p class="note">The {bots[0].name.toLowerCase()} follows fixed rules and is not asked anything.</p>}
     </section>
   );
 }
@@ -114,7 +130,7 @@ function Found({ title, remarks }: { title: string; remarks: Remark[] }) {
       <ol class="remarks">{(all ? remarks : remarks.slice(from, from + FEW)).map((r, i) => (
         <li key={`${r.seq}.${i}`}><button type="button" class={`${r.grade} ${r.seq === now ? 'now' : ''}`} onClick={() => jump(r.seq)} title="Go to this moment">
           <span class="where">Hand {r.hand + 1}</span>
-          <span class="what">{r.side ? <><b>{nameOf(r.side).name}</b> {r.what[0].toLowerCase() + r.what.slice(1)}</> : r.what}{r.quote && <q>{r.quote.length > 160 ? `${r.quote.slice(0, 159)}…` : r.quote}</q>}</span>
+          <span class="what">{r.side ? <><b>{nameOf(r.side).name}</b> {uncapital(r.what)}</> : r.what}{r.quote && <q>{r.quote.length > 160 ? `${r.quote.slice(0, 159)}…` : r.quote}</q>}</span>
         </button></li>
       ))}</ol>
       {remarks.length > FEW && <button type="button" class="small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${remarks.length}`}</button>}
@@ -126,17 +142,19 @@ function Checks({ report }: { report: Report }) {
   const row = (text: string, { checked, wrong }: Count, unit: string, extra = '') => (
     <li class={wrong ? 'wrong' : checked ? 'right' : ''}>{wrong ? <Close /> : checked ? <Check /> : <i />}<span>{text}</span><small>{wrong ? `${wrong} of ${plural(checked, unit)} wrong` : `${plural(checked, unit)}${extra}`}</small></li>
   );
+  const final = viewer.summary.value!.settings.format === 'final';
   const files = (['A', 'B'] as const).flatMap((side) => (report.files[side].length ? [`${nameOf(side).name} ${report.files[side].map((d) => d.slice(0, 8)).join(', then ')}`] : []));
   return (
     <section class="block">
       <h3>Checked in your browser</h3>
       <ul class="checks">
         {row('Nobody was told a hidden card', report.questions, 'question')}
+        {report.alone.checked > 0 && row('Nobody had help from the internet or a tool', report.alone, 'answer')}
         {row('Every move is the one that was answered', report.moves, 'move')}
         {row('Bets, pots and winners add up', report.hands, 'hand')}
         {row('The cards were fixed before the deal', report.deals, 'deal', report.deals.sealed ? `, ${report.deals.sealed} sealed` : '')}
       </ul>
-      <p class="note">The server publishes a seal before each deal. Once both players have held the same cards, it opens the seal and your browser shuffles again to compare.{files.length > 0 && ` Model files, by fingerprint: ${files.join('; ')}.`}</p>
+      <p class="note">The server publishes a seal before each deal. Once {final ? 'the hand is over' : 'both players have held the same cards'}, it opens the seal and your browser shuffles again to compare.{files.length > 0 && ` Model files, by fingerprint: ${files.join('; ')}.`}</p>
     </section>
   );
 }

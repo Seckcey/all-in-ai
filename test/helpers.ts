@@ -1,16 +1,18 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GESTURES, type MatchSettings } from '../shared/protocol.ts';
+import { FINAL_STACK, GESTURES, HANDS_PER_LEVEL, LEVELS, type MatchSettings } from '../shared/protocol.ts';
 import { MatchStore } from '../server/match/store.ts';
 import { Table, type TableHooks } from '../server/match/table.ts';
 import type { Engine, ModelReply, ModelRequest } from '../server/players/engine.ts';
 import { SeededRandom } from '../server/poker/rng.ts';
 
 export const settings = (over: Partial<MatchSettings> = {}): MatchSettings => ({
-  players: { A: 'qwen2.5:1.5b', B: 'llama3.2:1b' }, mode: 'poker', pairs: 4, stack: 200, blinds: [1, 2],
+  players: { A: 'qwen2.5:1.5b', B: 'llama3.2:1b' }, mode: 'poker', format: 'paired', pairs: 4, stack: 200, blinds: [1, 2],
   timeoutMs: 1000, temperature: 0.8, pace: 'express', ...over,
 });
+/** What a match needs on top of that to be a final table. */
+export const FINAL: Partial<MatchSettings> = { format: 'final', pairs: 0, stack: FINAL_STACK, rise: { hands: HANDS_PER_LEVEL, levels: [...LEVELS] } };
 
 export function tempDir(): { dir: string; clean: () => void } {
   const dir = mkdtempSync(join(tmpdir(), 'model-poker-test-'));
@@ -34,7 +36,8 @@ export class FakeEngine implements Engine {
     request.signal?.throwIfAborted();
     if (this.answer) return this.answer(request);
     const rng = new SeededRandom(String(request.seed));
-    return reply(JSON.stringify({ action: rng.pick(menuOf(request)), gesture: rng.pick(GESTURES) }));
+    const aloud = 'thought' in (request.schema as { properties: object }).properties;
+    return reply(JSON.stringify({ ...(aloud && { thought: 'I like where this is going.' }), action: rng.pick(menuOf(request)), gesture: rng.pick(GESTURES) }));
   }
 }
 

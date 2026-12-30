@@ -1,5 +1,8 @@
 import type { Card } from '../../../shared/cards.ts';
-import { CAUGHT_SECONDS, type EventOf, type Leg, type MatchEvent, type Seat, type ShownHand, type Side, type Street } from '../../../shared/protocol.ts';
+import {
+  CAUGHT_SECONDS, FINALE_SECONDS, OPENING_SECONDS, readingSeconds, type EventOf, type Leg, type Level, type MatchEvent, type Seat, type ShownHand, type Side,
+  type Street,
+} from '../../../shared/protocol.ts';
 
 export type DecisionEvent = EventOf<'decision'>;
 
@@ -9,6 +12,8 @@ export interface Table {
   deal: number;
   leg: Leg;
   button: Seat;
+  /** Final table only: how far the blinds have gone up. */
+  level: (Level & { number: number }) | null;
   /** Which side sits in seat 0 (left) and seat 1 (right). */
   seats: [Side, Side];
   /** Chips behind, not counting what is wagered on this street. */
@@ -37,12 +42,14 @@ export interface Table {
   score: Record<Side, number>;
   pairs: number;
   over: 'finished' | 'stopped' | null;
+  /** Who has every chip, once a final table is decided. */
+  winner: Side | null;
 }
 
 export const emptyTable = (): Table => ({
-  hand: -1, deal: 0, leg: 0, button: 0, seats: ['A', 'B'], stacks: [200, 200], bets: [0, 0], pot: 0, street: 'preflop',
+  hand: -1, deal: 0, leg: 0, button: 0, level: null, seats: ['A', 'B'], stacks: [200, 200], bets: [0, 0], pot: 0, street: 'preflop',
   board: [], dealt: false, hole: [[], []], folded: [false, false], turn: null, toCall: 0, menu: [], acts: [null, null], last: null,
-  showdown: false, shown: null, award: null, net: null, score: { A: 0, B: 0 }, pairs: 0, over: null,
+  showdown: false, shown: null, award: null, net: null, score: { A: 0, B: 0 }, pairs: 0, over: null, winner: null,
 });
 
 const pair = (v: [number, number], seat: Seat, by: number): [number, number] =>
@@ -53,10 +60,14 @@ export function apply(t: Table, e: MatchEvent): Table {
   switch (e.type) {
     case 'hand_started':
       return {
-        ...emptyTable(), hand: e.hand, deal: e.deal, leg: e.leg, button: e.button, seats: e.seats, stacks: e.stacks,
+        ...emptyTable(), hand: e.hand, deal: e.deal, leg: e.leg, button: e.button, level: e.level ?? null, seats: e.seats, stacks: e.stacks,
         score: t.score, pairs: t.pairs, last: e,
       };
-    case 'blind': return { ...t, stacks: pair(t.stacks, e.seat, -e.amount), bets: pair(t.bets, e.seat, e.amount), last: e };
+    case 'blind': {
+      const stacks = pair(t.stacks, e.seat, -e.amount);
+      // An ante belongs to the pot at once. It is not a bet that the other player has to match.
+      return e.kind === 'ante' ? { ...t, stacks, pot: t.pot + e.amount, last: e } : { ...t, stacks, bets: pair(t.bets, e.seat, e.amount), last: e };
+    }
     case 'dealt': return { ...t, dealt: true, hole: e.hole, last: e };
     case 'turn': return { ...t, turn: e.seat, toCall: e.toCall, menu: e.menu, last: e };
     case 'decision': {
@@ -79,7 +90,7 @@ export function apply(t: Table, e: MatchEvent): Table {
       return { ...t, net: e.net, stacks: e.stacks, score, last: e };
     }
     case 'pair_ended': return { ...t, pairs: t.pairs + 1, last: e };
-    case 'match_ended': return { ...t, turn: null, over: e.reason, last: e };
+    case 'match_ended': return { ...t, turn: null, over: e.reason, winner: e.winner ?? null, last: e };
   }
 }
 
@@ -104,25 +115,38 @@ export interface HandSpan {
   end: number;
 }
 
-/** When, within a decision, the gesture gives way to the poker action. */
+/** How long a gesture takes to unfold. */
 export const GESTURE_SECONDS = 1.35;
 export const ACTION_SECONDS = 0.95;
+
+/**
+ * How far into an event the thing it is about happens. A gesture comes before the poker action, and so does a
+ * thought with the time it takes to read. The button is drawn once the stakes have been read.
+ */
+export function actsAt(e: MatchEvent): number {
+  switch (e.type) {
+    case 'decision': return GESTURE_SECONDS + readingSeconds(e.thought);
+    case 'hand_started': return e.draw ? 6.8 : 0;
+    case 'match_ended': return e.winner ? 1 : 0;
+    default: return 0;
+  }
+}
 
 /** Seconds an event takes at normal speed. */
 export function lengthOf(e: MatchEvent, before: Table): number {
   switch (e.type) {
-    case 'hand_started': return before.hand < 0 ? 0.9 : 1.7;
+    case 'hand_started': return e.draw ? OPENING_SECONDS : before.hand < 0 ? 0.9 : 1.7;
     case 'blind': return 0.45;
     case 'dealt': return 1.15;
     case 'turn': return 0.95;
-    case 'decision': return GESTURE_SECONDS + (e.action === 'check' ? 0.8 : ACTION_SECONDS) + 0.25 + (e.foul ? CAUGHT_SECONDS : 0);
+    case 'decision': return actsAt(e) + (e.action === 'check' ? 0.8 : ACTION_SECONDS) + 0.25 + (e.foul ? CAUGHT_SECONDS : 0);
     case 'board': return (before.bets[0] + before.bets[1] > 0 ? 0.55 : 0.1) + (e.street === 'flop' ? 1.5 : 1.0);
     case 'refund': return 0.75;
     case 'showdown': return 1.9;
     case 'award': return 1.6;
     case 'hand_ended': return 0.8;
     case 'pair_ended': return 1.1;
-    case 'match_ended': return 1.4;
+    case 'match_ended': return e.winner ? FINALE_SECONDS : 1.4;
   }
 }
 
@@ -195,7 +219,8 @@ export class Timeline {
 
   /** Beats worth stopping at when stepping: things that somebody did or that changed the table. */
   static isStop(e: MatchEvent): boolean {
-    return e.type === 'decision' || e.type === 'board' || e.type === 'showdown' || e.type === 'award' || e.type === 'dealt' || e.type === 'match_ended';
+    return e.type === 'decision' || e.type === 'board' || e.type === 'showdown' || e.type === 'award' || e.type === 'dealt' || e.type === 'match_ended'
+      || (e.type === 'hand_started' && !!e.draw);
   }
 
   next(time: number): Beat | undefined {

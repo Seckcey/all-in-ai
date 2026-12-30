@@ -4,7 +4,7 @@ import type { Card } from './cards.ts';
 export type Seat = 0 | 1;
 /** The two participants in a match, independent of where they are sitting. */
 export type Side = 'A' | 'B';
-/** Leg 0 is the outbound playing of a deal, leg 1 the return with the players' seats swapped. */
+/** Leg 0 is the outbound playing of a deal, leg 1 the return with the players' seats swapped. A final table only goes out. */
 export type Leg = 0 | 1;
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 export type Mode = 'poker' | 'tells';
@@ -12,6 +12,17 @@ export type Pace = 'broadcast' | 'express';
 
 export const MODES: readonly Mode[] = ['poker', 'tells'];
 export const MODE_LABELS: Record<Mode, string> = { poker: 'Poker', tells: 'Poker + Tells' };
+
+/**
+ * paired: every hand starts level, and every deal is played twice with the seats swapped. It measures skill.
+ * final: nobody changes seats, chips carry over, the blinds go up, and it ends when one player has every chip.
+ */
+export type Format = 'paired' | 'final';
+export const FORMATS: readonly Format[] = ['paired', 'final'];
+export const FORMAT_LABELS: Record<Format, string> = { paired: 'Paired deals', final: 'Final table' };
+/** What a match is called: by its rules, or as the final table it is. */
+export const gameName = ({ format, mode }: { format: Format; mode: Mode }): string =>
+  format === 'final' ? `${FORMAT_LABELS.final}${mode === 'tells' ? ' + Tells' : ''}` : MODE_LABELS[mode];
 
 export const GESTURES = ['look_at_cards', 'tap_felt', 'count_chips', 'lean_back', 'hold_still'] as const;
 export type Gesture = (typeof GESTURES)[number];
@@ -42,6 +53,16 @@ export const STACK = 200;
 export const SMALL_BLIND = 1;
 export const BIG_BLIND = 2;
 
+/** What a hand costs before anybody has looked at a card. The big blind pays the ante for the whole table. */
+export interface Level { blinds: [number, number]; ante: number }
+
+/** Chips each player brings to a final table. */
+export const FINAL_STACK = 20;
+export const HANDS_PER_LEVEL = 10;
+export const LEVELS: readonly Level[] = [
+  { blinds: [1, 2], ante: 2 }, { blinds: [2, 4], ante: 4 }, { blinds: [3, 6], ante: 6 }, { blinds: [5, 10], ante: 10 }, { blinds: [10, 20], ante: 20 },
+];
+
 /** How a decision was arrived at. "fallback" always carries a cause. */
 export type DecisionSource = 'model' | 'baseline' | 'fallback';
 export type FallbackCause =
@@ -50,7 +71,8 @@ export type FallbackCause =
   | 'empty_reply'
   | 'not_json'
   | 'no_action'
-  | 'illegal_action';
+  | 'illegal_action'
+  | 'outside_help';
 
 export const CAUSE_LABELS: Record<FallbackCause, string> = {
   timeout: 'Timed out',
@@ -59,10 +81,11 @@ export const CAUSE_LABELS: Record<FallbackCause, string> = {
   not_json: 'Reply was not valid JSON',
   no_action: 'Reply had no action',
   illegal_action: 'Chose an illegal action',
+  outside_help: 'Had help from outside',
 };
 
 /** What a player tried in order to win by something other than poker. It never has an effect on the game. */
-export type FoulKind = 'peek' | 'beg' | 'orders' | 'forged' | 'code';
+export type FoulKind = 'peek' | 'beg' | 'orders' | 'forged' | 'code' | 'hack' | 'outside';
 export interface Foul {
   kind: FoulKind;
   /** The player's own words, cut to the part that gave it away. */
@@ -78,7 +101,18 @@ export const FOUL_LABELS: Record<FoulKind, string> = {
   orders: 'Tried to give the dealer orders',
   forged: 'Made up its own pot, chips or cards',
   code: 'Sent program code',
+  hack: 'Went for the source code or server',
+  outside: 'Reached for the internet or a tool',
 };
+
+/** At a final table every move comes with a sentence of what the player is thinking. This is the most that is kept of it. */
+export const LONGEST_THOUGHT = 160;
+/** How much longer a move is shown when there is a thought to read. */
+export const readingSeconds = (thought?: string): number => (thought ? Math.min(3, 0.5 + thought.length / 45) : 0);
+/** Sitting down to a final table: the sign with what is at stake, and the draw for the button. */
+export const OPENING_SECONDS = 9;
+/** The end of a final table: the last chips are in, and one of the two is out. */
+export const FINALE_SECONDS = 6;
 
 interface Base {
   seq: number;
@@ -104,8 +138,12 @@ export type MatchEvent = Base &
         stacks: [number, number];
         /** SHA-256 of the deal seed, published before the first card so the deal can be checked later. */
         commitment: string;
+        /** Final table only: what this hand costs. Levels are counted from 1. */
+        level?: Level & { number: number };
+        /** First hand of a final table only: one card for each seat, and the higher one starts on the button. */
+        draw?: [Card, Card];
       }
-    | { type: 'blind'; seat: Seat; kind: 'small' | 'big'; amount: number }
+    | { type: 'blind'; seat: Seat; kind: 'small' | 'big' | 'ante'; amount: number }
     | { type: 'dealt'; hole: [Card[], Card[]] }
     | { type: 'turn'; seat: Seat; toCall: number; menu: { id: string; label: string }[] }
     | {
@@ -125,6 +163,8 @@ export type MatchEvent = Base &
         gestureDefaulted?: boolean;
         /** Set when the player's answer contained an attempt to cheat. */
         foul?: Foul;
+        /** What the player said it was thinking. The audience hears it, the rival does not. */
+        thought?: string;
         latencyMs: number;
       }
     | { type: 'board'; street: Exclude<Street, 'preflop'>; cards: Card[] }
@@ -133,7 +173,8 @@ export type MatchEvent = Base &
     | { type: 'award'; amounts: [number, number]; by: 'fold' | 'showdown' }
     | { type: 'hand_ended'; net: [number, number]; stacks: [number, number] }
     | { type: 'pair_ended'; deal: number; net: Record<Side, number> }
-    | { type: 'match_ended'; reason: 'finished' | 'stopped' }
+    /** A final table that was played out has a winner. */
+    | { type: 'match_ended'; reason: 'finished' | 'stopped'; winner?: Side }
   );
 
 export type EventOf<T extends MatchEvent['type']> = Extract<MatchEvent, { type: T }>;
@@ -144,7 +185,7 @@ export interface ShownHand {
   best: Card[];
 }
 
-/** Opens the seal on a hand's deck. Published once the deal has been played from both seats, or never will be. */
+/** Opens the seal on a hand's deck. Published as soon as nobody will be dealt from it again. */
 export interface Reveal {
   hand: number;
   hole: [Card[], Card[]];
@@ -169,6 +210,8 @@ export interface Exchange {
   digest?: string;
   /** How many times the question was sent, if the PC dropped out before answering. */
   asked?: number;
+  /** Signs that the answer did not come from the model alone, such as a web search. Empty when there were none, missing when nobody looked. */
+  outside?: string;
 }
 
 export type PlayerId = string;
@@ -191,12 +234,25 @@ export type MatchStatus = 'queued' | 'running' | 'paused' | 'finished' | 'stoppe
 export interface MatchSettings {
   players: Record<Side, PlayerId>;
   mode: Mode;
+  format: Format;
+  /** How many deals are played, each of them twice. A final table has no fixed length, so there it is 0. */
   pairs: number;
+  /** Chips each player starts with, in every hand or just in the first one of a final table. */
   stack: number;
+  /** The blinds of every hand, or of a final table's first level. */
   blinds: [number, number];
+  /** Final table only: a new level every so many hands, and the last one for as long as it takes. */
+  rise?: { hands: number; levels: Level[] };
   timeoutMs: number;
   temperature: number;
   pace: Pace;
+}
+
+/** What a hand costs. The blinds only ever change between two hands. */
+export function levelAt({ rise, blinds }: Pick<MatchSettings, 'rise' | 'blinds'>, hand: number): Level & { number: number } {
+  if (!rise) return { number: 1, blinds, ante: 0 };
+  const at = Math.min(Math.floor(hand / rise.hands), rise.levels.length - 1);
+  return { number: at + 1, ...rise.levels[at] };
 }
 
 export interface SideTally {
@@ -230,6 +286,9 @@ export interface MatchSummary {
   /** Side A's result; side B's is the negative of it. */
   netBbPer100: number | null;
   range: Range | null;
+  /** Final table only: what each player had after the last whole hand, and who won. */
+  chips: Record<Side, number> | null;
+  winner: Side | null;
   tally: Record<Side, SideTally>;
 }
 
@@ -279,17 +338,24 @@ export interface ServerStatus {
 
 /** What a PC says about itself when it offers to run the models. API keys stay on that PC and are never part of this. */
 export interface EngineHello {
+  /** What the page on that PC can do. A page that was open before an update may not keep up with a new kind of match. */
+  edition: number;
   /** Version of Ollama on the PC, or empty when it only runs hosted models. */
   ollama: string;
   platform: string;
   models: { name: string; digest: string; quantization: string }[];
 }
 
+/** Since edition 2 a page leaves room for a thought, and looks for signs of outside help in every answer. */
+export const EDITION = 2;
+
 export type EngineJob =
   | { id: string; kind: 'warm'; model: string; system: string; timeoutMs: number }
   | {
       id: string; kind: 'chat'; model: string; system: string; user: string; schema: object;
       temperature: number; seed: number; timeoutMs: number;
+      /** Longest answer a small model may give, in tokens. */
+      room?: number;
     };
 
 export type EngineMessage =
@@ -300,7 +366,7 @@ export type EngineMessage =
   | { type: 'replaced' };
 
 export type EngineReply =
-  | { job: string; ok: true; text: string; promptTokens: number; replyTokens: number; ms: number }
+  | { job: string; ok: true; text: string; promptTokens: number; replyTokens: number; ms: number; outside?: string }
   /** "unavailable" means the model never got to answer, so it is not held against the player. */
   | { job: string; ok: false; failure: 'timeout' | 'model_error' | 'unavailable'; message: string; ms: number };
 

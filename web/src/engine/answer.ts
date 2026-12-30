@@ -4,6 +4,18 @@ export interface Answer {
   replyTokens: number;
   /** How long the model took, without loading it and without waiting for a turn at a busy provider. */
   ms: number;
+  /** Signs that something other than the model had a part in this. Empty when there were none. */
+  outside: string;
+}
+
+/**
+ * No question ever offers a tool, so no response should hold a call to one or the results of a search. This
+ * looks anyway. The names of tools come from the response, so only plain words make it into the record.
+ */
+export function helpers(calls: unknown[], sources = false): string {
+  const names = [...new Set(calls.map((name) => (typeof name === 'string' && /^[\w.:-]{1,40}$/.test(name) ? name : 'a tool')))];
+  if (names.length) return `a tool call: ${names.slice(0, 3).join(', ')}`;
+  return sources ? 'sources from the web' : '';
 }
 
 /**

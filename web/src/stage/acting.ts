@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Gesture, Seat } from '../../../shared/protocol.ts';
-import { GESTURE_SECONDS, type Beat, type Table } from '../replay/timeline.ts';
+import { actsAt, GESTURE_SECONDS, type Beat, type Table } from '../replay/timeline.ts';
 import { mixPose, type Hand, type Pose } from './actor.ts';
 import { TABLE_Y, type Layout } from './room.ts';
 
@@ -180,6 +180,48 @@ function folding(k: Marks, base: Pose, t: number): Pose {
   return mixPose(mixPose(base, down, ease((t - 0.55) / 0.4)), flick, bump(t, 0, 0.16, 0.6, 0.9));
 }
 
+/** Once the pot has gone one way or the other: the winner rakes it in, the loser watches it go. */
+function settling(k: Marks, result: Table['award'], t: number, clock: number): Pose {
+  const p = atRest(k, clock);
+  if (!result) return p;
+  const { stack, pot } = k.l;
+  const mine = result.amounts[k.seat], theirs = result.amounts[k.seat === 0 ? 1 : 0];
+  if (mine > theirs) {
+    const drag = ease((t - 0.35) / 0.6);
+    const x = 0.13 + (stack.x + 0.02 - 0.13) * drag;
+    const rake: Pose = {
+      ...p, lean: 0.34 - 0.2 * drag, look: k.at(x, 0, pot.z), follow: 0.6, ears: 1,
+      near: hand(k.at(x + 0.12, 0.055, pot.z + 0.05), k.dir(0.9, -0.2, -0.35), k.dir(0.2, 1, 0.15), 0.65, 0.6),
+      far: hand(k.at(x + 0.13, 0.055, pot.z - 0.1), k.dir(0.9, -0.2, 0.35), k.dir(0.2, 1, -0.1), 0.65, 0.6),
+    };
+    const pleased: Pose = { ...p, look: k.rival, follow: 0.9, nod: -0.05 + 0.05 * Math.sin(clock * 5) * (t < 5 ? 1 : 0.2), lids: 0.12, ears: 1 };
+    return mixPose(mixPose(p, pleased, ease((t - 1.0) / 0.4)), rake, bump(t, 0, 0.3, 1.0, 1.4));
+  }
+  const low = mine < theirs ? 1 : 0;
+  return mixPose(p, { ...p, lean: 0.02, look: k.at(0.25, 0, pot.z), follow: 0.6, nod: 0.1, lids: 0.24, ears: -0.8 }, low * ease(t / 0.5));
+}
+
+/** Both arms in the air, facing the audience. */
+function cheering(k: Marks, clock: number): Pose {
+  const { near, far } = k.l;
+  const hop = 0.025 * Math.sin(clock * 6.2);
+  return {
+    ...atRest(k, clock), lean: -0.1, look: new THREE.Vector3(-k.m * 0.35, TABLE_Y + 1.02, 2.6), follow: 0.85, nod: -0.1, tilt: 0.06 * Math.sin(clock * 3.1), lids: -0.2, ears: 1,
+    near: hand(k.at(near.x + 0.5, 0.72 + hop, near.z + 0.02), k.dir(-0.3, 0.95, 0.1), k.dir(-0.2, 0.15, -0.95), 0.1, 0.05),
+    far: hand(k.at(far.x + 0.02, 0.74 - hop, far.z - 0.06), k.dir(0.2, 0.98, -0.1), k.dir(-0.2, 0.15, -0.95), 0.1, 0.05),
+  };
+}
+
+/** Like a puppet nobody is holding any more: eyes shut, head down, not a breath. */
+function switchedOff(k: Marks, clock: number): Pose {
+  const { near, far } = k.l;
+  return {
+    ...atRest(k, clock), lean: 0.3, look: k.at(near.x + 0.02, -0.1, near.z - 0.1), follow: 1, nod: 0.24, tilt: 0.16, lids: 1, ears: -2.6, breath: 0,
+    near: hand(k.at(near.x - 0.02, 0.03, near.z + 0.02), k.dir(0.9, -0.1, 0.3), k.dir(0.1, 1, 0), 0.3, 0.2),
+    far: hand(k.at(far.x - 0.02, 0.03, far.z + 0.02), k.dir(0.85, -0.1, 0.5), k.dir(0.1, 1, 0), 0.3, 0.2),
+  };
+}
+
 /** What a player is doing at a moment of the match. */
 export function perform(b: Blocking, beat: Beat, into: number, clock: number): Performance {
   const k = new Marks(b);
@@ -194,6 +236,14 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
   };
 
   switch (e.type) {
+    case 'hand_started': {
+      const p = atRest(k, clock);
+      if (!e.draw) return plain(p);
+      // Two rivals size each other up while the stakes are read out. Then each looks at the card it has drawn.
+      const drawn = ease((into - actsAt(e)) / 0.3), mine = e.button === seat;
+      const calm: Pose = { ...p, look: k.rival, follow: 0.9, lids: -0.05 + (mine ? 0 : 0.12 * drawn), ears: 0.7 + (mine ? 0.3 : -1) * drawn };
+      return plain(mixPose(calm, { ...calm, lean: 0.2, look: k.cards, follow: 0.8 }, bump(into, 5.5, 6, 7.3, 7.8)));
+    }
     case 'turn':
       if (e.seat === seat) { const p = carry(before); return { ...p, riffle: 0, tap: 0, pose: mixPose(p.pose, thinking(k, clock, into), ease(into / 0.35)) }; }
       return carry(before);
@@ -203,22 +253,22 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
         const p = carry(before);
         const rivalSide = seat === 0 ? 1 : -1;
         const spot = new THREE.Vector3(rivalSide * b.layout.bet.x, TABLE_Y, b.layout.bet.z);
-        const look = into > GESTURE_SECONDS - 0.1 && e.action !== 'check' ? spot : k.rival;
+        const look = into > actsAt(e) - 0.1 && e.action !== 'check' ? spot : k.rival;
         return { ...p, pose: { ...p.pose, look, follow: Math.max(0.7, p.pose.follow) } };
       }
       const from = thinking(k, clock, 0.5);
       const g = gesturing(k, e.gesture, into, 0, clock);
       const entering = ease(into / 0.3);
-      const t = into - GESTURE_SECONDS;
-      const settling = ease((t + 0.1) / 0.5);
+      const t = into - actsAt(e);
+      const settled = ease((into - GESTURE_SECONDS + 0.1) / 0.5);
       const s = gesturing(k, e.gesture, 9, 1, clock);
-      const body = mixPose(mixPose(from, g.pose, entering), s.pose, settling);
+      const body = mixPose(mixPose(from, g.pose, entering), s.pose, settled);
       const pose = t < 0 ? body
         : e.action === 'check' ? checking(k, body, t)
         : e.action === 'fold' ? folding(k, body, t)
         : pushing(k, body, t, e.allIn);
       const reaching = t > 0 && e.action !== 'check' ? 1 - bump(t, 0, 0.15, 0.7, 0.95) : 1;
-      return { pose, lift: g.lift, riffle: (settling > 0.5 ? s.riffle : g.riffle * entering) * reaching, tap: settling > 0.5 ? s.tap * reaching : g.tap };
+      return { pose, lift: g.lift, riffle: (settled > 0.5 ? s.riffle : g.riffle * entering) * reaching, tap: settled > 0.5 ? s.tap * reaching : g.tap };
     }
     case 'blind': {
       const p = plain(atRest(k, clock));
@@ -240,29 +290,13 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
       };
       return plain(mixPose(p, { ...lay, ...(into > 1.0 && { look: k.rival }) }, bump(into, 0, 0.25, 1.5, 1.9)));
     }
-    case 'award':
+    case 'award': return plain(settling(k, e, into, clock));
     case 'hand_ended':
     case 'pair_ended':
     case 'match_ended': {
-      const result = (e.type === 'award' ? e : after.award);
-      if (!result) return plain(atRest(k, clock));
-      const [mine, theirs] = seat === 0 ? result.amounts : [result.amounts[1], result.amounts[0]];
-      const t = e.type === 'award' ? into : 9;
-      const p = atRest(k, clock);
-      if (mine > theirs) {
-        const { stack, pot } = b.layout;
-        const drag = ease((t - 0.35) / 0.6);
-        const x = 0.13 + (stack.x + 0.02 - 0.13) * drag;
-        const rake: Pose = {
-          ...p, lean: 0.34 - 0.2 * drag, look: k.at(x, 0, pot.z), follow: 0.6, ears: 1,
-          near: hand(k.at(x + 0.12, 0.055, pot.z + 0.05), k.dir(0.9, -0.2, -0.35), k.dir(0.2, 1, 0.15), 0.65, 0.6),
-          far: hand(k.at(x + 0.13, 0.055, pot.z - 0.1), k.dir(0.9, -0.2, 0.35), k.dir(0.2, 1, -0.1), 0.65, 0.6),
-        };
-        const pleased: Pose = { ...p, look: k.rival, follow: 0.9, nod: -0.05 + 0.05 * Math.sin(clock * 5) * (t < 5 ? 1 : 0.2), lids: 0.12, ears: 1 };
-        return plain(mixPose(mixPose(p, pleased, ease((t - 1.0) / 0.4)), rake, bump(t, 0, 0.3, 1.0, 1.4)));
-      }
-      const low = mine < theirs ? 1 : 0;
-      return plain(mixPose(p, { ...p, lean: 0.02, look: k.at(0.25, 0, b.layout.pot.z), follow: 0.6, nod: 0.1, lids: 0.24, ears: -0.8 }, low * ease(t / 0.5)));
+      const p = settling(k, after.award, 9, clock);
+      if (e.type !== 'match_ended' || !e.winner) return plain(p);
+      return plain(mixPose(p, after.seats[seat] === e.winner ? cheering(k, clock) : switchedOff(k, clock), ease((into - 0.7) / 0.9)));
     }
     default: return plain(atRest(k, clock));
   }

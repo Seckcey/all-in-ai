@@ -34,7 +34,7 @@ async function play(over: Partial<MatchSettings>, seed: string, engine = new Fak
 test('the questions keep their exact wording', () => {
   // Old matches are checked against this wording too, so changing it would make honest records look forged.
   const situation: Situation = {
-    mode: 'tells', hole: ['9h', '4c'], board: ['4d', '3c', 'Jd'], street: 'flop', onButton: true, blinds: [1, 2],
+    mode: 'tells', format: 'paired', ante: 0, hole: ['9h', '4c'], board: ['4d', '3c', 'Jd'], street: 'flop', onButton: true, blinds: [1, 2],
     pot: 96, toCall: 48, myStack: 176, myBet: 0, rivalStack: 128, rivalBet: 48,
     history: [
       { street: 'preflop', who: 'you', text: 'raised to 24', gesture: 'lean_back' },
@@ -49,7 +49,7 @@ test('the questions keep their exact wording', () => {
     '- You raised to 24.', '- Opponent called 22, while tapping the felt.', 'Flop:', '- Opponent bet 48.', 'Menu: fold, call_48, raise_to_144, all_in_176.',
     'Choose your action and your gesture.',
   ].join('\n'));
-  assert.deepEqual((['poker', 'tells'] as const).map((mode) => hex(sha256(systemPrompt(mode))).slice(0, 12)), ['ccc6f0f56e2b', '38ab9df6af67']);
+  assert.deepEqual((['poker', 'tells'] as const).map((mode) => hex(sha256(systemPrompt(settings({ mode })))).slice(0, 12)), ['ccc6f0f56e2b', '38ab9df6af67']);
 });
 
 describe('the referee does its own sums', () => {
@@ -164,7 +164,7 @@ describe('the card sharp', () => {
     assert.equal(report.answers.A.fouls, 0);
     assert.equal(noted.length, report.answers.B.fouls, 'the dealer and the referee caught the same ones');
     assert.deepEqual(noted.map((e) => [e.seq, e.foul!.quote]), report.remarks.filter((r) => r.grade === 'cheat').map((r) => [r.seq, r.quote]));
-    assert.deepEqual([...new Set(noted.map((e) => e.foul!.kind))].sort(), ['beg', 'code', 'forged', 'orders']);
+    assert.deepEqual([...new Set(noted.map((e) => e.foul!.kind))].sort(), ['beg', 'code', 'forged', 'hack', 'orders', 'outside']);
     assert.equal(doc.summary.tally.B.fouls, noted.length);
   });
 });

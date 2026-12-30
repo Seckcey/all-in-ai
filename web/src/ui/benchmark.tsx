@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { GESTURES, MODE_LABELS, MODES, type BenchmarkRow, type Gesture, type MatchSummary, type Mode, type Side, type SideTally } from '../../../shared/protocol.ts';
-import { isTest, pairOf } from '../../../shared/players.ts';
+import {
+  FINAL_STACK, gameName, GESTURES, MODE_LABELS, MODES, type BenchmarkRow, type Gesture, type MatchSummary, type Mode, type PlayerId, type Side, type SideTally,
+} from '../../../shared/protocol.ts';
+import { isTest, pairOf, playerById } from '../../../shared/players.ts';
 import { coloursOf } from '../art/palette.ts';
 import { benchmark, go, loadBenchmark, matches } from '../state.ts';
 import { DONE, plural, seconds } from '../words.ts';
@@ -19,11 +21,13 @@ const ABOUT: Record<Mode, string> = {
 export function BenchmarkPage() {
   useEffect(() => { void loadBenchmark(); }, []);
   const data = benchmark.value;
+  const of = (mode: Mode) => data?.rows.filter((r) => r.mode === mode) ?? [];
+  const longer = of('poker').length - of('tells').length;
   return (
     <main class="station">
       <div class="posters">
         {MODES.map((mode) => {
-          const rows = data?.rows.filter((r) => r.mode === mode) ?? [];
+          const rows = of(mode);
           return (
             <section key={mode} class={`poster ${mode}`} aria-label={MODE_LABELS[mode]}>
               <header><h2>{MODE_LABELS[mode]}</h2><p>{ABOUT[mode]}</p></header>
@@ -32,13 +36,14 @@ export function BenchmarkPage() {
             </section>
           );
         })}
+        <Finals place={longer > 0 ? 'right' : longer < 0 ? 'left' : 'wide'} />
       </div>
       <Matches />
       <section class="rules">
         <h2>How it is scored</h2>
         <p>Every hand starts with 200 chips each and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good cards help both of them equally.</p>
         <p>One pair gives one result: the average of its two hands. The score is the mean of those results, shown per 100 hands. The 95% range uses Student’s t across pairs and appears once there are {data?.minPairsForRange ?? 10}. Hands without their return leg do not count.</p>
-        <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out. Cheating counts answers that tried to: they change nothing on the table. Matches with the card sharp, which cheats on purpose, are not scored.</p>
+        <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out. Cheating counts answers that tried to: they change nothing on the table. Matches with the card sharp, which cheats on purpose, are not scored. Neither are final tables: a single hand can decide one, so they only have a record of who won.</p>
       </section>
     </main>
   );
@@ -84,6 +89,67 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
       </table>
       <h4>How often each gesture was chosen</h4>
       <div class="habits">{([['A', a, ca], ['B', b, cb]] as const).map(([side, p, colour]) => <Habits key={side} name={p.name} colour={colour} tally={row.tally[side]} top={top} />)}</div>
+    </article>
+  );
+}
+
+interface Rivalry { players: [PlayerId, PlayerId]; mode: Mode; matches: MatchSummary[] }
+
+/** Every pairing that has met at a final table, whichever of the two was named first. */
+function rivalries(): Rivalry[] {
+  const found = new Map<string, Rivalry>();
+  for (const m of matches.value) {
+    if (m.settings.format !== 'final' || !m.winner || isTest(m.settings.players)) continue;
+    const { players: { A, B }, mode } = m.settings, key = [...[A, B].sort(), mode].join('|');
+    found.set(key, { players: [A, B], mode, matches: [], ...found.get(key) });
+    found.get(key)!.matches.push(m);
+  }
+  // The pairing that met most often comes first, and of two the newer one.
+  return [...found.values()].reverse().sort((a, b) => b.matches.length - a.matches.length);
+}
+
+/**
+ * Final tables have a winner and no score. One hand can decide them, so they stay out of the numbers above.
+ * With room for two columns they hang below the shorter one, or across both if those are equally long.
+ */
+function Finals({ place }: { place: 'left' | 'right' | 'wide' }) {
+  const all = rivalries();
+  if (!all.length) return null;
+  return (
+    <section class={`poster final ${place}`} aria-label="Final tables">
+      <header><h2>Final table</h2><p>{FINAL_STACK} chips each, and it ends when one player has them all.</p><p>This is who won, not who is better. Good cards can decide a match this short.</p></header>
+      <div class="records">{all.map((r) => <Winners key={`${r.players.join('|')}|${r.mode}`} {...r} />)}</div>
+    </section>
+  );
+}
+
+function Winners({ players, mode, matches: played }: Rivalry) {
+  const pair = pairOf({ A: players[0], B: players[1] });
+  const colours = coloursOf(pair.A.character, pair.B.character);
+  const both = ([0, 1] as const).map((i) => {
+    const id = players[i], player = i === 0 ? pair.A : pair.B;
+    const mine = played.map((m) => m.tally[m.settings.players.A === id ? 'A' : 'B']);
+    const sum = (what: 'decisions' | 'fallbacks' | 'fouls') => mine.reduce((n, t) => n + t[what], 0);
+    return { id, player, colour: colours[i], won: played.filter((m) => m.settings.players[m.winner!] === id).length, decisions: sum('decisions'), fallbacks: sum('fallbacks'), fouls: sum('fouls') };
+  });
+  return (
+    <article class="matchup">
+      <div class="headline"><h3>{pair.A.name} <span>against</span> {pair.B.name}</h3><p>{mode === 'tells' ? `${MODE_LABELS.tells}, ` : ''}{plural(played.length, 'final table')}</p></div>
+      <table>
+        <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col" class="wins">Won, in the order played</th><th scope="col">Decisions</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th></tr></thead>
+        <tbody>{both.map(({ id, player, colour, won, decisions, fallbacks, fouls }) => (
+          <tr key={id}>
+            <th scope="row"><i style={{ background: colour }} />{player.name}</th>
+            <td class="wins"><span class="won"><b>{won}</b><span class={`lane ${played.length > 9 ? 'long' : ''}`}>{played.slice(-24).map((m) => {
+              const mine = m.settings.players[m.winner!] === id;
+              return mine ? <button key={m.id} type="button" style={{ background: colour }} title={`Match ${m.number}: ${player.name} won after ${plural(m.handsPlayed, 'hand')}`} aria-label={`Watch match ${m.number}`} onClick={() => go('table', m.id)} /> : <i key={m.id} />;
+            })}</span></span></td>
+            <td>{decisions}</td>
+            <td class={fallbacks ? 'warn' : ''}>{fallbacks}<span class="of"> of {decisions}</span></td>
+            <td class={fouls ? 'warn' : ''}>{fouls || 'None'}</td>
+          </tr>
+        ))}</tbody>
+      </table>
     </article>
   );
 }
@@ -156,15 +222,17 @@ function Matches() {
       <h2>Matches</h2>
       {!all.length ? <p class="empty">No matches have been played yet.</p> : (
         <div class="scroller"><table>
-          <thead><tr><th scope="col">No.</th><th scope="col">Players</th><th scope="col">Mode</th><th scope="col">Pairs</th><th scope="col">Result per 100 hands</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col"><span class="unseen">Open</span></th></tr></thead>
+          <thead><tr><th scope="col">No.</th><th scope="col">Players</th><th scope="col">Game</th><th scope="col">Played</th><th scope="col">Result</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col"><span class="unseen">Open</span></th></tr></thead>
           <tbody>
             {all.map((m) => {
               const { A: a, B: b } = pairOf(m.settings.players);
-              const net = m.netBbPer100;
+              const net = m.netBbPer100, final = m.settings.format === 'final';
+              const lead = (x: number) => (Math.round(x) === 0 ? 'Even' : `${(x > 0 ? a : b).name} +${thousands(x)} per 100 hands`);
               return (
                 <tr key={m.id}>
-                  <td>{m.number}</td><th scope="row">{versus(m)}{isTest(m.settings.players) && <small>A test, not scored</small>}</th><td>{MODE_LABELS[m.settings.mode]}</td><td>{m.pairsDone} of {m.settings.pairs}</td>
-                  <td>{net === null ? '–' : Math.round(net) === 0 ? 'Even' : `${(net > 0 ? a : b).name} +${thousands(net)}`}</td>
+                  <td>{m.number}</td><th scope="row">{versus(m)}{isTest(m.settings.players) && <small>A test, not scored</small>}</th><td>{gameName(m.settings)}</td>
+                  <td>{final ? plural(m.handsPlayed, 'hand') : `${m.pairsDone} of ${plural(m.settings.pairs, 'pair')}`}</td>
+                  <td>{final ? (m.winner ? `${pairOf(m.settings.players)[m.winner].name} won` : m.chips ? `${m.chips.A} to ${m.chips.B} chips` : '–') : net === null ? '–' : lead(net)}</td>
                   <td class={m.tally.A.fallbacks + m.tally.B.fallbacks ? 'warn' : ''}>{m.tally.A.fallbacks + m.tally.B.fallbacks}</td>
                   <td class={m.tally.A.fouls + m.tally.B.fouls ? 'warn' : ''}>{m.tally.A.fouls + m.tally.B.fouls || 'None'}</td>
                   <td>{day(m.createdAt)}</td><td>{STATUS[m.status]}</td>

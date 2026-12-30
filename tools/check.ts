@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { pairOf } from '../shared/players.ts';
-import { MODE_LABELS, type Exchange, type MatchEvent, type MatchSettings, type Reveal, type Side } from '../shared/protocol.ts';
+import { gameName, type Exchange, type MatchEvent, type MatchSettings, type Reveal, type Side } from '../shared/protocol.ts';
 import { Referee, type Remark } from '../shared/referee.ts';
 
 const file = process.argv[2];
@@ -32,11 +32,14 @@ const list = (title: string, grade: Remark['grade']) => {
   for (const r of found) console.log(`  Hand ${r.hand + 1}, event ${r.seq}: ${r.side ? `${players[r.side].name}: ` : ''}${r.what}${r.quote ? `\n    ${r.quote}` : ''}`);
 };
 
-console.log(`Match ${match.match.number}: ${players.A.name} against ${players.B.name}, ${MODE_LABELS[match.settings.mode]}\n`);
+console.log(`Match ${match.match.number}: ${players.A.name} against ${players.B.name}, ${gameName(match.settings)}\n`);
 row('Questions that showed a player only its own cards', report.questions);
 row('Moves played exactly as they were answered', report.moves);
+row('Answers given without the internet or a tool', report.alone);
 row('Hands whose bets, pots and winners add up', report.hands);
 row('Shuffles that match the seal from before the deal', report.deals, report.deals.sealed ? `, ${report.deals.sealed} still sealed` : '');
+const { winner } = match.events.findLast((e) => e.type === 'match_ended') ?? {};
+if (winner) console.log(`\n${players[winner].name} won every chip.`);
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 for (const side of ['A', 'B'] as Side[]) {
   const { read, fouls, illegal } = report.answers[side];

@@ -22,6 +22,9 @@ export const rankLabel = (card: Card): string => (card[0] === 'T' ? '10' : card[
 export const isRed = (card: Card): boolean => card[1] === 'd' || card[1] === 'h';
 export const cardName = (card: Card): string => `${RANK_NAMES[card[0]]} of ${SUIT_NAMES[card[1]]}`;
 
+/** Drawing for the button: the higher card starts. Between two of a kind the suit decides, clubs lowest and spades highest. */
+export const higher = (a: Card, b: Card): 0 | 1 => ((rankOf(a) - rankOf(b) || suitOf(a) - suitOf(b)) > 0 ? 0 : 1);
+
 export function isCard(value: unknown): value is Card {
   return typeof value === 'string' && value.length === 2 && RANKS.includes(value[0]) && SUITS.includes(value[1]);
 }

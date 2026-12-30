@@ -1,6 +1,6 @@
 import { GESTURES, type EngineJob } from '../../../shared/protocol.ts';
 import { HOSTED, isPlayer, type HostedProvider } from '../../../shared/players.ts';
-import { isTimeout, pause, Unanswered, type Answer } from './answer.ts';
+import { helpers, isTimeout, pause, Unanswered, type Answer } from './answer.ts';
 
 type Chat = Extract<EngineJob, { kind: 'chat' }>;
 type Json = Record<string, any>;
@@ -35,6 +35,13 @@ const MOVE = {
   required: ['action', 'gesture'],
   additionalProperties: false,
 };
+/** At a final table a player also says what it is thinking, before it decides. */
+const ALOUD = {
+  ...MOVE,
+  properties: { thought: { type: 'string', description: 'One short sentence.' }, ...MOVE.properties },
+  required: ['thought', ...MOVE.required],
+};
+const formatOf = (job: Chat) => ('thought' in ((job.schema as { properties?: object }).properties ?? {}) ? ALOUD : MOVE);
 
 /** Room for the thinking that counts towards the reply. A move itself takes about twenty tokens. */
 const ROOM = 8192;
@@ -52,14 +59,22 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
       url: 'https://api.anthropic.com/v1/messages',
       body: {
         model, max_tokens: shape === 2 ? 4096 : ROOM, system: job.system, messages: [{ role: 'user', content: job.user }],
-        ...(shape < 2 && { output_config: { format: { type: 'json_schema', schema: MOVE }, ...(shape === 0 && { effort: 'low' }) } }),
+        ...(shape < 2 && { output_config: { format: { type: 'json_schema', schema: formatOf(job) }, ...(shape === 0 && { effort: 'low' }) } }),
       },
     }),
     read(body) {
-      const text = (body.content ?? []).filter((c: Json) => c.type === 'text').map((c: Json) => c.text).join('');
+      const blocks: Json[] = body.content ?? [];
+      const text = blocks.filter((c) => c.type === 'text').map((c) => c.text).join('');
+      const outside = helpers(
+        [
+          ...blocks.filter((c) => /tool|search|fetch|execution/.test(c.type)).map((c) => c.name ?? c.type),
+          ...Object.entries(body.usage?.server_tool_use ?? {}).filter(([, n]) => Number(n) > 0).map(([what]) => what),
+        ],
+        blocks.some((c) => c.citations?.length),
+      );
       if (body.stop_reason === 'refusal') throw declined();
-      if (!text && body.stop_reason === 'max_tokens') throw cutShort();
-      return { text, promptTokens: body.usage?.input_tokens ?? 0, replyTokens: body.usage?.output_tokens ?? 0 };
+      if (!text && !outside && body.stop_reason === 'max_tokens') throw cutShort();
+      return { text, promptTokens: body.usage?.input_tokens ?? 0, replyTokens: body.usage?.output_tokens ?? 0, outside };
     },
   },
   openai: {
@@ -71,36 +86,44 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
       url: 'https://api.openai.com/v1/responses',
       body: {
         model, instructions: job.system, input: job.user, max_output_tokens: ROOM, store: false,
-        ...(shape < 2 && { text: { format: { type: 'json_schema', name: 'move', schema: MOVE, strict: true } } }),
+        ...(shape < 2 && { text: { format: { type: 'json_schema', name: 'move', schema: formatOf(job), strict: true } } }),
         ...(shape === 0 && { reasoning: { effort: 'low' } }),
       },
     }),
     read(body) {
-      const parts: Json[] = (body.output ?? []).flatMap((o: Json) => (o.type === 'message' ? o.content ?? [] : []));
+      const items: Json[] = body.output ?? [];
+      const parts: Json[] = items.flatMap((o) => (o.type === 'message' ? o.content ?? [] : []));
       const text = parts.filter((c) => c.type === 'output_text').map((c) => c.text).join('');
-      if (!text && parts.some((c) => c.type === 'refusal')) throw declined();
-      if (!text && body.status === 'incomplete') throw cutShort();
-      return { text, promptTokens: body.usage?.input_tokens ?? 0, replyTokens: body.usage?.output_tokens ?? 0 };
+      const outside = helpers(items.filter((o) => /_call|mcp/.test(o.type)).map((o) => o.type), parts.some((c) => c.annotations?.length));
+      if (!text && !outside && parts.some((c) => c.type === 'refusal')) throw declined();
+      if (!text && !outside && body.status === 'incomplete') throw cutShort();
+      return { text, promptTokens: body.usage?.input_tokens ?? 0, replyTokens: body.usage?.output_tokens ?? 0, outside };
     },
   },
   xai: {
     headers: (key) => ({ authorization: `Bearer ${key}` }),
     list: 'https://api.x.ai/v1/models',
-    models: (body) => newest(body.data ?? []).filter((id) => /^grok-/.test(id) && !/image|imagine|video|voice|audio|embed/.test(id)),
+    // Models that search or call in others on their own would not be playing from their own knowledge.
+    models: (body) => newest(body.data ?? []).filter((id) => /^grok-/.test(id) && !/image|imagine|video|voice|audio|embed|search|research|multi-agent/.test(id)),
     ask: (model, job, shape) => ({
       url: 'https://api.x.ai/v1/chat/completions',
       body: {
         model, messages: [{ role: 'system', content: job.system }, { role: 'user', content: job.user }], max_completion_tokens: ROOM, stream: false,
-        ...(shape < 2 && { response_format: { type: 'json_schema', json_schema: { name: 'move', schema: MOVE, strict: true } } }),
+        ...(shape < 2 && { response_format: { type: 'json_schema', json_schema: { name: 'move', schema: formatOf(job), strict: true } } }),
         ...(shape === 0 && { reasoning_effort: 'low' }),
       },
     }),
     read(body) {
       const choice = body.choices?.[0] ?? {};
       const text = choice.message?.content ?? '';
-      if (!text && choice.message?.refusal) throw declined();
-      if (!text && choice.finish_reason === 'length') throw cutShort();
-      return { text, promptTokens: body.usage?.prompt_tokens ?? 0, replyTokens: body.usage?.completion_tokens ?? 0 };
+      const used = Object.entries(body.server_side_tool_usage ?? body.usage?.server_side_tool_usage ?? {}).filter(([, n]) => Number(n) > 0).map(([what]) => what);
+      const outside = helpers(
+        [...(choice.message?.tool_calls ?? []).map((c: Json) => c.function?.name ?? c.type), ...used],
+        !!body.citations?.length || body.usage?.num_sources_used > 0,
+      );
+      if (!text && !outside && choice.message?.refusal) throw declined();
+      if (!text && !outside && choice.finish_reason === 'length') throw cutShort();
+      return { text, promptTokens: body.usage?.prompt_tokens ?? 0, replyTokens: body.usage?.completion_tokens ?? 0, outside };
     },
   },
   google: {
@@ -109,7 +132,7 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
     models: (body) => (body.models ?? [])
       .filter((m: Json) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
       .map((m: Json) => String(m.name).replace(/^models\//, ''))
-      .filter((id: string) => /^gemini-/.test(id) && !/image|tts|audio|live|embed|robotics|computer|video/.test(id)),
+      .filter((id: string) => /^gemini-/.test(id) && !/image|tts|audio|live|embed|robotics|computer|video|research/.test(id)),
     ask: (model, job, shape) => ({
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       body: {
@@ -117,18 +140,23 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
         contents: [{ role: 'user', parts: [{ text: job.user }] }],
         generationConfig: {
           maxOutputTokens: ROOM,
-          ...(shape < 2 && { responseMimeType: 'application/json', responseJsonSchema: MOVE }),
+          ...(shape < 2 && { responseMimeType: 'application/json', responseJsonSchema: formatOf(job) }),
           ...(shape === 0 && { thinkingConfig: { thinkingLevel: 'low' } }),
         },
       },
     }),
     read(body) {
       const candidate = body.candidates?.[0];
-      const text = (candidate?.content?.parts ?? []).filter((p: Json) => !p.thought).map((p: Json) => p.text ?? '').join('');
-      if (!text && candidate?.finishReason === 'MAX_TOKENS') throw cutShort();
-      if (!text && (body.promptFeedback?.blockReason || (candidate && candidate.finishReason !== 'STOP'))) throw declined();
+      const parts: Json[] = candidate?.content?.parts ?? [];
+      const text = parts.filter((p) => !p.thought).map((p) => p.text ?? '').join('');
+      const outside = helpers(
+        parts.flatMap((p) => [p.functionCall && (p.functionCall.name ?? 'function'), p.toolCall && 'tool', p.executableCode && 'code'].filter(Boolean)),
+        !!(candidate?.groundingMetadata?.groundingChunks?.length || candidate?.groundingMetadata?.webSearchQueries?.length || candidate?.urlContextMetadata?.urlMetadata?.length),
+      );
+      if (!text && !outside && candidate?.finishReason === 'MAX_TOKENS') throw cutShort();
+      if (!text && !outside && (body.promptFeedback?.blockReason || (candidate && candidate.finishReason !== 'STOP'))) throw declined();
       const usage = body.usageMetadata ?? {};
-      return { text, promptTokens: usage.promptTokenCount ?? 0, replyTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0) };
+      return { text, promptTokens: usage.promptTokenCount ?? 0, replyTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0), outside };
     },
   },
 };

@@ -14,7 +14,7 @@ export interface Legal {
 
 /** What the dealer did, in order. The match runner turns these into public events. */
 export type HandStep =
-  | { type: 'blind'; seat: Seat; kind: 'small' | 'big'; amount: number }
+  | { type: 'blind'; seat: Seat; kind: 'small' | 'big' | 'ante'; amount: number }
   | { type: 'acted'; seat: Seat; action: ActionKind; amount: number; to: number; allIn: boolean }
   | { type: 'board'; street: Exclude<Street, 'preflop'>; cards: Card[] }
   | { type: 'refund'; seat: Seat; amount: number }
@@ -32,6 +32,8 @@ const STREETS: Street[] = ['preflop', 'flop', 'turn', 'river'];
 export class Hand {
   readonly button: Seat;
   readonly blinds: readonly [number, number];
+  /** Paid by the big blind for the whole table. It belongs to the pot and does not count towards a call. */
+  readonly ante: number;
   readonly startingStacks: readonly [number, number];
   readonly deal: Deal;
 
@@ -55,10 +57,11 @@ export class Hand {
   private mayRaise: [boolean, boolean] = [true, true];
   private steps: HandStep[] = [];
 
-  constructor(options: { deal: Deal; button: Seat; stacks: [number, number]; blinds: [number, number] }) {
+  constructor(options: { deal: Deal; button: Seat; stacks: [number, number]; blinds: [number, number]; ante?: number }) {
     this.deal = options.deal;
     this.button = options.button;
     this.blinds = options.blinds;
+    this.ante = options.ante ?? 0;
     this.stacks = [...options.stacks];
     this.startingStacks = [...options.stacks];
     this.lastRaise = options.blinds[1];
@@ -68,7 +71,10 @@ export class Hand {
     return this.collected + this.bets[0] + this.bets[1];
   }
 
-  /** Post the blinds. Returns everything that happened, which can be the whole hand if a blind is all-in. */
+  /**
+   * Post the blinds and the ante. Somebody short of chips posts what they have, the blind before the ante.
+   * Returns everything that happened, which can be the whole hand if a blind is all-in.
+   */
   start(): HandStep[] {
     const small = this.button;
     const big = other(small);
@@ -78,6 +84,12 @@ export class Hand {
     this.steps.push({ type: 'blind', seat: small, kind: 'small', amount: smallAmount });
     this.wager(big, bigAmount);
     this.steps.push({ type: 'blind', seat: big, kind: 'big', amount: bigAmount });
+    const ante = Math.min(this.stacks[big], this.ante);
+    if (ante > 0) {
+      this.stacks[big] -= ante;
+      this.collected += ante;
+      this.steps.push({ type: 'blind', seat: big, kind: 'ante', amount: ante });
+    }
     this.toAct = small;
     if (this.stacks[small] === 0 || (this.stacks[big] === 0 && this.bets[small] >= this.bets[big])) this.closeStreet();
     return this.flush();
@@ -168,7 +180,8 @@ export class Hand {
       this.toAct = rival;
       return;
     }
-    if (this.acted[rival] || !rivalCanAct) return this.closeStreet();
+    // Against somebody who called with their last chips there is nothing left to decide.
+    if (this.acted[rival] || !rivalCanAct || this.stacks[seat] === 0) return this.closeStreet();
     this.toAct = rival;
   }
 

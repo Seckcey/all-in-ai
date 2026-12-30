@@ -4,21 +4,20 @@ import { soFar } from '../../../shared/evaluate.ts';
 import type { Seat } from '../../../shared/protocol.ts';
 import { emptyTable, type Table } from '../replay/timeline.ts';
 import { sideOf, status, viewer } from '../state.ts';
-import { board, brief, cardText, DONE, did, NOW, seconds, why } from '../words.ts';
+import { board, brief, capital, cardText, DONE, did, NOW, seconds, why } from '../words.ts';
 import { fit, Flaps } from './flaps.tsx';
 import { Cards, Check, GestureSign, Left, Link, Next, Pause, Play, Previous, Right } from './icons.tsx';
 import { Journey, LineMap } from './linemap.tsx';
-import { PHONE } from './size.ts';
+import { narrow } from './size.ts';
 
 /** The table as the audience sees it: chips have not moved while a player is still making their gesture. */
 export const seen = computed<Table>(() => {
   const beat = viewer.beat.value;
-  return !beat ? emptyTable() : viewer.acting.value ? beat.after : beat.before;
+  if (!beat) return emptyTable();
+  if (viewer.acting.value) return beat.after;
+  // Everybody has chips by the time the button is drawn, but no hand has begun.
+  return beat.event.type === 'hand_started' ? { ...beat.after, hand: -1 } : beat.before;
 });
-
-const phone = matchMedia(PHONE);
-export const narrow = signal(phone.matches);
-phone.addEventListener('change', () => { narrow.value = phone.matches; });
 
 const flapName = (seat: Seat, t: Table) => { const { player } = sideOf(seat, t.seats); return player.kind === 'baseline' ? 'Baseline' : player.name; };
 
@@ -41,13 +40,14 @@ function Departures() {
 function Plate({ seat }: { seat: Seat }) {
   const beat = viewer.beat.value;
   const table = seen.value;
-  const { player, colour } = sideOf(seat, beat?.after.seats ?? table.seats);
+  const { side, player, colour } = sideOf(seat, beat?.after.seats ?? table.seats);
   const e = beat?.event;
   const gesturing = e?.type === 'decision' && e.seat === seat && !viewer.acting.value;
   const act = gesturing ? e : table.acts[seat];
   const turn = e?.type === 'turn' && e.seat === seat;
   const cards = table.dealt && (viewer.peek.value || table.showdown) ? table.hole[seat] : null;
   const won = table.award && table.award.amounts[seat] > table.award.amounts[seat === 0 ? 1 : 0];
+  const beaten = table.winner !== null && table.winner !== side;
 
   // Two lines: what the player did with chips and cards, and how they carried themselves while doing it.
   const last = act && !gesturing ? did(act) : null;
@@ -56,11 +56,12 @@ function Plate({ seat }: { seat: Seat }) {
   if (act && !gesturing) manner = act.source === 'fallback' ? why(act) : `${capital(DONE[act.gesture])}${act.source === 'model' ? `${narrow.value ? ',' : ' in'} ${seconds(act.latencyMs)}` : ''}`;
   if (turn) { line = 'Thinking'; if (last) manner = `Last: ${last.toLowerCase()}`; }
   else if (gesturing) { line = capital(NOW[e.gesture]); manner = 'About to act'; }
+  else if (table.winner) line = beaten ? 'Out of chips' : 'Wins it all';
   else if (table.award) line = won ? `Won ${table.award.amounts[seat]}` : table.award.amounts[seat] ? `Split, took ${table.award.amounts[seat]}` : table.folded[seat] ? 'Folded' : 'Lost the pot';
   else if (last) line = last;
 
   return (
-    <section class={`plate seat${seat} ${turn || gesturing ? 'on' : ''} ${table.folded[seat] ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
+    <section class={`plate seat${seat} ${turn || gesturing || (table.winner && !beaten) ? 'on' : ''} ${table.folded[seat] || beaten ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
       <div class="sign" title={act ? capital(DONE[act.gesture]) : undefined}>{act ? <GestureSign gesture={act.gesture} key={act.seq} /> : <span class="dot" />}</div>
       <div class="who">
         <h2 class={player.name.length > 9 ? 'long' : ''}><span class="called"><span>{narrow.value && player.kind === 'baseline' ? 'Baseline' : player.name}</span>{player.kind === 'model' && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
@@ -81,7 +82,6 @@ function CardsLine({ cards, label }: { cards: Card[]; label: string }) {
 
 export const Minis = ({ cards }: { cards: readonly Card[] }) => <span class="minis">{cards.map((c) => <span key={c} class={`mini ${/[dh]$/.test(c) ? 'red' : ''}`}>{cardText(c)}</span>)}</span>;
 
-const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const copied = signal(false);
 async function copyLink() {
   const url = viewer.moment();
@@ -109,7 +109,9 @@ function HandPicker() {
   const beat = viewer.beat.value;
   void viewer.length.value;
   const hand = beat?.after.hand ?? -1;
-  const total = (viewer.summary.value?.settings.pairs ?? 0) * 2;
+  const summary = viewer.summary.value;
+  // A final table has as many hands as it takes, so there is no total before it is over.
+  const total = summary?.settings.format === 'final' ? (summary.endedAt ? viewer.timeline.hands.length : 0) : (summary?.settings.pairs ?? 0) * 2;
   return (
     <div class="handpicker">
       <button type="button" disabled={hand <= 0} onClick={() => viewer.toHand(hand - 1)} aria-label="Previous hand"><Left /></button>

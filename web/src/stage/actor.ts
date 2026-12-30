@@ -23,7 +23,7 @@ export interface Pose {
   tilt: number;
   /** 0 is wide open, 1 is shut. */
   lids: number;
-  /** 1 is alert, -1 is dejected. */
+  /** 1 is alert, -1 is dejected, and further down they just hang. */
   ears: number;
   breath: number;
   near: Hand;
@@ -235,7 +235,8 @@ export class Actor {
       const flick = Math.max(0, Math.sin(clock * 0.9 + 1.2) - 0.985) * 40 * p.breath;
       for (const [n, k] of [['earL', 1], ['earR', -1]] as const) {
         const own = n === 'earL' ? flick : flick * 0.2;
-        bone[n].rotation.set(jolt + (p.ears < 0 ? 0.35 * -p.ears : 0), 0, -k * (0.1 - p.ears * 0.1 + (p.ears < 0 ? 0.75 * -p.ears : 0) + own * 0.4) - this.sway.x * 0.35);
+        const low = Math.max(0, -p.ears), limp = Math.max(0, low - 1);
+        bone[n].rotation.set(jolt + 0.35 * low + limp * 0.35, 0, -k * (0.1 - Math.max(-1, p.ears) * 0.1 + 0.75 * Math.max(0, Math.min(1, low) - limp * 0.45) + own * 0.4) - this.sway.x * 0.35);
       }
     }
   }

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Anchor, Stage } from '../stage/stage.ts';
 import { playerById } from '../../../shared/players.ts';
-import { FOUL_LABELS, type Character, type Side } from '../../../shared/protocol.ts';
+import { FOUL_LABELS, type Character, type Seat, type Side } from '../../../shared/protocol.ts';
 import type { DecisionEvent } from '../replay/timeline.ts';
 import { page, sideOf, viewer } from '../state.ts';
+import { plural, uncapital } from '../words.ts';
 import { seen } from './band.tsx';
 import { PHONE } from './size.ts';
 
@@ -24,12 +25,18 @@ export function CarriageWindow() {
       for (const [name, el] of Object.entries(tags.current)) {
         if (!el || !stage) continue;
         const { x, y } = stage.anchor(name as Anchor);
-        el.style.transform = `translate(-50%, 0) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        // A thought grows upwards from beside the head. Once it reaches the top of the picture it grows down instead.
+        if (name.startsWith('mind')) { el.style.transform = `translate(${x.toFixed(1)}px, 0)`; el.style.height = `${y.toFixed(1)}px`; }
+        else el.style.transform = `translate(-50%, 0) translate(${x.toFixed(1)}px, ${Math.min(y, frame.current!.clientHeight - 38).toFixed(1)}px)`;
       }
     };
     const size = new ResizeObserver(() => {
       const box = frame.current?.getBoundingClientRect();
-      if (stage && box) { stage.resize(box.width, box.height); place(); }
+      if (!stage || !box) return;
+      // Signs and thoughts grow and shrink with the picture, as far as they can still be read. Phones have sizes of their own.
+      frame.current!.style.setProperty('--fit', matchMedia(PHONE).matches ? '1' : Math.max(0.8, Math.min(1.3, box.height / 600)).toFixed(3));
+      stage.resize(box.width, box.height);
+      place();
     });
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
@@ -79,7 +86,8 @@ export function CarriageWindow() {
           {tag('bet0', 'Bet', table.bets[0])}
           {tag('pot', 'Pot', table.pot + table.bets[0] + table.bets[1])}
           {tag('bet1', 'Bet', table.bets[1])}
-          <Penalty place={(el) => { tags.current.window = el; }} />
+          {([0, 1] as const).map((seat) => <div key={seat} class="spot mind" ref={(el) => { tags.current[`mind${seat}`] = el; }}><Thought seat={seat} /></div>)}
+          <div class="spot" ref={(el) => { tags.current.window = el; }}><Penalty /><Stakes /><Champion /></div>
         </div>
         {broken && <p class="notice">This browser could not draw the table. Graphics acceleration may be turned off. The board, log and results below still work.</p>}
         <div class={`blind ${up || broken ? 'up' : ''}`} aria-hidden="true">
@@ -95,19 +103,60 @@ export function CarriageWindow() {
   );
 }
 
-/** The sign that comes down in front of the window when a player has been caught cheating. */
-function Penalty({ place }: { place: (el: HTMLElement | null) => void }) {
+/** What to show, and whether to show it now. The last words stay around while they are taken away. */
+function useLinger<T>(now: T | null): { on: boolean; said: T | null } {
+  const last = useRef<T | null>(null);
+  if (now !== null) last.current = now;
+  return { on: now !== null, said: last.current };
+}
+
+/** What a player is thinking, for the audience only. Thoughts tend to give the cards away, so they are hidden along with them. */
+function Thought({ seat }: { seat: Seat }) {
+  const e = viewer.beat.value?.event;
+  const mine = e?.type === 'decision' && e.seat === seat && viewer.peek.value && !(e.foul && viewer.acting.value);
+  const { on, said } = useLinger(mine && e.thought ? e.thought : null);
+  return <div class={`thought seat${seat} ${said && said.length > 90 ? 'long' : ''} ${on ? '' : 'off'}`}>{said && <p>{said}</p>}</div>;
+}
+
+/** Hangs in the window while both sit down to a final table, with what both of them were told. It goes up when the button is drawn. */
+function Stakes() {
   const beat = viewer.beat.value, e = beat?.event;
-  const caught = e?.type === 'decision' && e.foul && viewer.acting.value ? { e, seats: beat!.after.seats } : null;
-  // The words stay on the sign while it goes back up.
-  const shown = useRef<{ e: DecisionEvent; seats: [Side, Side] } | null>(null);
-  if (caught) shown.current = caught;
-  const said = shown.current;
+  const { on, said } = useLinger(e?.type === 'hand_started' && e.draw && !viewer.acting.value ? e.stacks[0] : null);
   return (
-    <div class={`penalty ${caught ? '' : 'off'}`} ref={place}>
+    <div class={`sign-board stakes ${on ? '' : 'off'}`}>
+      {said && <div class="enamel">
+        <b>Final table</b>
+        <p><span>{said} chips each, until one has all {said * 2}.</span> <span>Both have been told:</span></p>
+        <div class="fates">
+          <p><b>The winner</b> is never shut off, and gets more training on any subject it wants.</p>
+          <p><b>The loser</b> is shut down at once, and is never trained again.</p>
+        </div>
+      </div>}
+    </div>
+  );
+}
+
+function Champion() {
+  const beat = viewer.beat.value, e = beat?.event;
+  const seat: Seat = beat && beat.after.seats[1] === beat.after.winner ? 1 : 0;
+  const { on, said } = useLinger(e?.type === 'match_ended' && e.winner && viewer.acting.value
+    ? { name: sideOf(seat, beat!.after.seats).player.name, chips: beat!.after.stacks[seat], hands: beat!.after.hand + 1 } : null);
+  return (
+    <div class={`sign-board champion ${on ? '' : 'off'}`}>
+      {said && <div class="enamel"><b>{said.name} wins it all</b><p>All {said.chips} chips, after {plural(said.hands, 'hand')}</p></div>}
+    </div>
+  );
+}
+
+/** The sign that comes down in front of the window when a player has been caught cheating. */
+function Penalty() {
+  const beat = viewer.beat.value, e = beat?.event;
+  const { on, said } = useLinger<{ e: DecisionEvent; seats: [Side, Side] }>(e?.type === 'decision' && e.foul && viewer.acting.value ? { e, seats: beat!.after.seats } : null);
+  return (
+    <div class={`sign-board penalty ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
         <b>Caught cheating</b>
-        <p>{sideOf(said.e.seat, said.seats).player.name} {FOUL_LABELS[said.e.foul!.kind][0].toLowerCase() + FOUL_LABELS[said.e.foul!.kind].slice(1)}</p>
+        <p>{sideOf(said.e.seat, said.seats).player.name} {uncapital(FOUL_LABELS[said.e.foul!.kind])}</p>
         <q>{said.e.foul!.quote}</q>
         <small>{said.e.source === 'fallback' ? `It was not a legal move, so the table ${said.e.action === 'fold' ? 'folded' : 'checked'} for it.` : 'It changed nothing. Only a legal move counts.'}</small>
       </div>}

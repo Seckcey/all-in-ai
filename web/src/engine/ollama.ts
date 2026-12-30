@@ -1,6 +1,6 @@
 import type { EngineHello, EngineJob } from '../../../shared/protocol.ts';
 import { PLAYERS } from '../../../shared/players.ts';
-import { Unanswered, type Answer } from './answer.ts';
+import { helpers, Unanswered, type Answer } from './answer.ts';
 
 /** Ollama on the PC this page is open on. */
 const HERE = 'http://127.0.0.1:11434';
@@ -72,7 +72,7 @@ export async function askOllama(job: EngineJob, signal: AbortSignal): Promise<An
         // Warming up loads the model and reads the rules, so the first decision costs the same as any other.
         messages: [{ role: 'system', content: job.system }, ...(chat ? [{ role: 'user', content: job.user }] : [])],
         ...(chat && { format: job.schema }),
-        options: { num_ctx: 2048, num_predict: chat ? 60 : 1, ...(chat && { temperature: job.temperature, seed: job.seed }) },
+        options: { num_ctx: 2048, num_predict: chat ? job.room ?? 60 : 1, ...(chat && { temperature: job.temperature, seed: job.seed }) },
       }),
     });
   } catch (error) {
@@ -80,7 +80,8 @@ export async function askOllama(job: EngineJob, signal: AbortSignal): Promise<An
     throw new Unanswered('unavailable', 'Ollama stopped answering on the PC that runs the models.');
   }
   const body = await response.json().catch(() => ({})) as {
-    message?: { content?: string }; error?: string; load_duration?: number; prompt_eval_count?: number; eval_count?: number;
+    message?: { content?: string; tool_calls?: { function?: { name?: string } }[] }; error?: string;
+    load_duration?: number; prompt_eval_count?: number; eval_count?: number;
   };
   if (response.status === 404) throw new Unanswered('unavailable', `Ollama does not have ${job.model}.`, body.error);
   if (response.status === 403) throw new Unanswered('unavailable', 'Ollama turned this site away.', body.error);
@@ -88,6 +89,7 @@ export async function askOllama(job: EngineJob, signal: AbortSignal): Promise<An
   return {
     text: body.message?.content ?? '', promptTokens: body.prompt_eval_count ?? 0, replyTokens: body.eval_count ?? 0,
     ms: Math.max(0, Math.round(performance.now() - started - (body.load_duration ?? 0) / 1e6)),
+    outside: helpers((body.message?.tool_calls ?? []).map((c) => c.function?.name)),
   };
 }
 

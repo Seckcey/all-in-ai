@@ -3,7 +3,7 @@ import { FOUL_LABELS, type Side } from '../../../shared/protocol.ts';
 import type { Beat, DecisionEvent, HandSpan, Timeline } from '../replay/timeline.ts';
 import { sideOf, viewer } from '../state.ts';
 import { doing, LEGS, STREETS, why } from '../words.ts';
-import { useWidth } from './size.ts';
+import { narrow, useWidth } from './size.ts';
 
 /** Where each stop sits on the line. Every hand uses the same map, so the eye learns it. */
 const STOPS = [0, 0.27, 0.49, 0.67, 0.85, 1];
@@ -95,8 +95,43 @@ export function LineMap() {
   );
 }
 
+const caughtIn = () => new Set(viewer.report.value?.remarks.flatMap((r) => (r.grade === 'cheat' || r.grade === 'broken' ? [r.hand] : [])));
+
+/**
+ * A final table hand by hand, as a tug of war: the left player's chips stand on the ground, the right player's push
+ * down from above. A replay only shows how things stood up to where it is, so it does not give the ending away.
+ */
+function Standings() {
+  const beat = viewer.beat.value;
+  void viewer.length.value;
+  const { beats, hands } = viewer.timeline;
+  const now = beat && beat.after.hand >= 0 ? beat.after.hand : -1;
+  const flagged = caughtIn();
+  const box = useRef<HTMLDivElement>(null);
+  // Without room for a frame around every hand, the colours stand alone.
+  const dense = useWidth(box, 600) / hands.length < 12;
+  return (
+    <div class={`journey standings ${dense ? 'dense' : ''}`} ref={box} role="group" aria-label="Chips after each hand">
+      {hands.map((h, i) => {
+        const t = i < now ? beats[h.last].after : i === now ? beat!.after : null;
+        const chips = t && (t.net ? t.stacks : beats[h.first].after.stacks);
+        const [left, right] = ([0, 1] as const).map((seat) => sideOf(seat, beats[h.first].after.seats));
+        const says = `Hand ${i + 1}${chips ? `: ${left.player.name} ${chips[0]}, ${right.player.name} ${chips[1]}` : ''}${flagged.has(i) ? ', cheating caught' : ''}`;
+        return (
+          <button key={i} type="button" class={`${i === now ? 'here' : ''} ${flagged.has(i) ? 'flagged' : ''}`} aria-label={says} title={says} onClick={() => viewer.toHand(i)}>
+            {chips && <>{chips[1] > 0 && <i style={{ flexGrow: chips[1], background: right.colour }} />}{chips[0] > 0 && <i style={{ flexGrow: chips[0], background: left.colour }} />}</>}
+          </button>
+        );
+      })}
+      {!narrow.value && hands.length > 0 && hands.length < 18 && <small>Chips after each hand</small>}
+    </div>
+  );
+}
+
+export const Journey = () => (viewer.summary.value?.settings.format === 'final' ? <Standings /> : <Pairs />);
+
 /** Every hand of the match in order. The two legs of a deal sit together as a pair. */
-export function Journey() {
+function Pairs() {
   const beat = viewer.beat.value;
   void viewer.length.value;
   const summary = viewer.summary.value;
@@ -104,7 +139,7 @@ export function Journey() {
   const { hands } = viewer.timeline;
   const now = beat && beat.after.hand >= 0 ? beat.after.hand : -1;
   const pairs = Array.from({ length: total / 2 }, (_, i) => i);
-  const flagged = new Set(viewer.report.value?.remarks.flatMap((r) => (r.grade === 'cheat' || r.grade === 'broken' ? [r.hand] : [])));
+  const flagged = caughtIn();
   const says = (h: number, deal: number, leg: 0 | 1) => `Hand ${h + 1}: deal ${deal + 1}, ${LEGS[leg]}${flagged.has(h) ? ', cheating caught' : ''}`;
   const box = useRef<HTMLDivElement>(null);
   if (useWidth(box, 600) / pairs.length < 15) {

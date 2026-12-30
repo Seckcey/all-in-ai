@@ -1,4 +1,4 @@
-import type { DecisionSource, Exchange, FallbackCause, Gesture, MenuItem, PlayerInfo } from '../../shared/protocol.ts';
+import type { DecisionSource, Exchange, FallbackCause, Gesture, MatchSettings, MenuItem, PlayerInfo } from '../../shared/protocol.ts';
 import { replySchema, systemPrompt, tableReport } from '../../shared/prompt.ts';
 import { DEFAULT_GESTURE, readReply } from '../../shared/reply.ts';
 import { baselineDecision, type Turn } from './baseline.ts';
@@ -12,6 +12,7 @@ export interface Decision {
   cause?: FallbackCause;
   detail?: string;
   gestureDefaulted?: true;
+  thought?: string;
   latencyMs: number;
   /** What came back, word for word. `questionFor` has what was asked. */
   answer: Omit<Exchange, 'seq' | 'hand' | 'player' | 'prompt'>;
@@ -19,8 +20,7 @@ export interface Decision {
 
 export interface DecideOptions {
   engine: Engine;
-  timeoutMs: number;
-  temperature: number;
+  settings: MatchSettings;
   /** Seeds sampling, so a match can be replayed on the same hardware. */
   seed: string;
   signal?: AbortSignal;
@@ -36,16 +36,24 @@ export function fallbackItem(menu: MenuItem[]): MenuItem {
   return item;
 }
 
+/** Room for an answer, in tokens. A move takes about twenty, and a sentence before it needs some more. */
+const ROOM = { paired: 60, final: 150 };
+
 export async function decide(player: PlayerInfo, turn: Turn, options: DecideOptions): Promise<Decision> {
   const started = performance.now();
+  const aloud = turn.format === 'final';
   if (player.kind === 'baseline') {
     const { item, gesture, equity } = baselineDecision(turn, options.seed);
-    return { item, gesture, source: 'baseline', latencyMs: Math.round(performance.now() - started), answer: { reply: `estimated equity ${equity.toFixed(3)}` } };
+    return {
+      item, gesture, source: 'baseline', latencyMs: Math.round(performance.now() - started), answer: { reply: `estimated equity ${equity.toFixed(3)}` },
+      // It does not think, but it does have a number in mind.
+      ...(aloud && { thought: `These cards win about ${Math.round(equity * 100)} times out of 100.` }),
+    };
   }
 
   const answer: Decision['answer'] = { reply: null };
-  const fallBack = (cause: FallbackCause, detail: string, latencyMs: number): Decision => ({
-    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer,
+  const fallBack = (cause: FallbackCause, detail: string, latencyMs: number, thought?: string): Decision => ({
+    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer, ...(thought && { thought }),
   });
 
   let latencyMs = 0;
@@ -55,19 +63,22 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   } else {
     let asked = 0;
     try {
-      const { text, ms, promptTokens, replyTokens, digest } = await options.engine.chat({
+      const { text, ms, promptTokens, replyTokens, digest, outside } = await options.engine.chat({
         model: player.id,
-        system: systemPrompt(turn.mode),
+        system: systemPrompt(options.settings),
         user: questionFor(player, turn)!,
-        schema: replySchema(turn.menu),
-        temperature: options.temperature,
+        schema: replySchema(turn),
+        room: ROOM[turn.format],
+        temperature: options.settings.temperature,
         seed: Number.parseInt(options.seed.slice(0, 8), 16) & 0x7fffffff,
-        timeoutMs: options.timeoutMs,
+        timeoutMs: options.settings.timeoutMs,
         signal: options.signal,
         onAsk: () => { asked++; },
       });
       latencyMs = ms;
-      Object.assign(answer, { reply: text, promptTokens, replyTokens, ...(digest && { digest }), ...(asked > 1 && { asked }) });
+      Object.assign(answer, { reply: text, promptTokens, replyTokens, ...(digest && { digest }), ...(asked > 1 && { asked }), ...(outside !== undefined && { outside }) });
+      // Every move has to be the model's own. One that came with help does not count, whatever it was.
+      if (outside) return fallBack('outside_help', `The answer came with ${outside}`, latencyMs);
     } catch (error) {
       if (!(error instanceof PlayerFailure)) throw error;
       if (asked > 1) answer.asked = asked;
@@ -76,8 +87,8 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   }
 
   // The schema sent to Ollama should already guarantee a legal answer, but a reply is still untrusted text.
-  const reading = readReply(answer.reply!, turn.menu.map((m) => m.id));
-  if (!reading.ok) return fallBack(reading.cause, reading.detail, latencyMs);
+  const reading = readReply(answer.reply!, turn.menu.map((m) => m.id), aloud);
+  if (!reading.ok) return fallBack(reading.cause, reading.detail, latencyMs, reading.thought);
   const { ok: _, id, ...gesture } = reading;
   return { item: turn.menu.find((m) => m.id === id)!, ...gesture, source: player.kind === 'test' ? 'baseline' : 'model', latencyMs, answer };
 }

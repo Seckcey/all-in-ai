@@ -3,8 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import {
-  BIG_BLIND, MODES, SMALL_BLIND, STACK, type Benchmark, type EngineHello, type EngineReply, type MatchSettings,
-  type ServerStatus, type StreamMessage,
+  BIG_BLIND, EDITION, FINAL_STACK, FORMATS, HANDS_PER_LEVEL, LEVELS, MODES, SMALL_BLIND, STACK,
+  type Benchmark, type EngineHello, type EngineReply, type MatchSettings, type ServerStatus, type StreamMessage,
 } from '../shared/protocol.ts';
 import { ControllerAuth } from './auth.ts';
 import type { Config } from './config.ts';
@@ -163,6 +163,10 @@ export function createApp(app: AppContext): Server {
     if (parts[1] === 'engine' && parts[2] && parts[3] === 'leave') return json(200, { left: app.engine.leave(parts[2]) });
     if (parts[1] === 'matches' && parts.length === 2) {
       const { settings, seed } = readSettings(await readBody(request), app.config.defaultTimeoutMs);
+      const thinks = Object.values(settings.players).some((id) => playerById(id).kind === 'model');
+      if (settings.format === 'final' && thinks && app.engine.online && app.engine.hello!.edition < EDITION) {
+        throw new RequestError(409, 'The page on the PC that runs the models is from before the last update. Reload it there, then deal again.');
+      }
       for (const id of Object.values(settings.players)) {
         const { kind, provider, name } = playerById(id);
         if (kind !== 'model' || app.engine.has(id)) continue;
@@ -193,7 +197,7 @@ export function createApp(app: AppContext): Server {
 
 function readBenchmark(app: AppContext): Benchmark {
   return benchmark(
-    app.store.matches.map((m) => ({ mode: m.settings.mode, players: m.settings.players, events: m.events })),
+    app.store.matches.map((m) => ({ mode: m.settings.mode, format: m.settings.format, players: m.settings.players, events: m.events })),
   );
 }
 
@@ -211,6 +215,8 @@ export function readSettings(body: unknown, defaultTimeoutMs: number): { setting
   }
   if (players.A === players.B) fail('Choose two different players');
   const mode = MODES.find((m) => m === input.mode) ?? fail('mode must be "poker" or "tells"');
+  const format = input.format === undefined ? 'paired' : FORMATS.find((f) => f === input.format) ?? fail('format must be "paired" or "final"');
+  const final = format === 'final';
   const seed = input.seed === undefined || input.seed === '' ? newSeed() : input.seed;
   if (typeof seed !== 'string' || !/^[\w .:-]{1,64}$/.test(seed)) fail('seed must be 1 to 64 letters, digits, spaces or . : - _');
   return {
@@ -218,9 +224,17 @@ export function readSettings(body: unknown, defaultTimeoutMs: number): { setting
     settings: {
       players: { A: players.A as string, B: players.B as string },
       mode,
-      pairs: Math.round(within('pairs', input.pairs, 1, 500, 10)),
-      stack: STACK,
-      blinds: [SMALL_BLIND, BIG_BLIND],
+      format,
+      ...(final ? {
+        pairs: 0,
+        stack: FINAL_STACK,
+        blinds: LEVELS[0].blinds,
+        rise: { hands: HANDS_PER_LEVEL, levels: [...LEVELS] },
+      } : {
+        pairs: Math.round(within('pairs', input.pairs, 1, 500, 10)),
+        stack: STACK,
+        blinds: [SMALL_BLIND, BIG_BLIND],
+      }),
       timeoutMs: Math.round(within('timeoutMs', input.timeoutMs, 100, 300_000, defaultTimeoutMs)),
       temperature: within('temperature', input.temperature, 0, 2, 0.8),
       pace: input.pace === 'express' ? 'express' : 'broadcast',
@@ -237,6 +251,8 @@ function readHello(body: unknown): EngineHello {
   const input = (body ?? {}) as Record<string, unknown>;
   const models = Array.isArray(input.models) ? input.models.slice(0, 1000) : [];
   return {
+    // A page from before editions were counted does not mention one.
+    edition: count(input.edition) || 1,
     ollama: text(input.ollama, 40),
     platform: text(input.platform, 40),
     models: models.map((m: Record<string, unknown>) => ({
@@ -250,7 +266,10 @@ function readReplyBody(body: unknown): EngineReply {
   const job = text(input.job, 64);
   const ms = count(input.ms);
   if (input.ok === true) {
-    return { job, ok: true, text: text(input.text, LONGEST_REPLY), promptTokens: count(input.promptTokens), replyTokens: count(input.replyTokens), ms };
+    return {
+      job, ok: true, text: text(input.text, LONGEST_REPLY), promptTokens: count(input.promptTokens), replyTokens: count(input.replyTokens), ms,
+      ...(typeof input.outside === 'string' && { outside: text(input.outside, 200) }),
+    };
   }
   const failure = input.failure === 'timeout' || input.failure === 'unavailable' ? input.failure : 'model_error';
   return { job, ok: false, failure, message: text(input.message, 300), ms };

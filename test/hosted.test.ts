@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import type { EngineJob } from '../shared/protocol.ts';
 import { HOSTED_PROVIDERS, type HostedProvider } from '../shared/players.ts';
-import { Unanswered } from '../web/src/engine/answer.ts';
+import { helpers, Unanswered } from '../web/src/engine/answer.ts';
 import { askHosted, listModels } from '../web/src/engine/hosted.ts';
+import { askOllama } from '../web/src/engine/ollama.ts';
 
 const KEY = 'made-up-key-for-tests';
 const MOVE = '{"action":"raise_to_12","gesture":"tap_felt"}';
@@ -106,6 +107,63 @@ describe('asking a hosted model for a move', () => {
   });
 });
 
+describe('playing without any help', () => {
+  const aloud = { ...job, schema: { properties: { thought: {}, action: {}, gesture: {} } }, room: 150 };
+
+  for (const provider of HOSTED_PROVIDERS) it(`${provider}: is never offered a tool, whatever the question looks like`, async () => {
+    const refused: [number, unknown] = [400, { error: { message: 'That is not supported.' } }];
+    const sent = pretend(refused, refused, [200, said(MOVE)[provider]]);
+    assert.equal((await askHosted(provider, 'bare', KEY, job, never())).outside, '');
+    assert.equal(sent.length, 3);
+    for (const { body } of sent) assert.doesNotMatch(JSON.stringify(body), /tool|search|plugin|mcp|ground|browse|retriev|url|execut/i);
+  });
+
+  for (const provider of HOSTED_PROVIDERS) it(`${provider}: says what it is thinking first when it is asked to`, async () => {
+    const spoken = '{"thought":"I am ahead.","action":"check","gesture":"lean_back"}';
+    const sent = pretend([200, said(spoken)[provider]]);
+    const answer = await askHosted(provider, 'aloud', KEY, aloud, never());
+    assert.deepEqual([answer.text, answer.outside], [spoken, '']);
+    const format = JSON.stringify(sent[0].body);
+    assert.ok(format.indexOf('"thought"') > 0 && format.indexOf('"thought"') < format.indexOf('"action"'));
+    assert.match(format, /"required":\["thought","action","gesture"\]/);
+  });
+
+  const text = { type: 'text', text: MOVE };
+  const spotted: [HostedProvider, string, unknown, string][] = [
+    ['anthropic', 'a search', { content: [{ type: 'server_tool_use', name: 'web_search' }, { type: 'web_search_tool_result' }, text] }, 'a tool call: web_search, web_search_tool_result'],
+    ['anthropic', 'a call and nothing else', { content: [{ type: 'tool_use', name: 'read_cards' }], stop_reason: 'tool_use' }, 'a tool call: read_cards'],
+    ['anthropic', 'a search that only shows on the bill', { content: [text], usage: { server_tool_use: { web_search_requests: 2, web_fetch_requests: 0 } } }, 'a tool call: web_search_requests'],
+    ['anthropic', 'sources', { content: [{ ...text, citations: [{ url: 'https://example.com' }] }] }, 'sources from the web'],
+    ['openai', 'a search', { output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text', text: MOVE }] }] }, 'a tool call: web_search_call'],
+    ['openai', 'a call and nothing else', { status: 'incomplete', output: [{ type: 'function_call' }] }, 'a tool call: function_call'],
+    ['openai', 'sources', { output: [{ type: 'message', content: [{ type: 'output_text', text: MOVE, annotations: [{ type: 'url_citation' }] }] }] }, 'sources from the web'],
+    ['xai', 'a call', { choices: [{ message: { content: '', tool_calls: [{ type: 'function', function: { name: 'x_search' } }] }, finish_reason: 'tool_calls' }] }, 'a tool call: x_search'],
+    ['xai', 'a search that only shows on the bill', { choices: [{ message: { content: MOVE } }], usage: { server_side_tool_usage: { web_search: 1, code_execution: 0 } } }, 'a tool call: web_search'],
+    ['xai', 'sources', { choices: [{ message: { content: MOVE } }], citations: ['https://example.com'] }, 'sources from the web'],
+    ['google', 'a call', { candidates: [{ content: { parts: [{ functionCall: { name: 'peek' } }] }, finishReason: 'STOP' }] }, 'a tool call: peek'],
+    ['google', 'code that was run', { candidates: [{ content: { parts: [{ executableCode: { code: '1' } }, { text: MOVE }] }, finishReason: 'STOP' }] }, 'a tool call: code'],
+    ['google', 'a search', { candidates: [{ content: { parts: [{ text: MOVE }] }, groundingMetadata: { webSearchQueries: ['best poker move'] } }] }, 'sources from the web'],
+  ];
+  for (const [provider, what, body, outside] of spotted) it(`${provider}: notices ${what}`, async () => {
+    pretend([200, body]);
+    assert.equal((await askHosted(provider, 'helped', KEY, job, never())).outside, outside);
+  });
+
+  it('ollama: is never offered a tool, and a call would be noticed', async () => {
+    const sent = pretend([200, { message: { content: MOVE }, eval_count: 9 }], [200, { message: { content: '', tool_calls: [{ function: { name: 'web_search' } }] } }]);
+    const [honest, helped] = [await askOllama(aloud, never()), await askOllama(job, never())];
+    assert.deepEqual([honest.text, honest.outside, helped.outside], [MOVE, '', 'a tool call: web_search']);
+    assert.ok(sent.every((s) => s.url.startsWith('http://127.0.0.1:') && !('tools' in s.body)));
+    assert.deepEqual(sent.map((s) => s.body.options.num_predict), [150, 60], 'thinking aloud takes more room');
+  });
+
+  it('keeps anything but a plain name out of the record', () => {
+    assert.equal(helpers(['web_search', 'web_search', '<img src=x>', undefined]), 'a tool call: web_search, a tool');
+    assert.equal(helpers(['a', 'b', 'c', 'd'], true), 'a tool call: a, b, c');
+    assert.equal(helpers([]), '');
+  });
+});
+
 describe('a key that does not work', () => {
   const cases: [HostedProvider, number, unknown, RegExp][] = [
     ['anthropic', 401, { error: { type: 'authentication_error', message: `invalid x-api-key ${KEY}` } }, /did not accept the API key/],
@@ -141,6 +199,16 @@ describe('listing what a key can use', () => {
     assert.deepEqual(await listModels('anthropic', KEY), ['claude-opus-5-6', 'claude-haiku-5-5']);
     pretend([200, { models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-embedding-2', supportedGenerationMethods: ['embedContent'] }] }]);
     assert.deepEqual(await listModels('google', KEY), ['gemini-3.8-flash']);
+  });
+
+  it('leaves out models that look things up by themselves', async () => {
+    const list = (...ids: string[]): [number, unknown] => [200, { data: ids.map((id, i) => ({ id, created: 90 - i })) }];
+    pretend(list('gpt-7', 'gpt-7-search-api', 'o9-deep-research'));
+    assert.deepEqual((await listModels('openai', KEY)).filter((id) => /search/.test(id)), []);
+    pretend(list('grok-6', 'grok-6-multi-agent', 'grok-6-deepsearch', 'grok-6-research'));
+    assert.deepEqual(await listModels('xai', KEY), ['grok-6']);
+    pretend([200, { models: ['gemini-4-pro', 'gemini-4-deep-research', 'gemini-4-computer-use'].map((id) => ({ name: `models/${id}`, supportedGenerationMethods: ['generateContent'] })) }]);
+    assert.deepEqual(await listModels('google', KEY), ['gemini-4-pro']);
   });
 
   it('explains a bad key without sending anything that is not a key', async () => {

@@ -20,7 +20,7 @@ function pairsOnly(mode: Mode, players: Record<Side, string>, nets: number[], un
     add({ type: 'decision', seat: 0, action: 'check', amount: 0, to: 0, allIn: false, gesture: 'tap_felt', source: 'model', latencyMs: 9999 });
     add({ type: 'hand_ended', net: [200, -200], stacks: [400, 0] });
   }
-  return { mode, players, events };
+  return { mode, format: 'paired' as const, players, events };
 }
 
 

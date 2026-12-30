@@ -1,8 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { inspect } from '../../shared/inspect.ts';
 import { inWords, type PastAction } from '../../shared/prompt.ts';
-import { CAUGHT_SECONDS, type EventOf, type Exchange, type Leg, type MatchEvent, type Seat, type Side, type Street } from '../../shared/protocol.ts';
-import { layOut, shuffledDeck } from '../poker/deck.ts';
+import { higher, type Card } from '../../shared/cards.ts';
+import {
+  CAUGHT_SECONDS, FINALE_SECONDS, levelAt, OPENING_SECONDS, readingSeconds, type EventOf, type Exchange, type Leg, type Level, type MatchEvent, type Seat, type Side, type Street,
+} from '../../shared/protocol.ts';
+import { drawForButton, layOut, shuffledDeck } from '../poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../poker/hand.ts';
 import { buildMenu } from '../poker/menu.ts';
 import { commitTo, deriveSeed } from '../poker/rng.ts';
@@ -15,6 +18,8 @@ import type { MatchRecord, MatchStore } from './store.ts';
 /** Broadcast pace leaves room for spectators to see each move. Models usually take longer than this anyway. */
 const BROADCAST_DECISION_MS = 2600;
 const BROADCAST_HAND_MS = 3600;
+/** The ending of a final table, and the all-in before it, which takes longer to watch than to deal. */
+const BROADCAST_FINALE_MS = FINALE_SECONDS * 1000 + 8000;
 
 type Unsequenced<T> = T extends unknown ? Omit<T, 'seq' | 't'> : never;
 
@@ -30,6 +35,17 @@ export class ControlError extends Error {
 }
 
 class Stopped extends Error {}
+
+/** How everybody sits down to one hand, and what it costs them. */
+interface Sitting {
+  deal: number;
+  leg: Leg;
+  button: Seat;
+  seats: [Side, Side];
+  stacks: [number, number];
+  level: Level & { number: number };
+  draw?: [Card, Card];
+}
 
 /** Runs one match at a time, taking the next from the queue when a match ends. */
 export class Table {
@@ -125,7 +141,7 @@ export class Table {
 
   private requireCurrent(id: string): MatchRecord {
     const match = this.current?.match;
-    if (!match || match.id !== id) throw new ControlError('That match is not on the table');
+    if (!match || match.id !== id || match.isOver) throw new ControlError('That match is not on the table');
     return match;
   }
 
@@ -163,12 +179,15 @@ export class Table {
     this.hooks.onExchange(match, exchange);
   }
 
-  private end(match: MatchRecord, reason: EventOf<'match_ended'>['reason']): void {
+  private end(match: MatchRecord, asked: EventOf<'match_ended'>['reason']): void {
     match.rewindToWholeHands();
-    this.emit(match, { type: 'match_ended', reason });
+    const { winner } = match;
+    // Somebody who has every chip has won, even if the match is stopped right after that hand.
+    const reason = winner ? 'finished' : asked;
+    this.emit(match, { type: 'match_ended', reason, ...(winner && { winner }) });
     match.setStatus(reason);
     // A deal that will not be played again has nothing left to hide.
-    if (reason === 'stopped') for (const { hand } of match.reveals().slice(-1)) this.hooks.onReveal(match, hand >> 1);
+    if (reason === 'stopped') for (const { hand } of match.reveals().slice(-1)) this.hooks.onReveal(match, match.dealOf(hand));
     this.hooks.onStatus();
   }
 
@@ -181,28 +200,50 @@ export class Table {
     const firstHand = match.rewindToWholeHands();
     this.hooks.onStatus();
 
-    for (let hand = firstHand; hand < match.settings.pairs * 2; hand++) await this.playHand(match, hand, signal);
+    const { format, pairs } = match.settings;
+    const goesOn = (hand: number) => (format === 'final' ? !match.winner : hand < pairs * 2);
+    for (let hand = firstHand; goesOn(hand); hand++) await this.playHand(match, hand, signal);
     this.end(match, 'finished');
+    // Everybody watching gets to see who won it before the next match takes the table.
+    if (match.winner && match.settings.pace === 'broadcast') await sleep(BROADCAST_FINALE_MS, undefined, { signal });
+  }
+
+  private sitDown(match: MatchRecord, index: number): Sitting {
+    const { format, stack } = match.settings;
+    const level = levelAt(match.settings, index);
+    const deal = match.dealOf(index);
+    if (format === 'final') {
+      // Nobody changes seats and the chips stay where they are. The button goes back and forth, so nobody is the big blind twice running.
+      const draw = drawForButton(deriveSeed(match.seed, 'button'));
+      return { deal, leg: 0, button: ((higher(...draw) + index) % 2) as Seat, seats: ['A', 'B'], stacks: match.stacks, level, ...(index === 0 && { draw }) };
+    }
+    const leg = (index & 1) as Leg;
+    return { deal, leg, button: (deal % 2) as Seat, seats: leg === 0 ? ['A', 'B'] : ['B', 'A'], stacks: [stack, stack], level };
   }
 
   private async playHand(match: MatchRecord, index: number, signal: AbortSignal): Promise<void> {
     const { settings } = match;
-    const deal = index >> 1;
-    const leg = (index & 1) as Leg;
-    const button = (deal % 2) as Seat;
-    const seats: [Side, Side] = leg === 0 ? ['A', 'B'] : ['B', 'A'];
+    const { deal, leg, button, seats, stacks, level, draw } = this.sitDown(match, index);
+    const { blinds, ante } = level;
     const dealSeed = deriveSeed(match.seed, `deal:${deal}`);
     const cards = layOut(shuffledDeck(dealSeed), button);
-    const hand = new Hand({ deal: cards, button, stacks: [settings.stack, settings.stack], blinds: settings.blinds });
+    const hand = new Hand({ deal: cards, button, stacks, blinds, ante });
     const past: { seat: Seat; street: Street; text: string; decision: Decision }[] = [];
     const broadcast = settings.pace === 'broadcast';
+    /** How long the audience still needs for what it was shown last. A model that takes its time covers that by itself. */
+    let reading = 0;
 
     await this.passGateWithoutPermit(signal);
     this.emit(match, {
-      type: 'hand_started', hand: index, deal, leg, button, seats, stacks: [...hand.stacks], commitment: commitTo(dealSeed),
+      type: 'hand_started', hand: index, deal, leg, button, seats, stacks: [...stacks], commitment: commitTo(dealSeed),
+      ...(settings.format === 'final' && { level }), ...(draw && { draw }),
     });
-    for (const step of hand.start()) this.emitStep(match, step);
+    if (broadcast && draw) await sleep(OPENING_SECONDS * 1000, undefined, { signal });
+    // A blind can put somebody all-in, and then the rest of the hand follows by itself. The cards come first.
+    const opening = hand.start(), posted = opening.filter((step) => step.type === 'blind').length;
+    for (const step of opening.slice(0, posted)) this.emitStep(match, step);
     this.emit(match, { type: 'dealt', hole: cards.hole });
+    for (const step of opening.slice(posted)) this.emitStep(match, step);
 
     while (!hand.over) {
       await this.passGate(signal);
@@ -215,8 +256,8 @@ export class Table {
 
       // One player's side of the table. The rival's cards are not in here, so no question can mention them.
       const turn: Turn = {
-        mode: settings.mode, hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
-        blinds: settings.blinds, pot: hand.pot, toCall: legal.call,
+        mode: settings.mode, format: settings.format, hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
+        blinds, ante, pot: hand.pot, toCall: legal.call,
         myStack: hand.stacks[seat], myBet: hand.bets[seat], rivalStack: hand.stacks[rival], rivalBet: hand.bets[rival],
         history: past.map((p): PastAction => ({
           street: p.street, who: p.seat === seat ? 'you' : 'opponent', text: p.text,
@@ -230,14 +271,13 @@ export class Table {
 
       const started = Date.now();
       let decision = await this.ask(match, signal, () => decide(player, turn, {
-        engine: this.engine, timeoutMs: settings.timeoutMs, temperature: settings.temperature,
-        seed: deriveSeed(match.seed, `decision:${index}:${past.length}`), signal,
+        engine: this.engine, settings, seed: deriveSeed(match.seed, `decision:${index}:${past.length}`), signal,
       }));
       signal.throwIfAborted();
-      const { reply } = decision.answer;
-      const foul = question.prompt && reply
-        ? inspect(reply, { ...turn, menu: menu.map((m) => m.id), rival: cards.hole[rival], stack: turn.myStack }).foul : null;
-      if (broadcast) await sleep(Math.max(0, BROADCAST_DECISION_MS - (Date.now() - started)), undefined, { signal });
+      const foul = question.prompt === null ? null
+        : inspect(decision.answer, { ...turn, menu: menu.map((m) => m.id), rival: cards.hole[rival], stack: turn.myStack }).foul;
+      if (broadcast) await sleep(Math.max(0, BROADCAST_DECISION_MS + reading - (Date.now() - started)), undefined, { signal });
+      reading = readingSeconds(decision.thought) * 1000;
 
       const street = hand.street;
       let steps: HandStep[];
@@ -263,6 +303,7 @@ export class Table {
           ...(decision.cause && { cause: decision.cause, detail: decision.detail }),
           ...(decision.gestureDefaulted && { gestureDefaulted: true }),
           ...(foul && { foul }),
+          ...(decision.thought && { thought: decision.thought }),
           latencyMs: decision.latencyMs,
         });
       }
@@ -270,8 +311,9 @@ export class Table {
     }
 
     match.keepSecret({ hand: index, dealSeed, hole: cards.hole, shown: hand.shown });
-    const net: [number, number] = [hand.stacks[0] - settings.stack, hand.stacks[1] - settings.stack];
+    const net: [number, number] = [hand.stacks[0] - stacks[0], hand.stacks[1] - stacks[1]];
     this.emit(match, { type: 'hand_ended', net, stacks: [...hand.stacks] });
+    if (settings.format === 'final') this.hooks.onReveal(match, deal);
     if (leg === 1) {
       const out = match.events.findLast((e): e is EventOf<'hand_ended'> => e.type === 'hand_ended' && e.seq < match.events.at(-1)!.seq)!;
       // On the way out side A sat in seat 0; on the way back it sat in seat 1.
@@ -280,7 +322,7 @@ export class Table {
       this.hooks.onReveal(match, deal);
     }
     this.hooks.onStatus();
-    if (broadcast) await sleep(BROADCAST_HAND_MS, undefined, { signal });
+    if (broadcast) await sleep(BROADCAST_HAND_MS + reading, undefined, { signal });
   }
 
   /** Ask for a decision. If the model cannot be reached at all, pause and ask again once somebody resumes the match. */

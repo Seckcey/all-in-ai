@@ -10,6 +10,8 @@ export interface ModelRequest {
   temperature: number;
   seed: number;
   timeoutMs: number;
+  /** Longest answer, in tokens. */
+  room?: number;
   signal?: AbortSignal;
   /** Called every time the question goes out: more than once if a PC drops out before answering. */
   onAsk?: () => void;
@@ -23,6 +25,8 @@ export interface ModelReply {
   ms: number;
   /** The model file on that PC, in its own words. */
   digest?: string;
+  /** Signs of outside help the PC found in the response. Missing when it did not look. */
+  outside?: string;
 }
 
 /** Whatever answers for the models. In production that is a browser on someone's PC. */
@@ -151,14 +155,14 @@ export class EngineRoom implements Engine {
         request.onAsk?.();
         const reply = await this.send(host, {
           kind: 'chat', model: request.model, system: request.system, user: request.user, schema: request.schema,
-          temperature: request.temperature, seed: request.seed, timeoutMs: request.timeoutMs,
+          temperature: request.temperature, seed: request.seed, timeoutMs: request.timeoutMs, room: request.room,
         }, request.signal);
         // The PC keeps the time, but it cannot claim to have been slower than the round trip we saw.
         const ms = Math.round(Math.min(Math.max(0, reply.ms), performance.now() - started));
         if (!reply.ok && reply.failure === 'unavailable') throw new ModelUnavailable(reply.message);
         if (!reply.ok) throw new PlayerFailure(reply.failure as FallbackCause, reply.message, ms);
         const digest = host.hello.models.find((m) => m.name === request.model)?.digest;
-        return { text: reply.text, promptTokens: reply.promptTokens, replyTokens: reply.replyTokens, ms, digest };
+        return { text: reply.text, promptTokens: reply.promptTokens, replyTokens: reply.replyTokens, ms, digest, outside: reply.outside };
       } catch (error) {
         if (!(error instanceof EngineLost)) throw error;
       }

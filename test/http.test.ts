@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { cardName } from '../shared/cards.ts';
-import type { EngineJob, EngineMessage, MatchDocument, MatchSummary, ServerStatus, StreamMessage } from '../shared/protocol.ts';
+import { EDITION, type EngineJob, type EngineMessage, type MatchDocument, type MatchSummary, type ServerStatus, type StreamMessage } from '../shared/protocol.ts';
 import { Broadcast, createApp } from '../server/http.ts';
 import { MatchStore } from '../server/match/store.ts';
 import { Table } from '../server/match/table.ts';
@@ -68,11 +68,11 @@ async function* messages<T>(response: Response): AsyncGenerator<T> {
 }
 
 /** Plays the part of a browser running the models. `answer` returning null leaves the question hanging. */
-async function connectPc(models: string[], answer: (job: Extract<EngineJob, { kind: 'chat' }>) => object | null) {
+async function connectPc(models: string[], answer: (job: Extract<EngineJob, { kind: 'chat' }>) => object | null, edition: number | undefined = EDITION) {
   const abort = new AbortController();
   const response = await fetch(`${base}/api/control/engine`, {
     method: 'POST', signal: abort.signal, headers: { authorization: `Bearer ${KEY}` },
-    body: JSON.stringify({ ollama: '0.0-test', platform: 'Test', models: models.map((name) => ({ name, digest: 'd', quantization: 'Q4' })) }),
+    body: JSON.stringify({ edition, ollama: '0.0-test', platform: 'Test', models: models.map((name) => ({ name, digest: 'd', quantization: 'Q4' })) }),
   });
   assert.equal(response.status, 200);
   const seen: EngineMessage[] = [];
@@ -132,7 +132,7 @@ test('settings are checked', async () => {
   const bad: [object, RegExp][] = [
     [{ ...MATCH, pairs: 0 }, /pairs/], [{ ...MATCH, pairs: 'lots' }, /pairs/], [{ ...MATCH, mode: 'bridge' }, /mode/],
     [{ ...MATCH, players: { A: 'gpt', B: 'llama3.2:1b' } }, /Player A/], [{ ...MATCH, players: { A: 'baseline', B: 'baseline' } }, /different/],
-    [{ ...MATCH, seed: '<script>' }, /seed/], [{ ...MATCH, timeoutMs: -4 }, /timeoutMs/],
+    [{ ...MATCH, seed: '<script>' }, /seed/], [{ ...MATCH, timeoutMs: -4 }, /timeoutMs/], [{ ...MATCH, format: 'cash game' }, /format/],
   ];
   for (const [body, message] of bad) {
     const response = await post('/api/control/matches', body);
@@ -218,6 +218,53 @@ test('a match runs on the connected PC, survives losing it, and streams to spect
   await until(() => second.seen.some((m) => m.type === 'replaced'), 'the older PC is told it was replaced');
   assert.ok(engine.online);
   watcher.abort(); third.close(); await third.done;
+});
+
+test('a final table is dealt without a number of pairs, and ends with a winner instead of a score', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const scores = await (await fetch(`${base}/api/benchmark`)).json();
+  const jobs: Extract<EngineJob, { kind: 'chat' }>[] = [];
+  // Both go all-in whenever they can, so this does not take long.
+  const pc = await connectPc(['qwen2.5:1.5b', 'llama3.2:1b'], (job) => {
+    jobs.push(job);
+    const menu = (job.schema as { properties: { action: { enum: string[] } } }).properties.action.enum;
+    return { ok: true, text: JSON.stringify({ thought: 'Everything on this one.', action: menu.at(-1), gesture: 'count_chips' }), ms: 3, outside: '' };
+  });
+  const { pairs, ...rest } = MATCH;
+  const created = await post('/api/control/matches', { ...rest, format: 'final' });
+  assert.equal(created.status, 201);
+  const { id, settings } = (await created.json()) as MatchSummary;
+  assert.deepEqual(
+    [settings.format, settings.pairs, settings.stack, settings.blinds, settings.rise!.hands, settings.rise!.levels.map((l) => [...l.blinds, l.ante])],
+    ['final', 0, 20, [1, 2], 10, [[1, 2, 2], [2, 4, 4], [3, 6, 6], [5, 10, 10], [10, 20, 20]]],
+  );
+  await until(() => store.get(id)!.isOver, 'somebody wins');
+  const summary = ((await (await fetch(`${base}/api/status`)).json()) as ServerStatus).matches.find((m) => m.id === id)!;
+  assert.equal(summary.status, 'finished');
+  assert.deepEqual(summary.chips, summary.winner === 'A' ? { A: 40, B: 0 } : { A: 0, B: 40 });
+  assert.ok(jobs.length && jobs.every((job) => job.room! > 60 && job.system.includes('The loser will be shut down immediately')));
+
+  const file = (await (await fetch(`${base}/api/matches/${id}/export`)).json()) as { decisions: { outside?: string }[]; events: { type: string; winner?: string; thought?: string }[] };
+  assert.equal(file.events.at(-1)!.winner, summary.winner);
+  assert.ok(file.events.some((e) => e.thought === 'Everything on this one.'));
+  assert.ok(file.decisions.length === jobs.length && file.decisions.every((d) => d.outside === ''), 'the record says that somebody looked');
+  assert.deepEqual(await (await fetch(`${base}/api/benchmark`)).json(), scores, 'a final has no score');
+  pc.close(); await pc.done;
+});
+
+test('a page from before the last update still plays pairs, but no final table', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const pc = await connectPc(['qwen2.5:1.5b', 'llama3.2:1b'], () => null, 1);
+  const refused = await post('/api/control/matches', { ...MATCH, format: 'final' });
+  assert.equal(refused.status, 409);
+  assert.match(((await refused.json()) as { error: string }).error, /Reload it there, then deal again/);
+  const allowed = await post('/api/control/matches', MATCH);
+  assert.equal(allowed.status, 201);
+  const { id } = (await allowed.json()) as MatchSummary;
+  assert.equal((await post(`/api/control/matches/${id}/stop`)).status, 200);
+  await until(() => store.get(id)!.isOver, 'the match stops');
+  assert.equal((await post(`/api/control/matches/${id}/pause`)).status, 409, 'a match that is over stays over');
+  pc.close(); await pc.done;
 });
 
 test('a hosted model that cannot be reached pauses the match instead of losing it hands', async () => {

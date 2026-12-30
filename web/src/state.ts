@@ -4,7 +4,7 @@ import { isTest, pairOf, playerById } from '../../shared/players.ts';
 import { Referee, type Report } from '../../shared/referee.ts';
 import { coloursOf } from './art/palette.ts';
 import { keep, recall } from './engine/keep.ts';
-import { emptyTable, GESTURE_SECONDS, Timeline, type Beat } from './replay/timeline.ts';
+import { actsAt, emptyTable, Timeline, type Beat } from './replay/timeline.ts';
 
 export type Page = 'table' | 'benchmark';
 export type Panel = 'log' | 'fair' | 'controls';
@@ -36,7 +36,7 @@ export interface Moment { event: number; at: number; cards: boolean }
 class Viewer {
   readonly summary = signal<MatchSummary | null>(null);
   readonly beat = signal<Beat | null>(null);
-  /** Within a decision the gesture comes first, then the chips or cards move. */
+  /** Within a decision the gesture comes first, then the chips or cards move. Until then this is false. */
   readonly acting = signal(true);
   readonly playing = signal(true);
   /** Keeping up with a match as it happens. */
@@ -191,7 +191,7 @@ class Viewer {
     const found = this.timeline.at(this.time);
     const beat = found?.beat ?? null;
     if (beat !== this.beat.peek()) this.beat.value = beat;
-    this.acting.value = !beat || beat.event.type !== 'decision' || found!.into >= GESTURE_SECONDS;
+    this.acting.value = !beat || found!.into >= actsAt(beat.event);
     for (const watch of this.watchers) watch();
   }
 
@@ -236,14 +236,18 @@ class Viewer {
     this.settle();
   }
 
-  /** How far through the match the playhead is, 0 to 1. */
+  /** How far through the match the playhead is, 0 to 1. It sets the hour outside, from dusk to dawn. */
   progress(): number {
     const beat = this.beat.peek();
-    const total = (this.summary.peek()?.settings.pairs ?? 1) * 2;
     if (!beat || beat.after.hand < 0) return 0;
     const span = this.timeline.handOf(beat);
     const inside = span ? Math.min(1, (this.time - span.start) / Math.max(0.1, span.end - span.start)) : 0;
-    return Math.min(1, (beat.after.hand + inside) / total);
+    const hands = beat.after.hand + inside;
+    if (!beat.after.level) return Math.min(1, hands / ((this.summary.peek()?.settings.pairs ?? 1) * 2));
+    // Nobody knows how long a final table will take, so it plays on through the night. The sun comes up for the winner.
+    const night = 0.6 * (1 - 2 ** (-hands / 5));
+    const risen = beat.after.winner ? Math.min(1, Math.max(0, (this.time - beat.start - 0.4) / 4)) : 0;
+    return night + (1 - night) * risen * risen * (3 - 2 * risen);
   }
 
   moment(): string {
@@ -259,8 +263,9 @@ class Viewer {
 
 /** Where to stop inside a beat: with a gesture unfolded, a cheat exposed, or an action landed. */
 export function restingPoint({ event, length }: Beat): number {
+  if (event.type === 'hand_started') return actsAt(event) + 0.9;
   if (event.type !== 'decision') return Math.max(0, length - 0.1);
-  return event.foul ? GESTURE_SECONDS + 1.5 : 0.85;
+  return event.foul ? actsAt(event) + 1.5 : 0.85;
 }
 
 export const viewer = new Viewer();

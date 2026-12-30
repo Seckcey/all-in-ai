@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import type { Card } from '../../shared/cards.ts';
 import { systemPrompt } from '../../shared/prompt.ts';
 import type {
-  Exchange, MatchDocument, MatchEvent, MatchSettings, MatchStatus, MatchSummary, Reveal, ShownHand,
+  EventOf, Exchange, MatchDocument, MatchEvent, MatchSettings, MatchStatus, MatchSummary, Reveal, ShownHand, Side,
 } from '../../shared/protocol.ts';
 import { closeLedger, readLedger, score } from './benchmark.ts';
 
-/** What opens the seal on a hand's deck. It stays here until the deal has been played twice. */
+/** What opens the seal on a hand's deck. It stays here until nobody will be dealt from it again. */
 export interface HandSecret {
   hand: number;
   dealSeed: string;
@@ -45,7 +45,8 @@ export class MatchRecord {
     this.id = head.id;
     this.number = head.number;
     this.seed = head.seed;
-    this.settings = head.settings;
+    // The first matches come from a time when there was only one kind.
+    this.settings = { ...head.settings, format: head.settings.format ?? 'paired' };
     this.createdAt = head.createdAt;
   }
 
@@ -119,6 +120,22 @@ export class MatchRecord {
     this.exchanges.set(exchange.seq, exchange);
   }
 
+  /** At a final table every hand is a deal of its own. Otherwise two hands share one. */
+  dealOf(hand: number): number {
+    return this.settings.format === 'final' ? hand : hand >> 1;
+  }
+
+  /** Chips in seat 0 and seat 1 after the last whole hand. */
+  get stacks(): [number, number] {
+    return this.events.findLast((e): e is EventOf<'hand_ended'> => e.type === 'hand_ended')?.stacks ?? [this.settings.stack, this.settings.stack];
+  }
+
+  /** Who has all the chips at a final table. Nobody changes seats there, so side A is in seat 0 for good. */
+  get winner(): Side | null {
+    const [a, b] = this.stacks;
+    return this.settings.format !== 'final' || (a && b) ? null : a ? 'A' : 'B';
+  }
+
   /** Drop an unfinished hand so it can be dealt again from the top. Returns the next hand to play. */
   rewindToWholeHands(): number {
     let end = 0;
@@ -127,7 +144,8 @@ export class MatchRecord {
     this.events.forEach((e, i) => {
       if (e.type === 'hand_started') leg = e.leg;
       // The return leg only counts once its pair has been scored, so a crash in between replays it.
-      if (e.type === 'pair_ended' || (e.type === 'hand_ended' && leg === 0)) { hands = e.type === 'pair_ended' ? (e.deal + 1) * 2 : hands + 1; end = i + 1; }
+      if (e.type === 'pair_ended') { hands = (e.deal + 1) * 2; end = i + 1; }
+      else if (e.type === 'hand_ended' && leg === 0) { hands++; end = i + 1; }
     });
     if (end < this.events.length) {
       const line: Line = { k: 'void', from: this.events[end].seq };
@@ -143,13 +161,20 @@ export class MatchRecord {
 
   /** Deals that will not be played again. Opening any other would give away the rest of its deck. */
   private openDeals(): Set<number> {
-    return new Set(this.events.flatMap((e) => (e.type === 'pair_ended' || (this.isOver && e.type === 'hand_started') ? [e.deal] : [])));
+    const done = this.settings.format === 'final' ? 'hand_ended' : 'pair_ended';
+    const open = new Set<number>();
+    let deal = -1;
+    for (const e of this.events) {
+      if (e.type === 'hand_started') deal = e.deal;
+      if (e.type === done || (this.isOver && e.type === 'hand_started')) open.add(deal);
+    }
+    return open;
   }
 
   reveals(deal?: number): Reveal[] {
     const open = this.openDeals();
     return [...this.secrets.values()]
-      .filter((s) => { const d = s.hand >> 1; return open.has(d) && (deal === undefined || d === deal); })
+      .filter((s) => { const d = this.dealOf(s.hand); return open.has(d) && (deal === undefined || d === deal); })
       .sort((a, b) => a.hand - b.hand)
       .map(({ hand, hole, shown, dealSeed }) => ({ hand, hole, shown, dealSeed }));
   }
@@ -159,6 +184,7 @@ export class MatchRecord {
     if (this.cachedSummary?.key !== key) {
       const ledger = readLedger(this.events);
       const { net, range } = score(ledger.pairs);
+      const [a, b] = this.stacks;
       this.cachedSummary = {
         key,
         value: {
@@ -166,6 +192,7 @@ export class MatchRecord {
           createdAt: this.createdAt, endedAt: this.endedAt,
           handsPlayed: ledger.hands, pairsDone: ledger.pairs.length, events: this.events.length,
           netBbPer100: net, range, tally: closeLedger(ledger),
+          chips: this.settings.format === 'final' ? { A: a, B: b } : null, winner: this.isOver ? this.winner : null,
         },
       };
     }
@@ -180,7 +207,7 @@ export class MatchRecord {
   document(): MatchDocument {
     return {
       summary: this.summary(), seed: this.publicSeed(), events: this.events, reveals: this.reveals(),
-      exchanges: [...this.exchanges.values()], briefing: systemPrompt(this.settings.mode),
+      exchanges: [...this.exchanges.values()], briefing: systemPrompt(this.settings),
     };
   }
 
@@ -189,15 +216,16 @@ export class MatchRecord {
     return {
       format: 'model-poker/match@2',
       exportedAt: new Date().toISOString(),
-      note: 'The seed of a deal appears once it has been played from both seats. "npm run check -- <this file>" goes over the whole match again.',
+      note: `The seed of a deal appears once ${this.settings.format === 'final' ? 'the hand is over' : 'it has been played from both seats'}. "npm run check -- <this file>" goes over the whole match again.`,
       match: { id: this.id, number: this.number, status: this.status, createdAt: this.createdAt, endedAt: this.endedAt },
       settings: { ...this.settings, seed: this.publicSeed() },
       result: {
-        pairs: summary.pairsDone, hands: summary.handsPlayed, redealtHands: this.voidedHands,
-        netBbPer100: { A: summary.netBbPer100, B: summary.netBbPer100 === null ? null : 0 - summary.netBbPer100 },
-        range95ForA: summary.range, players: summary.tally,
+        ...(this.settings.format === 'final' ? { winner: summary.winner, chips: summary.chips } : {
+          pairs: summary.pairsDone, netBbPer100: { A: summary.netBbPer100, B: summary.netBbPer100 === null ? null : 0 - summary.netBbPer100 }, range95ForA: summary.range,
+        }),
+        hands: summary.handsPlayed, redealtHands: this.voidedHands, players: summary.tally,
       },
-      briefing: systemPrompt(this.settings.mode),
+      briefing: systemPrompt(this.settings),
       events: this.events,
       reveals: this.reveals(),
       decisions: [...this.exchanges.values()].filter((x) => x.seq <= (this.events.at(-1)?.seq ?? -1)),

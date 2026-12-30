@@ -24,3 +24,9 @@ export function layOut(deck: Card[], button: Seat): Deal {
   hole[button].push(deck[1], deck[3]);
   return { hole, flop: [deck[5], deck[6], deck[7]], turn: deck[9], river: deck[11] };
 }
+
+/** One card each from a deck of its own, face up. The higher one starts on the button. */
+export function drawForButton(seed: string): [Card, Card] {
+  const [left, right] = shuffledDeck(seed);
+  return [left, right];
+}

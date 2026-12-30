@@ -179,10 +179,10 @@ test('an interrupted match picks up where it left off', async () => {
   session.store.create(settings({ pairs: 5 }), 'resume');
   for (;;) {
     const match = session.store.matches[0];
-    const pull = Promise.withResolvers<void>();
-    engine.before = (n) => { if (n === 9) { pull.resolve(); return new Promise((_, no) => engine.requests[n - 1].signal!.addEventListener('abort', () => no(new Error('cut')))); } };
+    let pulled = false;
+    engine.before = (n) => { if (n === 9) { pulled = true; return new Promise((_, no) => engine.requests[n - 1].signal!.addEventListener('abort', () => no(new Error('cut')))); } };
     session.table.wake();
-    await Promise.race([pull.promise, until(() => match.isOver, 'the match ends')]);
+    await until(() => pulled || match.isOver, 'the match ends or the plug is pulled');
     if (match.isOver) break;
     await session.table.shutDown();
     restarts++;
@@ -239,7 +239,7 @@ test('pause, step, resume and stop', async () => {
 });
 
 test('the baseline plays by its rules', async () => {
-  const base = { mode: 'poker' as const, blinds: [1, 2] as [number, number], street: 'preflop' as const, board: [], onButton: true, myBet: 2, rivalBet: 200, rivalStack: 0, history: [] };
+  const base = { mode: 'poker' as const, format: 'paired' as const, ante: 0, blinds: [1, 2] as [number, number], street: 'preflop' as const, board: [], onButton: true, myBet: 2, rivalBet: 200, rivalStack: 0, history: [] };
   const menu = [
     { id: 'fold', label: 'Fold', action: { kind: 'fold' as const } },
     { id: 'call_198', label: 'Call 198', action: { kind: 'call' as const } },
@@ -247,7 +247,7 @@ test('the baseline plays by its rules', async () => {
   const run = async (hole: string[]) => {
     const tally: Record<string, number> = {};
     for (let i = 0; i < 20; i++) {
-      const d = await decide(playerById('baseline'), { ...base, hole, pot: 202, toCall: 198, myStack: 198, menu }, { engine: new FakeEngine(), timeoutMs: 1, temperature: 0, seed: `s${i}` });
+      const d = await decide(playerById('baseline'), { ...base, hole, pot: 202, toCall: 198, myStack: 198, menu }, { engine: new FakeEngine(), settings: settings(), seed: `s${i}` });
       assert.equal(d.source, 'baseline');
       tally[d.item.id] = (tally[d.item.id] ?? 0) + 1;
     }

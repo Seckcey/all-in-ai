@@ -1,5 +1,5 @@
 import {
-  BIG_BLIND, type Benchmark, type BenchmarkRow, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
+  BIG_BLIND, type Benchmark, type BenchmarkRow, type Format, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
 } from '../../shared/protocol.ts';
 import { isTest, seating } from '../../shared/players.ts';
 
@@ -110,18 +110,20 @@ export function closeLedger(ledger: Ledger): Record<Side, SideTally> {
 
 export interface MatchForBenchmark {
   mode: 'poker' | 'tells';
+  format: Format;
   players: Record<Side, PlayerId>;
   events: MatchEvent[];
 }
 
 /**
  * One row per matchup and mode. A matchup always reads the same way round, whoever took which side.
- * Matches against the card sharp are there to test the table and do not count.
+ * Matches against the card sharp are there to test the table and do not count. Final tables have a winner
+ * instead of a score: their hands are not played twice, so luck would weigh too much.
  */
 export function benchmark(matches: MatchForBenchmark[]): Benchmark {
   const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players'>; ledger: Ledger; matches: number }>();
   for (const match of matches) {
-    if (isTest(match.players)) continue;
+    if (isTest(match.players) || match.format === 'final') continue;
     const flip = seating(match.players.A, match.players.B) > 0;
     const players = flip ? { A: match.players.B, B: match.players.A } : match.players;
     const key = `${match.mode}|${players.A}|${players.B}`;

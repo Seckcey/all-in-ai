@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
-import { FOUL_LABELS, MODE_LABELS, type MatchSummary, type Side } from '../../../shared/protocol.ts';
+import { FOUL_LABELS, gameName, type MatchSummary, type Side } from '../../../shared/protocol.ts';
 import { pairOf } from '../../../shared/players.ts';
 import type { Beat, HandSpan } from '../replay/timeline.ts';
 import { go, matches, panel, restingPoint, sideOf, viewer } from '../state.ts';
-import { DONE, did, LEGS, plural, seconds, signed, STREETS, why } from '../words.ts';
+import { blindsOf, capital, cardText, DONE, did, LEGS, plural, seconds, signed, STREETS, why } from '../words.ts';
 import { Minis } from './band.tsx';
 import { Close, Download, GestureSign } from './icons.tsx';
 
@@ -39,14 +39,14 @@ export function HandLog() {
     box.scrollBy({ top: by, behavior: glide ? 'smooth' : 'instant' });
   }, [here?.index]);
 
-  const hands = viewer.timeline.hands;
+  const { hands, latest } = viewer.timeline;
   return (
     <Drawer title="Hand log" tools={summary && <a class="tool" href={`/api/matches/${summary.id}/export`} download title="Settings, events and model transcripts as JSON"><Download />JSON</a>}>
       {matches.value.length > 0 && (
         <label class="pick">
           <span class="unseen">Match</span>
           <select value={summary?.id ?? ''} onChange={(e) => { go('table', e.currentTarget.value); panel.value = 'log'; }}>
-            {[...matches.value].reverse().map((m) => <option key={m.id} value={m.id}>Match {m.number}: {versus(m)}, {MODE_LABELS[m.settings.mode]}</option>)}
+            {[...matches.value].reverse().map((m) => <option key={m.id} value={m.id}>Match {m.number}: {versus(m)}, {gameName(m.settings)}</option>)}
           </select>
         </label>
       )}
@@ -60,9 +60,22 @@ export function HandLog() {
       )}
       <div class="tickets" ref={list} onPointerDown={() => { touched.current = Date.now(); }} onWheel={() => { touched.current = Date.now(); }}>
         {hands.map((h) => <Ticket key={h.hand} hand={h} beats={viewer.timeline.beats.slice(h.first, h.last + 1)} now={here && here.index >= h.first && here.index <= h.last ? here.index : -1} />)}
+        {latest.winner && <Won by={latest.winner} hands={hands.length} now={here?.event.type === 'match_ended'} />}
         {!hands.length && <p class="empty">Nothing has been dealt yet.</p>}
       </div>
     </Drawer>
+  );
+}
+
+/** The last ticket of a final table. */
+function Won({ by, hands, now }: { by: Side; hands: number; now: boolean }) {
+  const { settings } = viewer.summary.value!;
+  return (
+    <section class={`ticket decided ${now ? 'onnow' : ''}`}>
+      <button type="button" class={now ? 'now' : ''} onClick={() => { const last = viewer.timeline.beats.at(-1)!; viewer.seek(last.start + restingPoint(last)); }}>
+        <b>{pairOf(settings.players)[by].name} wins it all</b><span>All {settings.stack * 2} chips, after {plural(hands, 'hand')}</span>
+      </button>
+    </section>
   );
 }
 
@@ -72,18 +85,19 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
   const names = useMemo(() => ([0, 1] as const).map((s) => sideOf(s, end.seats)), [hand.hand, end.seats, viewer.summary.value?.id]);
   const row = (b: Beat, body: preact.ComponentChildren, kind = '') => (
     <li key={b.event.seq}><button type="button" class={`${kind} ${b.index === now ? 'now' : ''}`} aria-current={b.index === now ? 'step' : undefined}
-      onClick={() => viewer.seek(b.start + (b.event.type === 'decision' ? restingPoint(b) : 0.3))}>{body}</button></li>
+      onClick={() => viewer.seek(b.start + (b.event.type === 'decision' || b.event.type === 'hand_started' ? restingPoint(b) : 0.3))}>{body}</button></li>
   );
   return (
     <section class={`ticket ${now >= 0 ? 'onnow' : ''}`}>
-      <h3><b>Hand {hand.hand + 1}</b><span>Deal {hand.deal + 1}, {LEGS[hand.leg]}</span>
+      <h3><b>Hand {hand.hand + 1}</b><span>{end.level ? capital(blindsOf(end.level)) : `Deal ${hand.deal + 1}, ${LEGS[hand.leg]}`}</span>
         {end.net && <span class="net">{end.net[0] === 0 ? 'Even' : `${names[end.net[0] > 0 ? 0 : 1].player.name} ${signed(Math.abs(end.net[0]))}`}</span>}
       </h3>
       <ol>
         {beats.map((b) => {
           const e = b.event;
           switch (e.type) {
-            case 'blind': return row(b, <span class="quiet">{names[e.seat].player.name} posts {e.amount}</span>, 'minor');
+            case 'hand_started': return e.draw && row(b, <span class="quiet">{names[e.button].player.name} draws the button, {cardText(e.draw[e.button])} against {cardText(e.draw[e.button === 0 ? 1 : 0])}</span>, 'minor');
+            case 'blind': return row(b, <span class="quiet">{names[e.seat].player.name} {e.kind === 'ante' ? `pays an ante of ${e.amount}` : `posts ${e.amount}`}</span>, 'minor');
             case 'dealt':
               return row(b, peek
                 ? <span class="hands">{([0, 1] as const).map((s) => <span key={s}>{names[s].player.name} <Minis cards={e.hole[s]} /></span>)}</span>
@@ -93,10 +107,11 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
               return row(b, <>
                 <span class="mark" style={{ '--sign': colour }}><GestureSign gesture={e.gesture} /></span>
                 <span class="what"><b>{player.name}</b> {did(e).toLowerCase()}
+                  {e.thought && peek && !e.foul && <em class="said">“{e.thought}”</em>}
                   {e.foul && <em class="foul"><b class="stamp">Caught</b>{FOUL_LABELS[e.foul.kind]}<q>{e.foul.quote}</q></em>}
                   {e.source === 'fallback'
                     ? <em><b class="stamp">Fallback</b>{why(e)}{e.detail ? `. ${e.detail}` : ''}</em>
-                    : <em>{DONE[e.gesture][0].toUpperCase() + DONE[e.gesture].slice(1)}{e.gestureDefaulted ? ' (gesture missing from the reply)' : ''}</em>}
+                    : <em>{capital(DONE[e.gesture])}{e.gestureDefaulted ? ' (gesture missing from the reply)' : ''}</em>}
                 </span>
                 <span class="when">{player.kind === 'model' ? seconds(e.latencyMs) : 'Bot'}</span>
               </>, 'move-row');
@@ -109,6 +124,7 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
               const made = b.after.shown ? ([0, 1] as const).map((s) => `${names[s].player.name}: ${b.after.shown![s].label}`).join('. ') : '';
               return row(b, <span class="what"><b>{x && y ? `Split pot, ${x} and ${y}` : `${names[x ? 0 : 1].player.name} wins ${x || y}`}</b>{made && <em>{made}</em>}</span>, 'won');
             }
+            case 'hand_ended': return end.level && row(b, <span class="quiet">{names[0].player.name} has {e.stacks[0]}, {names[1].player.name} has {e.stacks[1]}</span>, 'minor');
             default: return null;
           }
         })}

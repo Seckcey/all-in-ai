@@ -1,5 +1,5 @@
 import { effect, signal } from '@preact/signals';
-import type { EngineHello, EngineJob, EngineMessage, EngineReply } from '../../../shared/protocol.ts';
+import { EDITION, type EngineHello, type EngineJob, type EngineMessage, type EngineReply } from '../../../shared/protocol.ts';
 import { HOSTED_PROVIDERS, hostedModel, type HostedProvider } from '../../../shared/players.ts';
 import { authorized, controller } from '../control.ts';
 import { current, status } from '../state.ts';
@@ -59,6 +59,7 @@ function hello(): EngineHello {
   const here = ollama.peek();
   const agent = navigator as Navigator & { userAgentData?: { platform?: string } };
   return {
+    edition: EDITION,
     ollama: here.state === 'ready' ? here.version : '',
     platform: agent.userAgentData?.platform || navigator.platform || '',
     models: [
@@ -218,7 +219,7 @@ async function answer(job: EngineJob, stop: AbortSignal): Promise<Answer> {
   const { key } = accounts.peek()[hosted.provider];
   if (!key) throw new Unanswered('unavailable', 'The PC that runs the models no longer has a key for this one.');
   // Nothing to load: a hosted model is always warm, and its key was checked when it was added.
-  if (job.kind === 'warm') return { text: '', promptTokens: 0, replyTokens: 0, ms: 0 };
+  if (job.kind === 'warm') return { text: '', promptTokens: 0, replyTokens: 0, ms: 0, outside: '' };
   return askHosted(hosted.provider, hosted.model, key, job, stop);
 }
 

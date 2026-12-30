@@ -117,13 +117,14 @@ export function columns(groups: { value: number; count: number }[], limit = 12, 
   });
 }
 
-export const stackPlaces = (amount: number, salt: number): ChipPlace[] => columns(asStack(amount), 8, salt);
+/** At a final table there are so few chips that every one of them is on the table, and they can be counted. */
+export const stackPlaces = (amount: number, salt: number, loose = false): ChipPlace[] => columns(loose ? [{ value: 1, count: amount }] : asStack(amount), 8, salt);
 
 /** A wager or pot: grouped by value, small and neat, growing sideways as it gets bigger. */
-export function pilePlaces(amount: number, salt: number): ChipPlace[] {
-  const chips = fewest(amount);
+export function pilePlaces(amount: number, salt: number, loose = false): ChipPlace[] {
+  const chips = loose ? Array<number>(amount).fill(1) : fewest(amount);
   const groups = CHIP_VALUES.map((value) => ({ value, count: chips.filter((c) => c === value).length })).filter((g) => g.count);
-  return columns(groups, 8, salt);
+  return columns(groups, loose ? 5 : 8, salt);
 }
 
 const LIMIT = 260;

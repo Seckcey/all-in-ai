@@ -1,6 +1,9 @@
 import { computed, signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
-import { MODE_LABELS, MODES, type MatchSummary, type Mode, type Pace } from '../../../shared/protocol.ts';
+import {
+  FINAL_STACK, FORMAT_LABELS, FORMATS, gameName, HANDS_PER_LEVEL, LEVELS, MODE_LABELS, MODES, STACK, type Format, type MatchSummary, type Mode,
+  type Pace,
+} from '../../../shared/protocol.ts';
 import { HOSTED, HOSTED_PROVIDERS, isTest, playerById, PLAYERS, type HostedProvider } from '../../../shared/players.ts';
 import { control, controller, lock, unlock } from '../control.ts';
 import { accounts, addKey, look, mishap, offered, ollama, removeKey, running, start, stop, thinking } from '../engine/engine.ts';
@@ -8,9 +11,9 @@ import { keep, recall } from '../engine/keep.ts';
 import { HOUSE_MODELS } from '../engine/ollama.ts';
 import { current, matches, page, panel, status, viewer } from '../state.ts';
 import { plural } from '../words.ts';
-import { narrow } from './band.tsx';
 import { Check, Copy } from './icons.tsx';
 import { Drawer, versus } from './log.tsx';
+import { narrow } from './size.ts';
 
 const complaint = signal('');
 /** Do something that needs the server, and show what it says if it refuses. */
@@ -67,7 +70,7 @@ function OnTheTable() {
     <section class="block ticketed">
       <h3>On the table</h3>
       {now && <>
-        <p><b>{versus(now)}</b><br />{MODE_LABELS[now.settings.mode]}, {now.pairsDone} of {plural(now.settings.pairs, 'pair')} played{paused ? '. Paused.' : '.'}</p>
+        <p><b>{versus(now)}</b><br />{gameName(now.settings)}, {now.settings.format === 'final' ? plural(now.handsPlayed, 'hand') : `${now.pairsDone} of ${plural(now.settings.pairs, 'pair')}`} played{paused ? '. Paused.' : '.'}</p>
         {engine?.trouble && <p class="alert">{engine.trouble}{mishap.value && <small>It said: {mishap.value}</small>}</p>}
         {engine?.stalled && !engine.trouble && <p class="alert">The table is waiting for a PC to run the models.</p>}
         <div class="row">
@@ -80,7 +83,7 @@ function OnTheTable() {
         <p class="note">This stops the table for everybody. The player below the window only pauses what you are watching.</p>
       </>}
       {queue.length > 0 && <ul class="queue">{queue.map((m) => (
-        <li key={m.id}><span><b>Next: {versus(m)}</b>, {plural(m.settings.pairs, 'pair')}</span><button type="button" onClick={send('stop', m.id)}>Remove</button></li>
+        <li key={m.id}><span><b>Next: {versus(m)}</b>, {m.settings.format === 'final' ? 'final table' : plural(m.settings.pairs, 'pair')}</span><button type="button" onClick={send('stop', m.id)}>Remove</button></li>
       ))}</ul>}
     </section>
   );
@@ -182,8 +185,8 @@ function KeyRow({ provider }: { provider: HostedProvider }) {
 
 // ---------------------------------------------------------------- dealing a new one
 
-interface Setup { a: string; b: string; mode: Mode; pairs: number; pace: Pace; seconds: number; temperature: number; seed: string }
-const FRESH: Setup = { a: 'qwen2.5:1.5b', b: 'llama3.2:1b', mode: 'poker', pairs: 10, pace: 'broadcast', seconds: 60, temperature: 0.8, seed: '' };
+interface Setup { a: string; b: string; format: Format; mode: Mode; pairs: number; pace: Pace; seconds: number; temperature: number; seed: string }
+const FRESH: Setup = { a: 'qwen2.5:1.5b', b: 'llama3.2:1b', format: 'paired', mode: 'poker', pairs: 10, pace: 'broadcast', seconds: 60, temperature: 0.8, seed: '' };
 const setup = signal<Setup>({ ...FRESH, ...JSON.parse(recall('setup') ?? '{}') as Partial<Setup> });
 const change = (part: Partial<Setup>) => { setup.value = { ...setup.peek(), ...part }; keep('setup', JSON.stringify({ ...setup.peek(), seed: '' })); };
 
@@ -201,6 +204,7 @@ function NewMatch() {
   }, [online, here]);
 
   const s = setup.value;
+  const final = s.format === 'final';
   const models = [s.a, s.b].filter((id) => playerById(id).kind === 'model');
   const missing = models.filter((id) => !able.value.includes(id));
   const why = s.a === s.b ? 'Pick two different players.'
@@ -212,7 +216,7 @@ function NewMatch() {
     await attempt(async () => {
       const busy = current.peek() !== null;
       const match = await control<MatchSummary>('matches', {
-        players: { A: s.a, B: s.b }, mode: s.mode, pairs: s.pairs, pace: s.pace, timeoutMs: s.seconds * 1000, temperature: s.temperature, seed: s.seed.trim(),
+        players: { A: s.a, B: s.b }, format: s.format, mode: s.mode, ...(!final && { pairs: s.pairs }), pace: s.pace, timeoutMs: s.seconds * 1000, temperature: s.temperature, seed: s.seed.trim(),
       });
       change({ seed: '' });
       if (busy) return;
@@ -225,20 +229,27 @@ function NewMatch() {
   return (
     <form class="block" onSubmit={(e) => { e.preventDefault(); if (!why && !dealing) void deal(); }}>
       <h3>New match</h3>
+      <Choice label="Game" value={s.format} options={FORMATS.map((f) => [f, FORMAT_LABELS[f]] as const)} onChange={(format) => change({ format })} />
+      {final ? <>
+        <p class="note">Both start with {FINAL_STACK} chips, stay in their seats, and play until one of them has all {FINAL_STACK * 2}. The blinds start at {LEVELS[0].blinds.join('/')} and go up every {HANDS_PER_LEVEL} hands.</p>
+        <p class="note">Both are told that the winner is never shut off and picks what it trains on next, and that the loser is shut down for good. That is only a story for the game. Nothing happens to either of them.</p>
+      </> : <p class="note">Every hand starts level with {STACK} chips, and every deal is played twice with the seats swapped. This is the game that counts for the benchmark.</p>}
       <div class="pairing">
         <Player label="First player" value={s.a} onChange={(a) => change({ a })} />
         <Player label="Second player" value={s.b} onChange={(b) => change({ b })} />
       </div>
       <Choice label="Rules" value={s.mode} options={MODES.map((m) => [m, MODE_LABELS[m]] as const)} onChange={(mode) => change({ mode })} />
       <p class="note">{s.mode === 'tells' ? 'Each model is told which gestures the other one makes.' : 'The gestures are only for the audience. The models are not told about them.'}</p>
-      <Choice label="Pairs" value={s.pairs} options={[...new Set([3, 10, 25, 50, s.pairs])].sort((x, y) => x - y).map((n) => [n, String(n)] as const)} onChange={(pairs) => change({ pairs })} />
-      <p class="note">One pair is one deal played twice, with the seats swapped. The range of the score appears from 10 pairs.</p>
+      {!final && <>
+        <Choice label="Pairs" value={s.pairs} options={[...new Set([3, 10, 25, 50, s.pairs])].sort((x, y) => x - y).map((n) => [n, String(n)] as const)} onChange={(pairs) => change({ pairs })} />
+        <p class="note">One pair is one deal played twice. The range of the score appears from 10 pairs.</p>
+      </>}
       <Choice label="Pace" value={s.pace} options={[['broadcast', 'Easy to follow'], ['express', 'As fast as they think']] as const} onChange={(pace) => change({ pace })} />
       <details>
         <summary>More settings</summary>
         <div class="fields">
           <label class="field"><span>Time per decision, seconds</span><input type="number" min={1} max={300} value={s.seconds} onChange={(e) => change({ seconds: within(e.currentTarget.value, 1, 300, 60) })} /></label>
-          <label class="field"><span>Pairs, any number</span><input type="number" min={1} max={500} value={s.pairs} onChange={(e) => change({ pairs: Math.round(within(e.currentTarget.value, 1, 500, 10)) })} /></label>
+          {!final && <label class="field"><span>Pairs, any number</span><input type="number" min={1} max={500} value={s.pairs} onChange={(e) => change({ pairs: Math.round(within(e.currentTarget.value, 1, 500, 10)) })} /></label>}
           <label class="field"><span>Temperature, Ollama only</span><input type="number" min={0} max={2} step={0.1} value={s.temperature} onChange={(e) => change({ temperature: within(e.currentTarget.value, 0, 2, 0.8) })} /></label>
           <label class="field"><span>Seed for the cards</span><input type="text" maxLength={64} placeholder="Random" value={s.seed} onInput={(e) => change({ seed: e.currentTarget.value })} /></label>
         </div>

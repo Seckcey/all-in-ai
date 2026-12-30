@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Seat } from '../shared/protocol.ts';
+import { LEVELS, type Level, type Seat } from '../shared/protocol.ts';
 import { layOut, shuffledDeck, type Deal } from '../server/poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../server/poker/hand.ts';
 import { buildMenu } from '../server/poker/menu.ts';
@@ -104,6 +104,34 @@ test('a blind can put a short stack all-in', () => {
   assert.deepEqual(big.legal(), { canFold: true, canCheck: false, call: 1, raise: null });
 });
 
+test('the big blind pays the ante for the table, after the blind and only with what is left', () => {
+  const post = (stacks: [number, number], blinds: [number, number], ante: number) => {
+    const hand = new Hand({ deal: DEAL, button: 0, stacks, blinds, ante });
+    const steps = hand.start();
+    return { hand, posted: steps.flatMap((s) => (s.type === 'blind' ? [`${s.kind} ${s.amount}`] : [])), steps };
+  };
+  const full = post([20, 20], [1, 2], 2);
+  assert.deepEqual(full.posted, ['small 1', 'big 2', 'ante 2']);
+  assert.deepEqual([full.hand.pot, full.hand.stacks], [5, [19, 16]]);
+  assert.deepEqual(full.hand.legal(), { canFold: true, canCheck: false, call: 1, raise: { min: 4, max: 20 } }, 'the ante does not count towards a call');
+  full.hand.act(0, { kind: 'fold' });
+  assert.deepEqual(full.hand.stacks, [19, 21], 'and goes to whoever wins the pot');
+
+  const short = post([35, 5], [2, 4], 4);
+  assert.deepEqual(short.posted, ['small 2', 'big 4', 'ante 1']);
+  assert.deepEqual(short.hand.legal(), { canFold: true, canCheck: false, call: 2, raise: null });
+  assert.deepEqual(post([36, 4], [2, 4], 4).posted, ['small 2', 'big 4']);
+
+  // Both are in for the same, so nobody has anything to decide.
+  const even = post([30, 10], [10, 20], 20);
+  assert.ok(even.hand.over && even.steps.every((s) => s.type !== 'acted' && s.type !== 'refund'));
+  assert.equal(even.hand.stacks[0] + even.hand.stacks[1], 40);
+  const last = post([2, 38], [1, 2], 2);
+  last.hand.act(0, { kind: 'call' });
+  assert.ok(last.hand.over, 'nobody asks the big blind to check against an all-in');
+  assert.equal(last.hand.stacks[0] + last.hand.stacks[1], 40);
+});
+
 test('tied hands split the pot and the odd chip goes to the big blind', () => {
   const tie: Deal = { hole: [split('2s 3h'), split('2d 3c')], flop: split('As Ks Qs'), turn: 'Js', river: 'Ts' };
   const even = play(tie).hand;
@@ -146,17 +174,19 @@ test('thousands of random hands keep every rule', () => {
   let showdowns = 0, folds = 0, allIns = 0, splits = 0;
   for (let i = 0; i < 6000; i++) {
     const button = rng.below(2) as Seat;
-    // Mostly the benchmark's 200-chip stacks, with some short ones to reach the awkward corners.
-    const stacks: [number, number] = i % 3 ? [200, 200] : [1 + rng.below(60), 1 + rng.below(60)];
+    // Mostly the benchmark's 200-chip stacks, with some short ones and some final tables to reach the awkward corners.
+    const mine = 1 + rng.below(39), level = rng.pick([{ blinds: [1, 2], ante: 0 }, ...LEVELS]);
+    const stacks: [number, number] = i % 3 === 0 ? [1 + rng.below(60), 1 + rng.below(60)] : i % 3 === 1 ? [mine, 40 - mine] : [200, 200];
     const total = stacks[0] + stacks[1];
-    const hand = new Hand({ deal: layOut(shuffledDeck(`fuzz${i}`), button), button, stacks, blinds: [1, 2] });
+    const { blinds, ante } = (i % 3 === 1 ? level : { blinds: [1, 2], ante: 0 }) as Level;
+    const hand = new Hand({ deal: layOut(shuffledDeck(`fuzz${i}`), button), button, stacks, blinds, ante });
     const steps = hand.start();
     for (let guard = 0; !hand.over; guard++) {
       assert.ok(guard < 400, 'the hand must end');
       const seat = hand.toAct!;
       const legal = hand.legal(seat);
       const menu = buildMenu(hand);
-      assert.ok(menu.length >= 1 && legal.canFold !== legal.canCheck);
+      assert.ok(menu.length >= 2 && legal.canFold !== legal.canCheck, 'there is always something to decide');
       assert.equal(new Set(menu.map((m) => m.id)).size, menu.length, 'menu ids are unique');
       if (legal.raise && legal.raise.min > 1) {
         assert.throws(() => hand.act(seat, { kind: 'raise', to: legal.raise!.max + 1 }), IllegalAction);
