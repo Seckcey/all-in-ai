@@ -28,6 +28,8 @@ export function CarriageWindow() {
         // A thought grows upwards from beside the head. Once it reaches the top of the picture it grows down instead.
         if (name.startsWith('mind')) { el.style.transform = `translate(${x.toFixed(1)}px, 0)`; el.style.height = `${y.toFixed(1)}px`; }
         else el.style.transform = `translate(-50%, 0) translate(${x.toFixed(1)}px, ${Math.min(y, frame.current!.clientHeight - 38).toFixed(1)}px)`;
+        // Signs hang from here and have the rest of the picture below them.
+        if (name === 'window') el.style.height = `${(frame.current!.clientHeight - y).toFixed(1)}px`;
       }
     };
     const size = new ResizeObserver(() => {
