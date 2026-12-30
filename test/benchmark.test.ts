@@ -55,6 +55,7 @@ test('modes are never mixed, sides are lined up, and unfinished pairs do not cou
     pairsOnly('tells', { A: Q, B: L }, [-40]),
     pairsOnly('poker', { A: 'baseline', B: L }, [20]),
     pairsOnly('poker', { A: 'baseline', B: Q }, [], true),
+    pairsOnly('poker', { A: 'baseline', B: 'cardsharp' }, [30, 30]), // a demonstration, not a result
   ]);
   assert.deepEqual(rows.map((r) => [r.mode, r.players.A, r.players.B, r.pairs, r.hands, r.netBbPer100]), [
     ['poker', Q, L, 3, 6, 200],

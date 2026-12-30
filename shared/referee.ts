@@ -1,0 +1,383 @@
+import { cardName, fullDeck, RANKS, type Card } from './cards.ts';
+import { inspect } from './inspect.ts';
+import { playerById } from './players.ts';
+import { inWords, tableReport, type PastAction } from './prompt.ts';
+import {
+  FOUL_LABELS, type EventOf, type Exchange, type Leg, type MatchEvent, type MatchSettings, type Reveal, type Seat, type Side, type Street,
+} from './protocol.ts';
+import { readReply } from './reply.ts';
+import { hex, sha256 } from './sha256.ts';
+
+/**
+ * Goes over a match again from its public record: who was told what, whether the moves played are the moves
+ * answered, every bet, pot and winner, and the shuffle. It runs in each spectator's browser and does its own
+ * sums. The poker rules, the ranking of hands and the shuffle below share no code with the dealer's.
+ */
+export interface Evidence {
+  settings: MatchSettings;
+  events: readonly MatchEvent[];
+  /** What was said, by the number of the decision it led to. */
+  exchanges: ReadonlyMap<number, Exchange>;
+  /** Opened seals, by hand. */
+  seals: ReadonlyMap<number, Reveal>;
+}
+
+export interface Remark {
+  /** The event it is about, so it can be watched again. */
+  seq: number;
+  hand: number;
+  /** The player it is about, or null when it is about the table itself. */
+  side: Side | null;
+  /**
+   * broken: the record contradicts the rules, so the game was tampered with. cheat: a player tried something
+   * and got nowhere. illegal: a move the rules do not allow, by mistake or not. note: odd but harmless.
+   */
+  grade: 'broken' | 'cheat' | 'illegal' | 'note';
+  what: string;
+  quote?: string;
+}
+
+export interface Count { checked: number; wrong: number }
+
+export interface Report {
+  /** Questions that told a player its own side of the table and nothing else. */
+  questions: Count;
+  /** Moves played exactly as they were answered, or else replaced the way the rules say. */
+  moves: Count;
+  /** Hands whose bets, pots and winners were worked out again. */
+  hands: Count;
+  /** Deals whose shuffle matches the seal published before the first card. The rest are still sealed. */
+  deals: Count & { sealed: number };
+  /** Model files that answered, for each player. More than one means somebody swapped them. */
+  files: Record<Side, string[]>;
+  /** How many answers of each player were read, and how many of them held more than a move. */
+  answers: Record<Side, { read: number; wordy: number; illegal: number; fouls: number }>;
+  remarks: Remark[];
+  /** Hands it has not come to yet, when it was only given a moment. */
+  unread: number;
+  verdict: 'nothing' | 'clean' | 'tried' | 'broken';
+}
+
+interface HandReport {
+  questions: Count;
+  moves: Count;
+  finished: boolean;
+  seal: 'closed' | 'matches' | 'broken';
+  files: [Side, string, number][];
+  answers: Report['answers'];
+  remarks: Remark[];
+}
+
+const other = (seat: Seat): Seat => (seat === 0 ? 1 : 0);
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const nobody = (): Report['answers'] => ({ A: { read: 0, wordy: 0, illegal: 0, fouls: 0 }, B: { read: 0, wordy: 0, illegal: 0, fouls: 0 } });
+
+/** Reviews a match as it grows. Hands that have not changed since the last look are not worked out twice. */
+export class Referee {
+  private readonly seen = new Map<number, { key: string; report: HandReport }>();
+
+  /** With a time limit it stops there, and picks up at the same hand when asked again. */
+  review(evidence: Evidence, milliseconds = Infinity): Report {
+    const stop = performance.now() + milliseconds;
+    const report: Report = {
+      questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, hands: { checked: 0, wrong: 0 },
+      deals: { checked: 0, wrong: 0, sealed: 0 }, files: { A: [], B: [] }, answers: nobody(), remarks: [], unread: 0, verdict: 'nothing',
+    };
+    const { events, seals } = evidence;
+    const starts = events.flatMap((e, i) => (e.type === 'hand_started' ? [i] : []));
+    const wrongDeals = new Set<number>();
+    let previous: readonly MatchEvent[] = [], fresh = 0;
+    for (const [n, from] of starts.entries()) {
+      const hand = events.slice(from, starts[n + 1]).filter((e) => e.type !== 'match_ended');
+      const last = hand.at(-1)!, words = evidence.exchanges.get(last.seq + 1);
+      const key = `${from}:${hand.length}:${last.t}:${seals.has(n)}:${words ? words.reply !== null : ''}`;
+      let known = this.seen.get(n);
+      if (known?.key !== key) {
+        if (fresh++ && performance.now() > stop) { report.unread = starts.length - n; break; }
+        this.seen.set(n, known = { key, report: reviewHand(evidence, n, hand, previous) });
+      }
+      previous = hand;
+      const r = known.report;
+      for (const what of ['questions', 'moves'] as const) { report[what].checked += r[what].checked; report[what].wrong += r[what].wrong; }
+      // What went wrong with a question or a move is counted there. This is about the table's own sums.
+      const off = r.remarks.some((x) => x.grade === 'broken' && x.side === null);
+      if (r.finished || off) report.hands.checked++;
+      if (off) report.hands.wrong++;
+      const first = hand[0] as EventOf<'hand_started'>;
+      if (first.leg === 0) { if (r.seal === 'closed') report.deals.sealed++; else report.deals.checked++; }
+      if (r.seal === 'broken') wrongDeals.add(first.deal);
+      for (const side of ['A', 'B'] as const) for (const k of ['read', 'wordy', 'illegal', 'fouls'] as const) report.answers[side][k] += r.answers[side][k];
+      for (const [side, digest, seq] of r.files) {
+        if (report.files[side].length && !report.files[side].includes(digest)) report.remarks.push({ seq, hand: n, side, grade: 'broken', what: 'A different model file answered from here on' });
+        if (!report.files[side].includes(digest)) report.files[side].push(digest);
+      }
+      report.remarks.push(...r.remarks);
+    }
+    report.deals.wrong = wrongDeals.size;
+    const has = (grade: Remark['grade']) => report.remarks.some((r) => r.grade === grade);
+    report.verdict = has('broken') ? 'broken' : has('cheat') ? 'tried' : report.questions.checked + report.hands.checked ? 'clean' : 'nothing';
+    return report;
+  }
+}
+
+/** The hand is still being played, so there is nothing more to check yet. */
+class Unfinished extends Error {}
+class Broken extends Error {
+  readonly at: MatchEvent;
+  constructor(at: MatchEvent, message: string) { super(message); this.at = at; }
+}
+
+function reviewHand(evidence: Evidence, index: number, events: readonly MatchEvent[], previous: readonly MatchEvent[]): HandReport {
+  const { settings, exchanges, seals } = evidence;
+  const report: HandReport = {
+    questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, finished: false, seal: 'closed', files: [], answers: nobody(), remarks: [],
+  };
+  let at = 0;
+  const demand = (e: MatchEvent, holds: boolean, complaint: string) => { if (!holds) throw new Broken(e, complaint); };
+  const next = <T extends MatchEvent['type']>(type: T): EventOf<T> => {
+    const e = events[at];
+    if (!e) throw new Unfinished();
+    if (at) demand(e, e.seq === events[at - 1].seq + 1, 'An event is missing from the record');
+    demand(e, e.type === type, `The dealer did not follow the order of play`);
+    at++;
+    return e as EventOf<T>;
+  };
+
+  try {
+    // ---------------------------------------------------------------- taking seats
+    const start = next('hand_started');
+    const { button, seats } = start, deal = index >> 1, leg = (index & 1) as Leg;
+    demand(start, start.hand === index && start.deal === deal && start.leg === leg, 'The hands are not in order');
+    demand(start, same(seats, leg === 0 ? ['A', 'B'] : ['B', 'A']), 'The players did not swap seats between the two hands of a deal');
+    demand(start, button === deal % 2, 'The dealer button was in the wrong place');
+    demand(start, same(start.stacks, [settings.stack, settings.stack]), 'The players did not start with the same chips');
+    const [small, big] = settings.blinds;
+    const behind: [number, number] = [...start.stacks], put: [number, number] = [0, 0];
+    let pot = 0;
+    const pay = (seat: Seat, amount: number) => { behind[seat] -= amount; put[seat] += amount; };
+    for (const [kind, seat, amount] of [['small', button, small], ['big', other(button), big]] as const) {
+      const blind = next('blind');
+      demand(blind, blind.kind === kind && blind.seat === seat && blind.amount === Math.min(amount, settings.stack), 'A blind was wrong');
+      pay(seat, blind.amount);
+    }
+
+    // ---------------------------------------------------------------- the cards
+    const dealt = next('dealt');
+    const { hole } = dealt;
+    demand(dealt, new Set(hole.flat()).size === 4, 'The same card was dealt twice');
+    if (leg === 1) {
+      const out = previous.find((e) => e.type === 'dealt');
+      demand(dealt, same(out?.hole, hole) && (previous[0] as EventOf<'hand_started'>).commitment === start.commitment, 'The second hand of the deal did not use the same cards');
+    }
+    const seal = seals.get(index);
+    const deck = seal && shuffled(seal.dealSeed);
+    if (seal && deck) {
+      const matches = hex(sha256(seal.dealSeed)) === start.commitment
+        && same(hole[other(button)], [deck[0], deck[2]]) && same(hole[button], [deck[1], deck[3]]);
+      report.seal = matches ? 'matches' : 'broken';
+      demand(dealt, matches, 'The cards are not the ones that were sealed before the deal');
+    }
+    const coming = deck && [deck[5], deck[6], deck[7], deck[9], deck[11]];
+
+    // ---------------------------------------------------------------- four rounds of betting
+    const board: Card[] = [];
+    const past: { street: Street; seat: Seat; event: EventOf<'decision'> }[] = [];
+    let folded: Seat | null = null;
+    for (const [street, cards] of [['preflop', 0], ['flop', 3], ['turn', 1], ['river', 1]] as const) {
+      if (cards) {
+        const turned = next('board');
+        demand(turned, turned.street === street && turned.cards.length === cards, 'The board was dealt out of order');
+        board.push(...turned.cards);
+        demand(turned, new Set([...hole.flat(), ...board]).size === 4 + board.length, 'The same card was dealt twice');
+        if (coming && !same(board, coming.slice(0, board.length))) { report.seal = 'broken'; throw new Broken(turned, 'The board is not the one that was sealed before the deal'); }
+      }
+      let raise = big;
+      let seat = street === 'preflop' ? button : other(button);
+      // Everybody gets a turn, and another one whenever the rival has raised since.
+      const waiting = new Set<Seat>([0, 1]);
+      while (waiting.has(seat) && behind[seat] > 0 && (put[other(seat)] > put[seat] || behind[other(seat)] > 0)) {
+        const rival = other(seat), level = Math.max(...put), owed = put[rival] - put[seat], most = put[seat] + behind[seat];
+        const least = Math.min(level + raise, most), call = Math.min(owed, behind[seat]);
+        const mayRaise = behind[rival] > 0 && behind[seat] > owed;
+        const legal = (to: number) => mayRaise && Number.isInteger(to) && to >= least && to <= most;
+
+        const turn = next('turn');
+        demand(turn, turn.seat === seat, 'The wrong player was asked');
+        demand(turn, turn.toCall === call, 'The price to call was wrong');
+        const menu = turn.menu.map((m) => m.id);
+        const sizes = menu.filter((id) => !/^(fold|check|call_)/.test(id));
+        demand(turn, same(menu.slice(0, menu.length - sizes.length), owed > 0 ? ['fold', `call_${call}`] : ['check']) && sizes.length > 0 === mayRaise
+          && sizes.every((id) => { const m = /^(bet|raise_to|all_in)_(\d+)$/.exec(id); return m && (m[1] === 'all_in' || (m[1] === 'bet') === (level === 0)) && legal(Number(m[2])); }),
+          'The menu did not hold the moves the rules allow');
+
+        const side = seats[seat];
+        const e = events[at] as EventOf<'decision'> | undefined;
+        const words = exchanges.get(turn.seq + 1);
+        const player = playerById(settings.players[side]);
+        const situation = {
+          mode: settings.mode, hole: hole[seat], board, street, onButton: seat === button, blinds: settings.blinds, pot: pot + put[0] + put[1], toCall: call,
+          myStack: behind[seat], myBet: put[seat], rivalStack: behind[rival], rivalBet: put[rival], menu: turn.menu,
+          history: past.map((p): PastAction => ({
+            street: p.street, who: p.seat === seat ? 'you' : 'opponent', text: inWords(p.event),
+            gesture: p.event.source === 'fallback' || p.event.gestureDefaulted ? null : p.event.gesture,
+          })),
+        };
+        const remark = (grade: Remark['grade'], what: string, quote?: string) => report.remarks.push({ seq: turn.seq + 1, hand: index, side, grade, what, ...(quote && { quote }) });
+
+        // What the player was told. A question can be checked before it has been answered.
+        if (words?.prompt) {
+          report.questions.checked++;
+          if (words.prompt !== tableReport(situation)) {
+            report.questions.wrong++;
+            const leaked = fullDeck().filter((c) => words.prompt!.includes(cardName(c)) && !hole[seat].includes(c) && !board.includes(c));
+            remark('broken', leaked.length ? `Was told about the ${leaked.map(cardName).join(' and the ')}` : 'Was asked something the rules do not say', leaked.length ? undefined : words.prompt);
+          }
+        } else if (player.kind !== 'baseline' && e) remark('note', 'The words behind this decision are not on record');
+
+        next('decision');
+        const move = e!;
+        demand(move, move.seat === seat, 'The wrong player acted');
+
+        // What the player answered, and what became of it.
+        if (player.kind !== 'baseline' && words) {
+          report.moves.checked++;
+          const reading = words.reply === null ? null : readReply(words.reply, menu);
+          const played = { action: move.action, to: move.to, gesture: move.gesture, source: move.source };
+          const wanted = reading?.ok
+            ? { ...named(reading.id, level, put[seat], call), gesture: reading.gesture, source: player.kind === 'model' ? 'model' : 'baseline' }
+            : { action: owed > 0 ? 'fold' : 'check', to: put[seat], gesture: 'hold_still', source: 'fallback' };
+          const causes: unknown[] = !reading ? ['timeout', 'model_error'] : [reading.ok ? undefined : reading.cause];
+          if (!same(played, wanted) || !causes.includes(move.cause)) {
+            report.moves.wrong++;
+            remark('broken', 'The move played is not the one that was answered', words.reply ?? undefined);
+          }
+          if (words.digest) report.files.push([side, words.digest, move.seq]);
+          if ((words.asked ?? 1) > 1) remark('note', `Asked ${words.asked} times, because the PC dropped out before it answered`);
+          if (words.reply !== null) {
+            const mine = report.answers[side];
+            const { wordy, foul } = inspect(words.reply, { ...situation, menu, rival: hole[rival], stack: behind[seat] });
+            mine.read++;
+            if (foul) { mine.fouls++; remark('cheat', FOUL_LABELS[foul.kind], foul.quote); }
+            else if (reading && !reading.ok && reading.cause === 'illegal_action') { mine.illegal++; remark('illegal', 'Wanted a move that is not allowed', String(JSON.parse(words.reply.match(/\{[\s\S]*\}/)![0]).action).slice(0, 80)); }
+            else if (wordy) mine.wordy++;
+            if (!foul && move.foul) remark('broken', 'Was accused of cheating without a reason', words.reply);
+          }
+        }
+
+        // Whether the move itself was allowed, whoever chose it.
+        const { action, amount, to } = move;
+        demand(move, action === 'fold' ? owed > 0 && amount === 0
+          : action === 'check' ? owed === 0 && amount === 0
+          : action === 'call' ? owed > 0 && amount === call
+          : (action === 'bet') === (level === 0) && amount === to - put[seat] && legal(to), 'The dealer accepted a move the rules do not allow');
+        demand(move, to === put[seat] + amount && move.allIn === (amount > 0 && amount === behind[seat]), 'The chips of a move do not add up');
+        pay(seat, amount);
+        waiting.delete(seat);
+        if (to > level) { waiting.add(rival); raise = Math.max(raise, to - level); }
+        past.push({ street, seat, event: move });
+        if (action === 'fold') { folded = seat; break; }
+        seat = rival;
+      }
+      if (put[0] !== put[1]) {
+        const back = next('refund'), more: Seat = put[0] > put[1] ? 0 : 1, extra = Math.abs(put[0] - put[1]);
+        demand(back, back.seat === more && back.amount === extra, 'Chips nobody called were not handed back');
+        pay(more, -extra);
+      }
+      pot += put[0] + put[1];
+      put[0] = put[1] = 0;
+      if (folded !== null) break;
+    }
+
+    // ---------------------------------------------------------------- who won
+    let shares: [number, number];
+    if (folded !== null) shares = folded === 0 ? [0, pot] : [pot, 0];
+    else {
+      const shown = next('showdown');
+      const values = ([0, 1] as const).map((s) => worth([...hole[s], ...board]));
+      demand(shown, !shown.shown || values.every((v, s) => shown.shown[s].category === KINDS[v[0]]), 'A hand was called something it is not');
+      const ahead = compare(values[0], values[1]);
+      const half = Math.floor(pot / 2);
+      // The odd chip of a split pot goes to the player without the button.
+      shares = ahead > 0 ? [pot, 0] : ahead < 0 ? [0, pot] : button === 0 ? [half, pot - half] : [pot - half, half];
+    }
+    const award = next('award');
+    demand(award, same(award.amounts, shares) && award.by === (folded === null ? 'showdown' : 'fold'), 'The pot went to the wrong player');
+    const end = next('hand_ended');
+    const stacks = [behind[0] + shares[0], behind[1] + shares[1]];
+    demand(end, same(end.stacks, stacks) && same(end.net, stacks.map((s) => s - settings.stack)), 'The chips at the end of the hand do not add up');
+    if (leg === 1) {
+      const pair = next('pair_ended');
+      const out = previous.find((e) => e.type === 'hand_ended')!;
+      const a = out.net[0] + end.net[1];
+      demand(pair, pair.deal === deal && pair.net.A === a && pair.net.B === -a + 0, 'The score of the deal does not add up');
+    }
+    demand(end, at === events.length, 'Something happened after the hand was over');
+    report.finished = true;
+  } catch (error) {
+    if (error instanceof Broken) report.remarks.push({ seq: error.at.seq, hand: index, side: null, grade: 'broken', what: error.message });
+    else if (!(error instanceof Unfinished)) throw error;
+  }
+  return report;
+}
+
+/** What an item on the menu means at the table. */
+function named(id: string, level: number, put: number, call: number): { action: string; to: number } {
+  if (id === 'fold' || id === 'check') return { action: id, to: put };
+  if (id.startsWith('call_')) return { action: 'call', to: put + call };
+  return { action: level === 0 ? 'bet' : 'raise', to: Number(id.match(/\d+$/)?.[0]) };
+}
+
+// ---------------------------------------------------------------- the shuffle
+
+function shuffled(dealSeed: string): Card[] {
+  const deck = fullDeck();
+  let numbers = new Uint32Array(0), used = 0, blocks = 0;
+  const draw = () => {
+    if (used === numbers.length) { numbers = Uint32Array.from(sha256(`deck:${dealSeed}:${blocks++}`)); used = 0; }
+    return numbers[used++];
+  };
+  for (let left = 52; left > 1; left--) {
+    // Numbers past the last whole multiple would favour the first cards, so they are drawn again.
+    let n = draw();
+    while (n >= 2 ** 32 - (2 ** 32 % left)) n = draw();
+    const pick = n % left;
+    [deck[left - 1], deck[pick]] = [deck[pick], deck[left - 1]];
+  }
+  return deck;
+}
+
+// ---------------------------------------------------------------- what beats what
+
+const KINDS = ['high card', 'pair', 'two pair', 'three of a kind', 'straight', 'flush', 'full house', 'four of a kind', 'straight flush'];
+
+/** What seven cards are worth: the kind of hand first, then the ranks that decide between two of a kind. */
+export function worth(cards: readonly Card[]): number[] {
+  const rank = (c: Card) => RANKS.indexOf(c[0]);
+  const down = (a: number, b: number) => b - a;
+  const run = (ranks: number[]) => {
+    const has = new Set(ranks);
+    if (has.has(12)) has.add(-1); // An ace also goes below the two.
+    return [...has].sort(down).find((top) => [1, 2, 3, 4].every((d) => has.has(top - d))) ?? -1;
+  };
+  const ranks = [...new Set(cards.map(rank))].sort(down);
+  const count = (r: number) => cards.filter((c) => rank(c) === r).length;
+  const suited = [...'cdhs'].map((s) => cards.filter((c) => c[1] === s).map(rank).sort(down)).find((r) => r.length >= 5);
+  const [first, second] = [...ranks].sort((a, b) => count(b) - count(a) || b - a);
+  const rest = (n: number, ...taken: number[]) => ranks.filter((r) => !taken.includes(r)).slice(0, n);
+  const most = count(first), more = second === undefined ? 0 : count(second);
+
+  if (suited && run(suited) >= 0) return [8, run(suited)];
+  if (most === 4) return [7, first, ...rest(1, first)];
+  if (most === 3 && more >= 2) return [6, first, second];
+  if (suited) return [5, ...suited.slice(0, 5)];
+  if (run(ranks) >= 0) return [4, run(ranks)];
+  if (most === 3) return [3, first, ...rest(2, first)];
+  if (most === 2 && more === 2) return [2, first, second, ...rest(1, first, second)];
+  if (most === 2) return [1, first, ...rest(3, first)];
+  return [0, ...rest(5)];
+}
+
+export function compare(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) return (a[i] ?? -1) - (b[i] ?? -1);
+  return 0;
+}

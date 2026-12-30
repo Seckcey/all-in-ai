@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { cardName } from '../shared/cards.ts';
 import type { EngineJob, EngineMessage, MatchDocument, MatchSummary, ServerStatus, StreamMessage } from '../shared/protocol.ts';
 import { Broadcast, createApp } from '../server/http.ts';
 import { MatchStore } from '../server/match/store.ts';
@@ -28,13 +29,14 @@ before(async () => {
   engine = new EngineRoom(announce);
   const table = new Table(store, engine, {
     onEvent: (m, event) => broadcast.send({ type: 'event', match: m.id, event }),
+    onExchange: (m, exchange) => broadcast.send({ type: 'exchange', match: m.id, exchange }),
     onReveal: (m, deal) => broadcast.send({ type: 'reveal', match: m.id, reveals: m.reveals(deal) }),
     onStatus: announce,
   });
   const status = (): ServerStatus => ({
     players: [...PLAYERS], matches: store.matches.map((m) => m.summary()), current: table.currentMatch?.id ?? null,
     engine: { online: engine.online, stalled: engine.stalled, trouble: table.trouble },
-    models: Object.fromEntries(PLAYERS.map((p) => [p.id, p.kind === 'baseline' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown'])),
+    models: Object.fromEntries(PLAYERS.map((p) => [p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown'])),
   });
   const config = { port: 0, host: '127.0.0.1', dataDir: dir, webDir: join(dir, 'web'), controllerKey: KEY, defaultTimeoutMs: 5000 };
   const server = createApp({ config, store, table, broadcast, engine, status });
@@ -188,7 +190,23 @@ test('a match runs on the connected PC, survives losing it, and streams to spect
   await until(() => feed.some((m) => m.type === 'reveal'), 'spectators get the reveal');
   const streamed = feed.flatMap((m) => (m.type === 'event' ? [m.event.seq] : []));
   assert.deepEqual(streamed, doc.events.map((e) => e.seq), 'spectators saw every event once, in order');
-  assert.ok(!JSON.stringify(feed).includes('Your cards'), 'prompts never reach spectators');
+
+  // Spectators see both hands, and can read along what each player was told: its own two cards and never the rival's.
+  let hole: string[][] = [], seat = 0, questions = 0;
+  const answered = new Set<number>();
+  for (const m of feed) {
+    if (m.type === 'event' && m.event.type === 'dealt') hole = m.event.hole;
+    if (m.type === 'event' && m.event.type === 'turn') seat = m.event.seat;
+    if (m.type === 'event' && m.event.type === 'decision') assert.ok(answered.has(m.event.seq), 'the answer is out before the move');
+    if (m.type !== 'exchange') continue;
+    if (m.exchange.reply !== null) { answered.add(m.exchange.seq); continue; }
+    questions++;
+    assert.deepEqual(hole.map((cards) => cards.filter((c) => m.exchange.prompt!.includes(cardName(c))).length), seat ? [0, 2] : [2, 0]);
+  }
+  assert.ok(questions >= 3 && questions === answered.size);
+  assert.deepEqual(doc.exchanges.map((x) => x.seq), [...answered]);
+  const interrupted = doc.exchanges.filter((x) => x.asked);
+  assert.deepEqual(interrupted.map((x) => x.asked), [2], 'the question that was sent twice says so');
 
   const file = await fetch(`${base}/api/matches/${id}/export`);
   assert.match(file.headers.get('content-disposition')!, /attachment; filename="model-poker-match-.*\.json"/);

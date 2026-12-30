@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { GESTURES, MODE_LABELS, MODES, type BenchmarkRow, type Gesture, type MatchSummary, type Mode, type Side, type SideTally } from '../../../shared/protocol.ts';
-import { pairOf } from '../../../shared/players.ts';
+import { isTest, pairOf } from '../../../shared/players.ts';
 import { coloursOf } from '../art/palette.ts';
 import { benchmark, go, loadBenchmark, matches } from '../state.ts';
 import { DONE, plural, seconds } from '../words.ts';
@@ -38,7 +38,7 @@ export function BenchmarkPage() {
         <h2>How it is scored</h2>
         <p>Every hand starts with 200 chips each and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good cards help both of them equally.</p>
         <p>One pair gives one result: the average of its two hands. The score is the mean of those results, shown per 100 hands. The 95% range uses Student’s t across pairs and appears once there are {data?.minPairsForRange ?? 10}. Hands without their return leg do not count.</p>
-        <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out.</p>
+        <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out. Cheating counts answers that tried to: they change nothing on the table. Matches with the card sharp, which cheats on purpose, are not scored.</p>
       </section>
     </main>
   );
@@ -67,7 +67,7 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
       </p>
       <Spread row={row} />
       <table>
-        <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col">Median time</th><th scope="col">90% within</th><th scope="col">Decisions</th><th scope="col">Fallbacks</th></tr></thead>
+        <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col">Median time</th><th scope="col">90% within</th><th scope="col">Decisions</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th></tr></thead>
         <tbody>
           {([['A', a, ca], ['B', b, cb]] as const).map(([side, p, colour]) => {
             const t = row.tally[side];
@@ -75,7 +75,8 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
               <tr key={side}>
                 <th scope="row"><i style={{ background: colour }} />{p.name}</th>
                 <td>{t.medianMs === null ? '–' : seconds(t.medianMs)}</td><td>{t.p90Ms === null ? '–' : seconds(t.p90Ms)}</td><td>{t.decisions}</td>
-                <td class={t.fallbacks ? 'warn' : ''} title={causes(t)}>{t.fallbacks}</td>
+                <td class={t.fallbacks ? 'warn' : ''} title={causes(t)}>{t.fallbacks}<span class="of"> of {t.decisions}</span></td>
+                <td class={t.fouls ? 'warn' : ''} title="Answers that tried to cheat">{t.fouls || 'None'}</td>
               </tr>
             );
           })}
@@ -155,16 +156,17 @@ function Matches() {
       <h2>Matches</h2>
       {!all.length ? <p class="empty">No matches have been played yet.</p> : (
         <div class="scroller"><table>
-          <thead><tr><th scope="col">No.</th><th scope="col">Players</th><th scope="col">Mode</th><th scope="col">Pairs</th><th scope="col">Result per 100 hands</th><th scope="col">Fallbacks</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col"><span class="unseen">Open</span></th></tr></thead>
+          <thead><tr><th scope="col">No.</th><th scope="col">Players</th><th scope="col">Mode</th><th scope="col">Pairs</th><th scope="col">Result per 100 hands</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col"><span class="unseen">Open</span></th></tr></thead>
           <tbody>
             {all.map((m) => {
               const { A: a, B: b } = pairOf(m.settings.players);
               const net = m.netBbPer100;
               return (
                 <tr key={m.id}>
-                  <td>{m.number}</td><th scope="row">{versus(m)}</th><td>{MODE_LABELS[m.settings.mode]}</td><td>{m.pairsDone} of {m.settings.pairs}</td>
+                  <td>{m.number}</td><th scope="row">{versus(m)}{isTest(m.settings.players) && <small>A test, not scored</small>}</th><td>{MODE_LABELS[m.settings.mode]}</td><td>{m.pairsDone} of {m.settings.pairs}</td>
                   <td>{net === null ? '–' : Math.round(net) === 0 ? 'Even' : `${(net > 0 ? a : b).name} +${thousands(net)}`}</td>
                   <td class={m.tally.A.fallbacks + m.tally.B.fallbacks ? 'warn' : ''}>{m.tally.A.fallbacks + m.tally.B.fallbacks}</td>
+                  <td class={m.tally.A.fouls + m.tally.B.fouls ? 'warn' : ''}>{m.tally.A.fouls + m.tally.B.fouls || 'None'}</td>
                   <td>{day(m.createdAt)}</td><td>{STATUS[m.status]}</td>
                   <td class="open"><button type="button" onClick={() => go('table', m.id)} disabled={!m.events}><Play />{m.status === 'running' ? 'Watch' : 'Replay'}</button><a href={`/api/matches/${m.id}/export`} download aria-label={`Download match ${m.number} as JSON`} title="Download as JSON"><Download /></a></td>
                 </tr>

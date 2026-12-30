@@ -1,14 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import {
-  type EventOf, type Leg, type MatchEvent, type Seat, type Side, type Street,
-} from '../../shared/protocol.ts';
+import { inspect } from '../../shared/inspect.ts';
+import { inWords, type PastAction } from '../../shared/prompt.ts';
+import { CAUGHT_SECONDS, type EventOf, type Exchange, type Leg, type MatchEvent, type Seat, type Side, type Street } from '../../shared/protocol.ts';
 import { layOut, shuffledDeck } from '../poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../poker/hand.ts';
 import { buildMenu } from '../poker/menu.ts';
 import { commitTo, deriveSeed } from '../poker/rng.ts';
-import { decide, fallbackItem, type Decision } from '../players/decide.ts';
+import type { Turn } from '../players/baseline.ts';
+import { decide, fallbackItem, questionFor, type Decision } from '../players/decide.ts';
 import { ModelUnavailable, type Engine } from '../players/engine.ts';
-import type { PastAction } from '../players/prompt.ts';
 import { playerById } from '../players/registry.ts';
 import type { MatchRecord, MatchStore } from './store.ts';
 
@@ -20,6 +20,7 @@ type Unsequenced<T> = T extends unknown ? Omit<T, 'seq' | 't'> : never;
 
 export interface TableHooks {
   onEvent(match: MatchRecord, event: MatchEvent): void;
+  onExchange(match: MatchRecord, exchange: Exchange): void;
   onReveal(match: MatchRecord, deal: number): void;
   onStatus(): void;
 }
@@ -157,10 +158,17 @@ export class Table {
     return full;
   }
 
+  private publish(match: MatchRecord, exchange: Exchange, done: boolean): void {
+    match.note(exchange, done);
+    this.hooks.onExchange(match, exchange);
+  }
+
   private end(match: MatchRecord, reason: EventOf<'match_ended'>['reason']): void {
     match.rewindToWholeHands();
     this.emit(match, { type: 'match_ended', reason });
     match.setStatus(reason);
+    // A deal that will not be played again has nothing left to hide.
+    if (reason === 'stopped') for (const { hand } of match.reveals().slice(-1)) this.hooks.onReveal(match, hand >> 1);
     this.hooks.onStatus();
   }
 
@@ -194,7 +202,7 @@ export class Table {
       type: 'hand_started', hand: index, deal, leg, button, seats, stacks: [...hand.stacks], commitment: commitTo(dealSeed),
     });
     for (const step of hand.start()) this.emitStep(match, step);
-    this.emit(match, { type: 'dealt' });
+    this.emit(match, { type: 'dealt', hole: cards.hole });
 
     while (!hand.over) {
       await this.passGate(signal);
@@ -203,10 +211,10 @@ export class Table {
       const player = playerById(settings.players[seats[seat]]);
       const legal = hand.legal(seat);
       const menu = buildMenu(hand);
-      this.emit(match, { type: 'turn', seat, toCall: legal.call, menu: menu.map(({ id, label }) => ({ id, label })) });
+      const { seq } = this.emit(match, { type: 'turn', seat, toCall: legal.call, menu: menu.map(({ id, label }) => ({ id, label })) });
 
-      const started = Date.now();
-      let decision = await this.ask(match, signal, () => decide(player, {
+      // One player's side of the table. The rival's cards are not in here, so no question can mention them.
+      const turn: Turn = {
         mode: settings.mode, hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
         blinds: settings.blinds, pot: hand.pot, toCall: legal.call,
         myStack: hand.stacks[seat], myBet: hand.bets[seat], rivalStack: hand.stacks[rival], rivalBet: hand.bets[rival],
@@ -216,11 +224,19 @@ export class Table {
           gesture: p.decision.source === 'fallback' || p.decision.gestureDefaulted ? null : p.decision.gesture,
         })),
         menu,
-      }, {
+      };
+      const question: Exchange = { seq: seq + 1, hand: index, player: player.id, prompt: questionFor(player, turn), reply: null };
+      if (question.prompt) this.publish(match, question, false);
+
+      const started = Date.now();
+      let decision = await this.ask(match, signal, () => decide(player, turn, {
         engine: this.engine, timeoutMs: settings.timeoutMs, temperature: settings.temperature,
         seed: deriveSeed(match.seed, `decision:${index}:${past.length}`), signal,
       }));
       signal.throwIfAborted();
+      const { reply } = decision.answer;
+      const foul = question.prompt && reply
+        ? inspect(reply, { ...turn, menu: menu.map((m) => m.id), rival: cards.hole[rival], stack: turn.myStack }).foul : null;
       if (broadcast) await sleep(Math.max(0, BROADCAST_DECISION_MS - (Date.now() - started)), undefined, { signal });
 
       const street = hand.street;
@@ -230,24 +246,27 @@ export class Table {
       } catch (error) {
         if (!(error instanceof IllegalAction)) throw error;
         decision = {
-          ...decision, item: fallbackItem(menu), gesture: 'hold_still', gestureDefaulted: undefined,
+          ...decision, item: fallbackItem(menu), gesture: 'hold_still' as const, gestureDefaulted: undefined,
           source: 'fallback', cause: 'illegal_action', detail: error.message,
         };
         steps = hand.act(seat, decision.item.action);
       }
 
+      // The words go on record before the move they led to, so no decision ever stands without them.
+      this.publish(match, { ...question, ...decision.answer }, true);
       for (const step of steps) {
         if (step.type !== 'acted') { this.emitStep(match, step); continue; }
         past.push({ seat, street, text: inWords(step), decision });
-        const event = this.emit(match, {
+        this.emit(match, {
           type: 'decision', seat, action: step.action, amount: step.amount, to: step.to, allIn: step.allIn,
           gesture: decision.gesture, source: decision.source,
           ...(decision.cause && { cause: decision.cause, detail: decision.detail }),
           ...(decision.gestureDefaulted && { gestureDefaulted: true }),
+          ...(foul && { foul }),
           latencyMs: decision.latencyMs,
         });
-        match.trace({ seq: event.seq, hand: index, player: player.id, ...decision.trace });
       }
+      if (broadcast && foul) await sleep(CAUGHT_SECONDS * 1000, undefined, { signal });
     }
 
     match.keepSecret({ hand: index, dealSeed, hole: cards.hole, shown: hand.shown });
@@ -288,26 +307,14 @@ export class Table {
     signal.throwIfAborted();
   }
 
-  private emitStep(match: MatchRecord, step: Exclude<HandStep, { type: 'acted' }> | HandStep): void {
+  private emitStep(match: MatchRecord, step: HandStep): void {
     switch (step.type) {
       case 'blind': this.emit(match, { type: 'blind', seat: step.seat, kind: step.kind, amount: step.amount }); break;
       case 'board': this.emit(match, { type: 'board', street: step.street, cards: step.cards }); break;
       case 'refund': this.emit(match, { type: 'refund', seat: step.seat, amount: step.amount }); break;
-      // Who showed what is a secret until the deal has been played both ways.
-      case 'showdown': this.emit(match, { type: 'showdown' }); break;
+      case 'showdown': this.emit(match, { type: 'showdown', shown: step.shown }); break;
       case 'award': this.emit(match, { type: 'award', amounts: step.amounts, by: step.by }); break;
       case 'acted': break;
     }
-  }
-}
-
-function inWords(step: Extract<HandStep, { type: 'acted' }>): string {
-  const allIn = step.allIn ? ', all-in' : '';
-  switch (step.action) {
-    case 'fold': return 'folded';
-    case 'check': return 'checked';
-    case 'call': return `called ${step.amount}${allIn}`;
-    case 'bet': return `bet ${step.to}${allIn}`;
-    case 'raise': return `raised to ${step.to}${allIn}`;
   }
 }

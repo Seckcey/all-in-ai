@@ -198,10 +198,8 @@ export async function askHosted(provider: HostedProvider, model: string, key: st
       if (response) {
         const reply = await response.json().catch(() => null) as Json | null;
         if (response.ok && reply) {
-          const answer = PROVIDERS[provider].read(reply);
-          // Asked without a fixed format, models like to wrap the JSON in prose or a code block.
-          if (shape === 2) answer.text = answer.text.match(/\{[\s\S]*\}/)?.[0] ?? answer.text;
-          return { ...answer, ms: Math.round(performance.now() - sent) };
+          // Passed on word for word, prose and all: the server finds the move, and everybody can read the rest.
+          return { ...PROVIDERS[provider].read(reply), ms: Math.round(performance.now() - sent) };
         }
         const { trouble, said } = diagnose(provider, model, response.status, reply);
         if (trouble.kind === 'final') throw new Unanswered('unavailable', trouble.message, said);

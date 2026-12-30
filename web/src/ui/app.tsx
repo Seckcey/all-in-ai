@@ -5,7 +5,8 @@ import { LEGS } from '../words.ts';
 import { Band } from './band.tsx';
 import { BenchmarkPage } from './benchmark.tsx';
 import { Controls } from './controls.tsx';
-import { Chart, Lever, Log, Table } from './icons.tsx';
+import { FairMark, FairPlay } from './fair.tsx';
+import { Chart, Lever, Log, Shield, Table } from './icons.tsx';
 import { HandLog } from './log.tsx';
 import { CarriageWindow } from './window.tsx';
 
@@ -24,6 +25,7 @@ function Service() {
     <p class="service">
       {link.value === 'lost' && <span class="warned"><i class="lamp bad" />Reconnecting</span>}
       {trouble && link.value !== 'lost' && <span class="warned"><i class="lamp bad" />{trouble}</span>}
+      {viewer.report.value?.verdict === 'broken' && <button type="button" class="warned" onClick={() => { panel.value = 'fair'; }}><i class="lamp bad" />This match does not add up</button>}
       {viewer.failed.value && <span>{viewer.failed.value}</span>}
       {summary && <><b>Match {summary.number}</b><span>{MODE_LABELS[summary.settings.mode]}</span></>}
       {summary && table.hand >= 0 && <span>Deal {table.deal + 1} of {summary.settings.pairs}, {LEGS[table.leg]}</span>}
@@ -36,6 +38,7 @@ function Doors() {
     <a href="/" onClick={local('table')} aria-current={page.value === 'table' ? 'page' : undefined}><Table />Table</a>
     <a href="/benchmark" onClick={local('benchmark')} aria-current={page.value === 'benchmark' ? 'page' : undefined}><Chart />Benchmark</a>
     <button type="button" onClick={toggle('log')} aria-expanded={panel.value === 'log'}><Log />Hand log</button>
+    <button type="button" class="fairdoor" onClick={toggle('fair')} aria-expanded={panel.value === 'fair'}><Shield />Fair play<FairMark /></button>
     <button type="button" onClick={toggle('controls')} aria-expanded={panel.value === 'controls'}><Lever />Controls</button>
   </>;
 }
@@ -48,7 +51,7 @@ export function App() {
       if (page.value !== 'table') return;
       const act: Record<string, () => void> = {
         ' ': () => viewer.toggle(), ArrowRight: () => viewer.step(1), ArrowLeft: () => viewer.step(-1), l: () => viewer.goLive(),
-        c: () => { viewer.peek.value = !viewer.peek.value; }, h: toggle('log'),
+        c: () => viewer.showCards(!viewer.peek.value), h: toggle('log'), f: toggle('fair'),
       };
       const run = act[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!run || (e.key === ' ' && (e.target as HTMLElement).closest('button, a'))) return;
@@ -74,6 +77,7 @@ export function App() {
       <nav class="tabbar" aria-label="Main"><Doors /></nav>
     </div>
     {panel.value === 'log' && <HandLog />}
+    {panel.value === 'fair' && <FairPlay />}
     {panel.value === 'controls' && <Controls />}
     </div>
   );

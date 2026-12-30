@@ -510,14 +510,74 @@ function quail(): Puppet {
   };
 }
 
-// ---------------------------------------------------------------- the baseline
+// ---------------------------------------------------------------- the players that are not models
+
+/** What two travellers made of luggage can have in common, and what tells them apart. */
+interface Luggage {
+  name: string;
+  canvas: Colour; leather: Colour; leatherDark: Colour; wood: Colour; sleeve: Colour;
+  hat: Lump[];
+  /** Pieces that need a finer mesh of their own. */
+  trinkets?: Piece[];
+  label: Lump[];
+  eyes: { lid: string; iris: string; white: string };
+}
 
 /** The baseline bot is a traveller made of luggage: a trunk for a body and a suitcase for a head. */
 function suitcase(): Puppet {
-  const canvasGreen = hex('#5d6a58');
-  const tan = hex('#a9672f');
-  const tanDark = hex('#5b3015');
-  const wood = hex('#7a4f2b');
+  const hatFelt = hex('#2c2f38');
+  return luggage({
+    name: 'suitcase',
+    canvas: hex('#5d6a58'), leather: hex('#a9672f'), leatherDark: hex('#5b3015'), wood: hex('#7a4f2b'), sleeve: hex('#454b55'),
+    hat: [
+      { shape: puck([0, 0.703, 0.008], 0.152, 0.0075, 0.006, [3, 0, 0]), colour: hatFelt, bone: 'head', fuzz: 0.6 },
+      { shape: melt(0.03, puck([0, 0.75, 0.004], 0.098, 0.046, 0.03, [3, 0, 0]), ellipsoid([0, 0.782, 0.002], [0.094, 0.034, 0.094])), colour: hatFelt, bone: 'head', k: 0.012, fuzz: 0.6 },
+      { shape: puck([0, 0.722, 0.006], 0.1015, 0.0125, 0.002, [3, 0, 0]), colour: VERMILION, bone: 'head', k: 0.001, fuzz: 0.2 },
+    ],
+    label: [
+      // Two hotel stickers and a claim ticket.
+      { shape: place(roundBox([0, 0, 0], [0.034, 0.024, 0.0015], 0.0012), [-0.045, 0.16, 0.1465], [0, 0, 11]), colour: (x, y) => (Math.abs(y - 0.16 - (x + 0.045) * 0.19) < 0.007 ? VERMILION : LINEN), bone: 'spine', fuzz: 0 },
+      { shape: puck([0.044, 0.1, 0.1465], 0.028, 0.0015, 0.0008, [90, 0, 0]), colour: (x, y) => (Math.hypot(x - 0.044, y - 0.1) < 0.017 ? hex('#e2ae3f') : hex('#234c8c')), bone: 'spine', k: 0.0005, fuzz: 0 },
+    ],
+    eyes: { lid: '#c99a45', iris: '#241a10', white: '#f0dca6' },
+  });
+}
+
+/** Its crooked cousin: black lacquer, a mask over the eyes, and an ace up where everybody can see it. */
+function sharp(): Puppet {
+  const straw = hex('#e8dcc2'), night = hex('#17151b'), red = hex('#b3241a'), card = hex('#fbf6e8');
+  // A mask of two almond shapes on a ribbon that runs around the case.
+  const almonds = bothSides(outline([[0.03, 0.628], [0.045, 0.655], [0.085, 0.676], [0.132, 0.678], [0.158, 0.662], [0.15, 0.622], [0.126, 0.593], [0.084, 0.583], [0.048, 0.6]], 0.006));
+  const ribbon: Dist = (_x, y) => Math.abs(y - 0.634) - 0.013;
+  const mask = both(grow(HEAD_BOX, 0.0035), melt(0.012, both(almonds, front), ribbon));
+  const [at, turned]: [V3, V3] = [[0.066, 0.76, 0.0968], [-6, 33, -16]];
+  const pip = place((x, y) => Math.abs(x) / 0.0125 + Math.abs(y) / 0.0175 - 1, at, turned);
+  const suit = (x: number, colour: Colour): Lump => ({
+    shape: puck([x, 0.13, 0.1465], 0.0165, 0.0015, 0.0008, [90, 0, 0]), k: 0.0005, bone: 'spine', fuzz: 0,
+    colour: (px, py) => (Math.abs(px - x) / 0.0082 + Math.abs(py - 0.13) / 0.011 < 1 ? colour : LINEN),
+  });
+  return luggage({
+    name: 'sharp',
+    canvas: hex('#2a2a33'), leather: hex('#6e262b'), leatherDark: hex('#2b1013'), wood: hex('#4a1c22'), sleeve: hex('#24242c'),
+    hat: [
+      // A gambler's straw: a wide flat brim, a flat crown and a black band.
+      { shape: puck([0, 0.704, 0.012], 0.184, 0.0065, 0.005, [4, 0, 0]), colour: straw, bone: 'head', fuzz: 0.25 },
+      { shape: puck([0, 0.748, 0.006], 0.103, 0.045, 0.012, [4, 0, 0]), colour: straw, bone: 'head', k: 0.008, fuzz: 0.25 },
+    ],
+    trinkets: [
+      { name: 'band', bounds: [[-0.12, 0.695, -0.11], [0.12, 0.76, 0.125]], cell: 0.0036, crisp: true, clay: new Clay([{ shape: puck([0, 0.727, 0.008], 0.1064, 0.0145, 0.001, [4, 0, 0]), colour: night, bone: 'head', fuzz: 0.3 }]) },
+      { name: 'ace', bounds: [[0.02, 0.7, 0.05], [0.115, 0.82, 0.135]], cell: 0.0017, crisp: true, clay: new Clay([{ shape: place(roundBox([0, 0, 0], [0.0265, 0.037, 0.0014], 0.0012), at, turned), colour: (x, y, z) => (pip(x, y, z) < 0 ? red : card), bone: 'head', fuzz: 0 }]) },
+      { name: 'mask', bounds: [[-0.2, 0.56, -0.125], [0.2, 0.7, 0.165]], cell: 0.0036, crisp: true, clay: new Clay([{ shape: mask, colour: night, bone: 'head', fuzz: 0.5 }]) },
+    ],
+    label: [suit(-0.058, night), suit(-0.02, red), suit(0.018, night), suit(0.056, red)],
+    eyes: { lid: '#6e262b', iris: '#160d0c', white: '#f3e2ae' },
+  });
+}
+
+const HEAD_BOX = roundBox([0, 0.6, 0.02], [0.182, 0.098, 0.128], 0.03);
+
+function luggage(look: Luggage): Puppet {
+  const { canvas: canvasGreen, leather: tan, leatherDark: tanDark, wood } = look;
   const bodyWeights = torsoWeights(0.18, 0.38);
   const trunkBox = roundBox([0, 0.205, 0], [0.2, 0.245, 0.145], 0.022);
   const trunk: Lump[] = [
@@ -530,10 +590,9 @@ function suitcase(): Puppet {
     { shape: roundBox([0, 0.33, 0.152], [0.034, 0.03, 0.008], 0.005), colour: BRASS, bone: 'chest', k: 0.001, fuzz: 0 },
     { shape: bothSides(puck([0.0, 0.322, 0.16], 0.0065, 0.004, 0.001, [90, 0, 0])), op: 'cut', colour: hex('#241a10'), k: 0.001 },
   ];
-  const headBox = roundBox([0, 0.6, 0.02], [0.182, 0.098, 0.128], 0.03);
   const headWeights = { head: 1 };
   const case_: Lump[] = [
-    { shape: headBox, colour: (x, y, z) => { const v = 0.9 + 0.2 * noise(x * 26, y * 26, z * 26); return [tan[0] * v, tan[1] * v, tan[2] * v]; }, bone: () => headWeights, fuzz: 0.12 },
+    { shape: HEAD_BOX, colour: (x, y, z) => { const v = 0.9 + 0.2 * noise(x * 26, y * 26, z * 26); return [tan[0] * v, tan[1] * v, tan[2] * v]; }, bone: () => headWeights, fuzz: 0.12 },
     { shape: limb([0, 0.44, 0.0], [0, 0.52, 0.01], 0.06, 0.06), colour: tanDark, bone: (_x, y) => { const t = smooth(0.45, 0.52, y); return { chest: 1 - t, neck1: t }; }, k: 0.002, fuzz: 0.1 },
     // The seam where the lid meets the case doubles as a very flat mouth.
     { shape: both(shell(roundBox([0, 0.6, 0.02], [0.183, 0.099, 0.129], 0.03), 0.007), (_x, y) => Math.abs(y - 0.581) - 0.0022), op: 'cut', colour: hex('#2a1509'), k: 0.002 },
@@ -546,20 +605,9 @@ function suitcase(): Puppet {
     { shape: tube([[-0.05, 0.556, 0.152], [-0.046, 0.545, 0.176], [0, 0.538, 0.184], [0.046, 0.545, 0.176], [0.05, 0.556, 0.152]], [0.0085, 0.0105, 0.0135, 0.0105, 0.0085], 18), colour: tanDark, bone: 'head', k: 0.001, fuzz: 0.1 },
     { shape: bothSides(puck([0.05, 0.557, 0.15], 0.0135, 0.008, 0.003, [90, 0, 0])), colour: BRASS, bone: 'head', k: 0.001, fuzz: 0 },
   ];
-  const hatFelt = hex('#2c2f38');
-  const hat: Lump[] = [
-    { shape: puck([0, 0.703, 0.008], 0.152, 0.0075, 0.006, [3, 0, 0]), colour: hatFelt, bone: 'head', fuzz: 0.6 },
-    { shape: melt(0.03, puck([0, 0.75, 0.004], 0.098, 0.046, 0.03, [3, 0, 0]), ellipsoid([0, 0.782, 0.002], [0.094, 0.034, 0.094])), colour: hatFelt, bone: 'head', k: 0.012, fuzz: 0.6 },
-    { shape: puck([0, 0.722, 0.006], 0.1015, 0.0125, 0.002, [3, 0, 0]), colour: VERMILION, bone: 'head', k: 0.001, fuzz: 0.2 },
-  ];
-  const label: Lump[] = [
-    // Two hotel stickers and a claim ticket.
-    { shape: place(roundBox([0, 0, 0], [0.034, 0.024, 0.0015], 0.0012), [-0.045, 0.16, 0.1465], [0, 0, 11]), colour: (x, y) => (Math.abs(y - 0.16 - (x + 0.045) * 0.19) < 0.007 ? VERMILION : LINEN), bone: 'spine', fuzz: 0 },
-    { shape: puck([0.044, 0.1, 0.1465], 0.028, 0.0015, 0.0008, [90, 0, 0]), colour: (x, y) => (Math.hypot(x - 0.044, y - 0.1) < 0.017 ? hex('#e2ae3f') : hex('#234c8c')), bone: 'spine', k: 0.0005, fuzz: 0 },
-  ];
   const arms = arm({
     shoulder: [0.196, 0.36, 0.0], upper: 0.24, fore: 0.25,
-    sleeve: { upper: 0.046, elbow: 0.043, wrist: 0.038, colour: hex('#454b55'), puff: 0 },
+    sleeve: { upper: 0.046, elbow: 0.043, wrist: 0.038, colour: look.sleeve, puff: 0 },
     cuff: { colour: LINEN, radius: 0.045, length: 0.03 },
     hand: {
       palm: LINEN, tip: LINEN, feathered: false, palmSize: [0.042, 0.027, 0.042], thumb: { length: 0.06, radius: 0.0155 },
@@ -571,7 +619,7 @@ function suitcase(): Puppet {
     },
   });
   return {
-    name: 'suitcase',
+    name: look.name,
     bones: [
       ...BODY_BONES(0.3),
       { name: 'neck1', parent: 'chest', at: [0, 0.46, 0] },
@@ -581,15 +629,16 @@ function suitcase(): Puppet {
     pieces: [
       { name: 'trunk', clay: new Clay(trunk), bounds: [[-0.23, -0.07, -0.18], [0.23, 0.49, 0.18]], cell: 0.0066 },
       { name: 'slats', clay: new Clay(slats), bounds: [[-0.23, -0.08, -0.18], [0.23, 0.49, 0.18]], cell: 0.0052, crisp: true },
-      { name: 'label', clay: new Clay(label), bounds: [[-0.1, 0.06, 0.135], [0.09, 0.2, 0.155]], cell: 0.0022, crisp: true },
+      { name: 'label', clay: new Clay(look.label), bounds: [[-0.1, 0.06, 0.135], [0.09, 0.2, 0.155]], cell: 0.0022, crisp: true },
       { name: 'case', clay: new Clay(case_), bounds: [[-0.21, 0.36, -0.13], [0.21, 0.72, 0.18]], cell: 0.0052 },
       { name: 'fittings', clay: new Clay(fittings), bounds: [[-0.14, 0.51, 0.11], [0.14, 0.68, 0.21]], cell: 0.0034, crisp: true },
-      { name: 'hat', clay: new Clay(hat), bounds: [[-0.17, 0.68, -0.16], [0.17, 0.84, 0.18]], cell: 0.0056 },
+      { name: 'hat', clay: new Clay(look.hat), bounds: [[-0.2, 0.68, -0.19], [0.2, 0.84, 0.21]], cell: 0.0056 },
+      ...(look.trinkets ?? []),
       ...arms.pieces,
     ],
     eyes: [1, -1].map((s) => ({
       at: [0.086 * s, 0.628, 0.136] as V3, radius: 0.027, facing: [0.1 * s, 0, 1] as V3,
-      lid: '#c99a45', iris: '#241a10', white: '#f0dca6', lashes: false,
+      ...look.eyes, lashes: false,
     })),
   };
 }
@@ -852,4 +901,4 @@ function hare(): Puppet {
   });
 }
 
-export const puppets = (): Puppet[] => [llama(), quail(), suitcase(), fox(), badger(), raven(), hare()];
+export const puppets = (): Puppet[] => [llama(), quail(), suitcase(), sharp(), fox(), badger(), raven(), hare()];

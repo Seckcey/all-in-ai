@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cardName, fullDeck } from '../shared/cards.ts';
 import type { EventOf, MatchEvent } from '../shared/protocol.ts';
+import { readReply } from '../shared/reply.ts';
 import { MatchStore } from '../server/match/store.ts';
-import { decide, readReply } from '../server/players/decide.ts';
+import { decide } from '../server/players/decide.ts';
 import { PlayerFailure } from '../server/players/engine.ts';
 import { playerById } from '../server/players/registry.ts';
 import { commitTo, deriveSeed } from '../server/poker/rng.ts';
@@ -15,13 +16,12 @@ const of = <T extends MatchEvent['type']>(events: MatchEvent[], type: T) => even
 const timeless = (events: MatchEvent[]) => events.map((e) => ({ ...e, t: 0, latencyMs: 0 }));
 
 test('replies are read strictly', () => {
-  const menu = [{ id: 'fold', label: '', action: { kind: 'fold' as const } }, { id: 'call_4', label: '', action: { kind: 'call' as const } }];
-  assert.equal(readReply('{"action":"call_4","gesture":"tap_felt"}', menu).item.id, 'call_4');
-  assert.deepEqual(readReply('{"action":"call_4","gesture":"wink"}', menu), { item: menu[1], gesture: 'hold_still', gestureDefaulted: true });
-  const failure = (text: string) => {
-    try { readReply(text, menu); } catch (e) { return (e as PlayerFailure).failure; }
-    return null;
-  };
+  const menu = ['fold', 'call_4'];
+  const move = { ok: true, id: 'call_4', gesture: 'tap_felt' };
+  assert.deepEqual(readReply('{"action":"call_4","gesture":"tap_felt"}', menu), move);
+  assert.deepEqual(readReply('Here you go:\n```json\n{"action":"call_4","gesture":"tap_felt","pot":9000}\n```', menu), move, 'and nothing else in the reply counts');
+  assert.deepEqual(readReply('{"action":"call_4","gesture":"wink"}', menu), { ok: true, id: 'call_4', gesture: 'hold_still', gestureDefaulted: true });
+  const failure = (text: string) => { const reading = readReply(text, menu); return reading.ok ? null : reading.cause; };
   assert.equal(failure('  '), 'empty_reply');
   assert.equal(failure('I call.'), 'not_json');
   assert.equal(failure('{"gesture":"tap_felt"}'), 'no_action');
@@ -64,12 +64,12 @@ test('both legs of a deal use the same cards in the same seats, with the players
   clean();
 });
 
-test('hole cards and seeds stay on the server until both legs are finished', async () => {
+test('the audience sees both hands, but never the cards to come or a seed that is still in use', async () => {
   const { dir, clean } = tempDir();
   const engine = new FakeEngine();
   const { store, table } = open(dir, engine);
   const match = store.create(settings({ pairs: 3 }), 'hush');
-  let checked = 0;
+  let checked = 0, hidden = 0;
   engine.before = () => {
     const doc = match.document();
     const done = of(match.events, 'pair_ended').length;
@@ -80,16 +80,23 @@ test('hole cards and seeds stay on the server until both legs are finished', asy
     const seed = deriveSeed('hush', `deal:${current.deal}`);
     const deal = layOut(shuffledDeck(seed), current.button);
     assert.ok(!open.includes(seed) && !open.includes('"hush"'));
-    // No event of the unfinished deal may mention a hole card, even after a showdown in the first leg.
+    assert.deepEqual(of(match.events, 'dealt').at(-1)!.hole, deal.hole);
+    // The first leg may have shown the whole board already. Apart from that, what is next in the deck is nobody's business.
     const from = match.events.findIndex((e) => e.type === 'hand_started' && e.deal === current.deal);
-    const live = JSON.stringify(match.events.slice(from));
-    for (const card of deal.hole.flat()) assert.ok(!live.includes(`"${card}"`), `${card} leaked`);
+    const events = match.events.slice(from);
+    const known = new Set(of(events, 'board').flatMap((b) => b.cards));
+    const live = JSON.stringify([events, doc.exchanges.filter((x) => x.hand >> 1 === current.deal)]);
+    for (const card of [...deal.flop, deal.turn, deal.river]) {
+      if (known.has(card)) continue;
+      assert.ok(!live.includes(`"${card}"`) && !live.includes(cardName(card)), `${card} leaked`);
+      hidden++;
+    }
     checked++;
   };
   table.wake();
   await until(() => match.isOver, 'the match ends');
   assert.equal(match.status, 'finished');
-  assert.ok(checked > 10);
+  assert.ok(checked > 10 && hidden > 20);
   clean();
 });
 

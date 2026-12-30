@@ -163,10 +163,10 @@ export function createApp(app: AppContext): Server {
     if (parts[1] === 'engine' && parts[2] && parts[3] === 'leave') return json(200, { left: app.engine.leave(parts[2]) });
     if (parts[1] === 'matches' && parts.length === 2) {
       const { settings, seed } = readSettings(await readBody(request), app.config.defaultTimeoutMs);
-      if (!app.engine.online) throw new RequestError(409, 'No PC is running the models yet. Connect one first.');
       for (const id of Object.values(settings.players)) {
         const { kind, provider, name } = playerById(id);
-        if (kind === 'baseline' || app.engine.has(id)) continue;
+        if (kind !== 'model' || app.engine.has(id)) continue;
+        if (!app.engine.online) throw new RequestError(409, 'No PC is running the models yet. Connect one first.');
         throw new RequestError(409, provider && provider !== 'ollama'
           ? `The PC running the models cannot use ${name}. Check its ${HOSTED[provider].company} API key.`
           : `The PC running the models does not have ${id}. Run: ollama pull ${id}`);
@@ -228,6 +228,8 @@ export function readSettings(body: unknown, defaultTimeoutMs: number): { setting
   };
 }
 
+/** A long answer is still evidence, so it is kept whole up to a size no move will ever need. */
+const LONGEST_REPLY = 32_000;
 const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.slice(0, max) : '');
 const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0);
 
@@ -248,7 +250,7 @@ function readReplyBody(body: unknown): EngineReply {
   const job = text(input.job, 64);
   const ms = count(input.ms);
   if (input.ok === true) {
-    return { job, ok: true, text: text(input.text, 4000), promptTokens: count(input.promptTokens), replyTokens: count(input.replyTokens), ms };
+    return { job, ok: true, text: text(input.text, LONGEST_REPLY), promptTokens: count(input.promptTokens), replyTokens: count(input.replyTokens), ms };
   }
   const failure = input.failure === 'timeout' || input.failure === 'unavailable' ? input.failure : 'model_error';
   return { job, ok: false, failure, message: text(input.message, 300), ms };

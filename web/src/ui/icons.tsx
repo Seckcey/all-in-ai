@@ -63,5 +63,6 @@ export const Log = icon(<path d="M5 4.500h14v15l-2.300-1.600-2.400 1.600-2.300-1
 export const Chart = icon(<path d="M4.500 19.500h15M7.500 16v-4M12 16V6M16.500 16v-7" {...line} />);
 export const Table = icon(<path d="M3.500 10.500c0-2.500 3.800-4 8.500-4s8.500 1.500 8.500 4-3.800 4-8.500 4-8.500-1.500-8.500-4zM12 14.500v5M8.500 19.500h7" {...line} stroke-width="1.900" />);
 export const Lever = icon(<path d="M5 19.500h14M12 19.500V12M12 12l5-6M9 12h6" {...line} />);
+export const Shield = icon(<path d="M12 3.900l6.800 2.500v5.300c0 4-2.700 6.900-6.800 8.400-4.100-1.500-6.800-4.400-6.800-8.400V6.400zM8.900 12l2.300 2.300 4-4.500" {...line} stroke-width="1.900" />);
 export const Download = icon(<path d="M12 4.500v10M7.800 11 12 15l4.200-4M5 19.500h14" {...line} />);
 export const Copy = icon(<g {...line} stroke-width="1.900"><rect x="8.500" y="8.500" width="11" height="11" rx="2" /><path d="M15.500 8.500V6.500a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></g>);

@@ -1,4 +1,4 @@
-import { RANKS, RANK_NAMES, RANK_PLURALS, rankOf, suitOf, type Card } from '../../shared/cards.ts';
+import { RANKS, RANK_NAMES, RANK_PLURALS, rankOf, suitOf, type Card } from './cards.ts';
 
 export const CATEGORIES = [
   'high card', 'pair', 'two pair', 'three of a kind', 'straight', 'flush', 'full house', 'four of a kind', 'straight flush',
@@ -79,6 +79,13 @@ export function evaluate(cards: readonly Card[]): HandValue {
   const unpacked = unpack(score);
   const best = inReadingOrder(pick.map((i) => cards[i]), unpacked);
   return { score, category: CATEGORIES[unpacked.category], label: describe(unpacked.category, unpacked.ranks), best };
+}
+
+/** What a player holds while the board is still coming. Before the flop two cards make a pair or nothing. */
+export function soFar(hole: readonly Card[], board: readonly Card[]): string {
+  if (hole.length + board.length >= 5) return evaluate([...hole, ...board]).label;
+  const [high, low] = hole.map(rankOf).sort((a, b) => b - a);
+  return describe(high === low ? 1 : 0, [high]);
 }
 
 function search(cards: readonly Card[]): { score: number; pick: number[] } {

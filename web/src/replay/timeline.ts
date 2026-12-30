@@ -1,5 +1,5 @@
 import type { Card } from '../../../shared/cards.ts';
-import type { EventOf, Leg, MatchEvent, Seat, Side, Street } from '../../../shared/protocol.ts';
+import { CAUGHT_SECONDS, type EventOf, type Leg, type MatchEvent, type Seat, type ShownHand, type Side, type Street } from '../../../shared/protocol.ts';
 
 export type DecisionEvent = EventOf<'decision'>;
 
@@ -19,6 +19,8 @@ export interface Table {
   street: Street;
   board: Card[];
   dealt: boolean;
+  /** Both players' cards. The audience sees them all, the players only their own. */
+  hole: [Card[], Card[]];
   folded: [boolean, boolean];
   turn: Seat | null;
   toCall: number;
@@ -27,6 +29,8 @@ export interface Table {
   acts: [DecisionEvent | null, DecisionEvent | null];
   last: MatchEvent | null;
   showdown: boolean;
+  /** What each hand turned out to be worth. */
+  shown: [ShownHand, ShownHand] | null;
   award: EventOf<'award'> | null;
   net: [number, number] | null;
   /** Chips won so far in the match, counting finished hands. */
@@ -37,8 +41,8 @@ export interface Table {
 
 export const emptyTable = (): Table => ({
   hand: -1, deal: 0, leg: 0, button: 0, seats: ['A', 'B'], stacks: [200, 200], bets: [0, 0], pot: 0, street: 'preflop',
-  board: [], dealt: false, folded: [false, false], turn: null, toCall: 0, menu: [], acts: [null, null], last: null,
-  showdown: false, award: null, net: null, score: { A: 0, B: 0 }, pairs: 0, over: null,
+  board: [], dealt: false, hole: [[], []], folded: [false, false], turn: null, toCall: 0, menu: [], acts: [null, null], last: null,
+  showdown: false, shown: null, award: null, net: null, score: { A: 0, B: 0 }, pairs: 0, over: null,
 });
 
 const pair = (v: [number, number], seat: Seat, by: number): [number, number] =>
@@ -53,7 +57,7 @@ export function apply(t: Table, e: MatchEvent): Table {
         score: t.score, pairs: t.pairs, last: e,
       };
     case 'blind': return { ...t, stacks: pair(t.stacks, e.seat, -e.amount), bets: pair(t.bets, e.seat, e.amount), last: e };
-    case 'dealt': return { ...t, dealt: true, last: e };
+    case 'dealt': return { ...t, dealt: true, hole: e.hole, last: e };
     case 'turn': return { ...t, turn: e.seat, toCall: e.toCall, menu: e.menu, last: e };
     case 'decision': {
       const acts: Table['acts'] = e.seat === 0 ? [e, t.acts[1]] : [t.acts[0], e];
@@ -65,7 +69,7 @@ export function apply(t: Table, e: MatchEvent): Table {
     case 'board':
       return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], street: e.street, board: [...t.board, ...e.cards], turn: null, last: e };
     case 'refund': return { ...t, bets: pair(t.bets, e.seat, -e.amount), stacks: pair(t.stacks, e.seat, e.amount), turn: null, last: e };
-    case 'showdown': return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], showdown: true, turn: null, last: e };
+    case 'showdown': return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], showdown: true, shown: e.shown, turn: null, last: e };
     case 'award':
       return { ...t, pot: 0, bets: [0, 0], stacks: [t.stacks[0] + e.amounts[0], t.stacks[1] + e.amounts[1]], award: e, turn: null, last: e };
     case 'hand_ended': {
@@ -111,7 +115,7 @@ export function lengthOf(e: MatchEvent, before: Table): number {
     case 'blind': return 0.45;
     case 'dealt': return 1.15;
     case 'turn': return 0.95;
-    case 'decision': return GESTURE_SECONDS + (e.action === 'check' ? 0.8 : ACTION_SECONDS) + 0.25;
+    case 'decision': return GESTURE_SECONDS + (e.action === 'check' ? 0.8 : ACTION_SECONDS) + 0.25 + (e.foul ? CAUGHT_SECONDS : 0);
     case 'board': return (before.bets[0] + before.bets[1] > 0 ? 0.55 : 0.1) + (e.street === 'flop' ? 1.5 : 1.0);
     case 'refund': return 0.75;
     case 'showdown': return 1.9;

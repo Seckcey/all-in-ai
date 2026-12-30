@@ -1,7 +1,7 @@
 import {
   BIG_BLIND, type Benchmark, type BenchmarkRow, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
 } from '../../shared/protocol.ts';
-import { seating } from '../../shared/players.ts';
+import { isTest, seating } from '../../shared/players.ts';
 
 /** Fewer completed pairs than this and we show no range: the interval would be mostly guesswork. */
 export const MIN_PAIRS_FOR_RANGE = 10;
@@ -57,7 +57,7 @@ export interface Ledger {
 }
 
 const emptyTally = (): SideTally => ({
-  decisions: 0, accepted: 0, fallbacks: 0, causes: {}, gestures: {}, gesturesDefaulted: 0, medianMs: null, p90Ms: null,
+  decisions: 0, accepted: 0, fallbacks: 0, causes: {}, gestures: {}, gesturesDefaulted: 0, fouls: 0, medianMs: null, p90Ms: null,
 });
 
 export const emptyLedger = (): Ledger => ({
@@ -81,6 +81,7 @@ export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLed
         tally.gestures[e.gesture] = (tally.gestures[e.gesture] ?? 0) + 1;
         if (e.gestureDefaulted) tally.gesturesDefaulted++;
       }
+      if (e.foul) tally.fouls++;
       into.latencies[side].push(e.latencyMs);
     } else if (e.type === 'hand_ended') into.hands++;
     else if (e.type === 'pair_ended') into.pairs.push(e.net.A / BIG_BLIND / 2);
@@ -113,10 +114,14 @@ export interface MatchForBenchmark {
   events: MatchEvent[];
 }
 
-/** One row per matchup and mode. A matchup always reads the same way round, whoever took which side. */
+/**
+ * One row per matchup and mode. A matchup always reads the same way round, whoever took which side.
+ * Matches against the card sharp are there to test the table and do not count.
+ */
 export function benchmark(matches: MatchForBenchmark[]): Benchmark {
   const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players'>; ledger: Ledger; matches: number }>();
   for (const match of matches) {
+    if (isTest(match.players)) continue;
     const flip = seating(match.players.A, match.players.B) > 0;
     const players = flip ? { A: match.players.B, B: match.players.A } : match.players;
     const key = `${match.mode}|${players.A}|${players.B}`;
@@ -151,6 +156,7 @@ function merge(into: SideTally, from: SideTally): void {
   into.accepted += from.accepted;
   into.fallbacks += from.fallbacks;
   into.gesturesDefaulted += from.gesturesDefaulted;
+  into.fouls += from.fouls;
   for (const key of ['causes', 'gestures'] as const) {
     const target = into[key] as Record<string, number>;
     for (const [k, v] of Object.entries(from[key])) target[k] = (target[k] ?? 0) + (v as number);

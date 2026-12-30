@@ -1,15 +1,18 @@
 import { fullDeck } from '../../shared/cards.ts';
+import { bestScore } from '../../shared/evaluate.ts';
+import type { Situation } from '../../shared/prompt.ts';
 import { GESTURES, type Gesture, type MenuItem } from '../../shared/protocol.ts';
-import { bestScore } from '../poker/evaluate.ts';
 import { SeededRandom } from '../poker/rng.ts';
-import type { Situation } from './prompt.ts';
+
+/** What a player on this server gets to see: the same as a model, with the menu as moves instead of words. */
+export type Turn = Omit<Situation, 'menu'> & { menu: MenuItem[] };
 
 /**
  * The yardstick: fixed rules and no language model. It estimates how often its hand beats a
  * random one, compares that with the price, and picks from the same menu the models get. Its
  * gestures are drawn at random, so they carry no information in Poker + Tells.
  */
-export function baselineDecision(s: Situation, seed: string): { item: MenuItem; gesture: Gesture; equity: number } {
+export function baselineDecision(s: Turn, seed: string): { item: MenuItem; gesture: Gesture; equity: number } {
   const rng = new SeededRandom(`baseline:${seed}`);
   const equity = estimateEquity(s, rng);
   const find = (prefix: string) => s.menu.filter((m) => m.id.startsWith(prefix));
@@ -33,7 +36,7 @@ export function baselineDecision(s: Situation, seed: string): { item: MenuItem; 
   return { item: item ?? s.menu[0], gesture: rng.pick(GESTURES), equity };
 }
 
-function estimateEquity(s: Situation, rng: SeededRandom, samples = 300): number {
+function estimateEquity(s: Turn, rng: SeededRandom, samples = 300): number {
   const known = new Set([...s.hole, ...s.board]);
   const rest = fullDeck().filter((c) => !known.has(c));
   const missing = 5 - s.board.length;

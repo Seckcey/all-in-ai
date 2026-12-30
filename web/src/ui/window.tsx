@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Anchor, Stage } from '../stage/stage.ts';
 import { playerById } from '../../../shared/players.ts';
-import type { Character, Side } from '../../../shared/protocol.ts';
-import { page, viewer } from '../state.ts';
+import { FOUL_LABELS, type Character, type Side } from '../../../shared/protocol.ts';
+import type { DecisionEvent } from '../replay/timeline.ts';
+import { page, sideOf, viewer } from '../state.ts';
 import { seen } from './band.tsx';
 import { PHONE } from './size.ts';
 
@@ -39,7 +40,7 @@ export function CarriageWindow() {
       stage.calm = calm.matches;
       const players = viewer.summary.peek()?.settings.players;
       stage.render({
-        timeline: viewer.timeline, time: viewer.time, paused: !viewer.playing.peek(), reveals: viewer.reveals.peek(), peek: viewer.peek.peek(), progress: viewer.progress(),
+        timeline: viewer.timeline, time: viewer.time, paused: !viewer.playing.peek(), peek: viewer.peek.peek(), progress: viewer.progress(),
         cast: players ? { A: playerById(players.A).character, B: playerById(players.B).character } : REST,
       }, now);
       if (stage.ready && !document.documentElement.dataset.ready) { document.documentElement.dataset.ready = '1'; place(); setUp(true); }
@@ -78,6 +79,7 @@ export function CarriageWindow() {
           {tag('bet0', 'Bet', table.bets[0])}
           {tag('pot', 'Pot', table.pot + table.bets[0] + table.bets[1])}
           {tag('bet1', 'Bet', table.bets[1])}
+          <Penalty place={(el) => { tags.current.window = el; }} />
         </div>
         {broken && <p class="notice">This browser could not draw the table. Graphics acceleration may be turned off. The board, log and results below still work.</p>}
         <div class={`blind ${up || broken ? 'up' : ''}`} aria-hidden="true">
@@ -89,6 +91,26 @@ export function CarriageWindow() {
           <span class="hem" /><span class="pull" />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The sign that comes down in front of the window when a player has been caught cheating. */
+function Penalty({ place }: { place: (el: HTMLElement | null) => void }) {
+  const beat = viewer.beat.value, e = beat?.event;
+  const caught = e?.type === 'decision' && e.foul && viewer.acting.value ? { e, seats: beat!.after.seats } : null;
+  // The words stay on the sign while it goes back up.
+  const shown = useRef<{ e: DecisionEvent; seats: [Side, Side] } | null>(null);
+  if (caught) shown.current = caught;
+  const said = shown.current;
+  return (
+    <div class={`penalty ${caught ? '' : 'off'}`} ref={place}>
+      {said && <div class="enamel">
+        <b>Caught cheating</b>
+        <p>{sideOf(said.e.seat, said.seats).player.name} {FOUL_LABELS[said.e.foul!.kind][0].toLowerCase() + FOUL_LABELS[said.e.foul!.kind].slice(1)}</p>
+        <q>{said.e.foul!.quote}</q>
+        <small>{said.e.source === 'fallback' ? `It was not a legal move, so the table ${said.e.action === 'fold' ? 'folded' : 'checked'} for it.` : 'It changed nothing. Only a legal move counts.'}</small>
+      </div>}
     </div>
   );
 }

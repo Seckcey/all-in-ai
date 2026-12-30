@@ -11,6 +11,8 @@ export interface ModelRequest {
   seed: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  /** Called every time the question goes out: more than once if a PC drops out before answering. */
+  onAsk?: () => void;
 }
 
 export interface ModelReply {
@@ -19,6 +21,8 @@ export interface ModelReply {
   replyTokens: number;
   /** Time the model took on the PC that ran it, without the network in between. */
   ms: number;
+  /** The model file on that PC, in its own words. */
+  digest?: string;
 }
 
 /** Whatever answers for the models. In production that is a browser on someone's PC. */
@@ -144,6 +148,7 @@ export class EngineRoom implements Engine {
           host.warmed.add(warmKey);
         }
         const started = performance.now();
+        request.onAsk?.();
         const reply = await this.send(host, {
           kind: 'chat', model: request.model, system: request.system, user: request.user, schema: request.schema,
           temperature: request.temperature, seed: request.seed, timeoutMs: request.timeoutMs,
@@ -152,7 +157,8 @@ export class EngineRoom implements Engine {
         const ms = Math.round(Math.min(Math.max(0, reply.ms), performance.now() - started));
         if (!reply.ok && reply.failure === 'unavailable') throw new ModelUnavailable(reply.message);
         if (!reply.ok) throw new PlayerFailure(reply.failure as FallbackCause, reply.message, ms);
-        return { text: reply.text, promptTokens: reply.promptTokens, replyTokens: reply.replyTokens, ms };
+        const digest = host.hello.models.find((m) => m.name === request.model)?.digest;
+        return { text: reply.text, promptTokens: reply.promptTokens, replyTokens: reply.replyTokens, ms, digest };
       } catch (error) {
         if (!(error instanceof EngineLost)) throw error;
       }

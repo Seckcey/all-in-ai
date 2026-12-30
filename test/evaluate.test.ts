@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fullDeck, rankOf, suitOf } from '../shared/cards.ts';
-import { bestScore, CATEGORIES, evaluate, scoreFive } from '../server/poker/evaluate.ts';
+import { bestScore, CATEGORIES, evaluate, scoreFive } from '../shared/evaluate.ts';
 
 const hand = (text: string) => evaluate(text.split(' '));
 

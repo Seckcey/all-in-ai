@@ -50,6 +50,7 @@ const MANNER: Record<string, { cushions: number; lids: number }> = {
   llama: { cushions: 0, lids: 0.36 },
   quail: { cushions: 0.065, lids: 0 },
   suitcase: { cushions: 0.065, lids: 0.22 },
+  sharp: { cushions: 0.065, lids: 0.34 },
   fox: { cushions: 0.045, lids: 0.27 },
   badger: { cushions: 0.065, lids: 0.12 },
   raven: { cushions: 0.045, lids: 0.18 },

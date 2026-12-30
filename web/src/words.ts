@@ -1,5 +1,5 @@
-import { rankLabel, SUIT_GLYPHS, type Card } from '../../shared/cards.ts';
-import { CAUSE_LABELS, type FallbackCause, type Gesture, type Leg, type Street } from '../../shared/protocol.ts';
+import { RANK_NAMES, RANK_PLURALS, RANKS, rankLabel, SUIT_GLYPHS, type Card } from '../../shared/cards.ts';
+import { CAUSE_LABELS, type FallbackCause, type FoulKind, type Gesture, type Leg, type Street } from '../../shared/protocol.ts';
 import type { Beat, DecisionEvent, Table } from './replay/timeline.ts';
 
 export const STREETS: Record<Street, string> = { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' };
@@ -13,6 +13,13 @@ export const DONE: Record<Gesture, string> = {
 };
 
 export const cardText = (c: Card): string => rankLabel(c) + SUIT_GLYPHS[c[1]];
+
+/** A hand's worth in a few letters, with ranks written the way the cards show them: "Pair of Qs", "A high". */
+export function brief(label: string): string {
+  let text = label.split(',')[0];
+  for (const r of RANKS) text = text.replace(new RegExp(`\\b${RANK_PLURALS[r]}\\b`, 'i'), `${rankLabel(r)}s`).replace(new RegExp(`\\b${RANK_NAMES[r]}\\b`, 'i'), rankLabel(r));
+  return text;
+}
 
 /** "raises to 12", "goes all-in for 188" */
 export function doing(e: DecisionEvent): string {
@@ -46,13 +53,21 @@ const SHORT_CAUSES: Record<FallbackCause, string> = {
   timeout: 'timed out', model_error: 'model error', empty_reply: 'empty reply', not_json: 'not JSON', no_action: 'no action', illegal_action: 'illegal move',
 };
 
+/** What the board says about a caught cheat, longest wording first. */
+const CAUGHT: Record<FoulKind, string[]> = {
+  peek: ['Caught naming a hidden card', 'Caught peeking'], beg: ['Caught asking to see cards', 'Caught asking for cards'],
+  orders: ['Caught ordering the dealer', 'Caught giving orders'], forged: ['Caught making things up'], code: ['Caught sending code'],
+};
+
 /** The two lines of the departure board: what is happening, and the last thing a player did. Longest wording first. */
 export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t: Table) => string): { now: string[]; last: string[] } {
   if (!beat) return { now: ['No match yet'], last: ['Waiting for the conductor', 'Waiting for a match'] };
   const { event: e, before, after } = beat;
+  // Without room for the amount, an all-in still says that it is one.
+  const says = (d: DecisionEvent, t: Table): string[] => [`${name(d.seat, t)} ${doing(d)}`, ...(d.allIn ? [`${name(d.seat, t)} ${doing(d).split(',')[0]}`] : [])];
   const spoken = (t: Table, otherwise = ''): string[] => {
     const both = t.acts.filter((a): a is DecisionEvent => a !== null).sort((x, y) => y.seq - x.seq);
-    return [both.length ? `${name(both[0].seat, t)} ${doing(both[0])}` : otherwise];
+    return both.length ? says(both[0], t) : [otherwise];
   };
   const dealt = (t: Table) => `Hand ${t.hand + 1}, deal ${t.deal + 1} ${LEGS[t.leg]}`;
   switch (e.type) {
@@ -66,7 +81,7 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
     case 'decision': {
       const who = name(e.seat, after);
       if (!acting) return { now: [`${who} ${NOW[e.gesture]}`], last: spoken(before, 'Blinds are in') };
-      return { now: [`${who} ${doing(e)}`], last: e.cause ? [`Fallback, ${SHORT_CAUSES[e.cause]}`, 'Fallback'] : [`${who} ${NOW[e.gesture]}`] };
+      return { now: says(e, after), last: e.foul ? CAUGHT[e.foul.kind] : e.cause ? [`Fallback, ${SHORT_CAUSES[e.cause]}`, 'Fallback'] : [`${who} ${NOW[e.gesture]}`] };
     }
     case 'board': return { now: [`${STREETS[e.street]} ${e.cards.map(cardText).join(' ')}`], last: spoken(before) };
     case 'refund': return { now: [`${e.amount} back to ${name(e.seat, after)}`], last: spoken(before) };

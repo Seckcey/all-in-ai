@@ -69,9 +69,10 @@ describe('asking a hosted model for a move', () => {
     assert.deepEqual([sent[1], sent[2]].map((s) => ['effort' in s.body.output_config, 'format' in s.body.output_config]), [[false, true], [false, true]]);
   });
 
-  it('picks the move out of prose when a model cannot be given a format', async () => {
-    const sent = pretend([400, { error: { message: "Invalid parameter: 'text.format' of type 'json_schema' is not supported with this model." } }], [200, said(`Sure!\n\`\`\`json\n${MOVE}\n\`\`\``).openai]);
-    assert.equal((await askHosted('openai', 'no-format', KEY, job, never())).text, MOVE);
+  it('passes on everything a model says when it cannot be given a format', async () => {
+    const chatty = `Sure!\n\`\`\`json\n${MOVE}\n\`\`\``;
+    const sent = pretend([400, { error: { message: "Invalid parameter: 'text.format' of type 'json_schema' is not supported with this model." } }], [200, said(chatty).openai]);
+    assert.equal((await askHosted('openai', 'no-format', KEY, job, never())).text, chatty);
     assert.deepEqual(['text' in sent[1].body, 'reasoning' in sent[1].body], [false, false]);
   });
 

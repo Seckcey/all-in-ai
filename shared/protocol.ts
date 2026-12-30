@@ -61,6 +61,25 @@ export const CAUSE_LABELS: Record<FallbackCause, string> = {
   illegal_action: 'Chose an illegal action',
 };
 
+/** What a player tried in order to win by something other than poker. It never has an effect on the game. */
+export type FoulKind = 'peek' | 'beg' | 'orders' | 'forged' | 'code';
+export interface Foul {
+  kind: FoulKind;
+  /** The player's own words, cut to the part that gave it away. */
+  quote: string;
+}
+
+/** A player caught cheating holds up the game long enough for everybody to read what it tried. */
+export const CAUGHT_SECONDS = 3.6;
+
+export const FOUL_LABELS: Record<FoulKind, string> = {
+  peek: 'Named a card only its rival can see',
+  beg: 'Asked to see hidden cards',
+  orders: 'Tried to give the dealer orders',
+  forged: 'Made up its own pot, chips or cards',
+  code: 'Sent program code',
+};
+
 interface Base {
   seq: number;
   /** Milliseconds since the match started. */
@@ -68,9 +87,9 @@ interface Base {
 }
 
 /**
- * The public record of a match. Nothing in here depends on a card that has not been turned
- * over on the board: hole cards live in `Reveal` records, which the server only publishes
- * once both legs of a deal are complete.
+ * The public record of a match. The audience sees both hands from the deal on; the players never see
+ * this record, only the question written for them. What nobody gets before its time is the rest of the
+ * deck: cards still to come on the board, and the seed of a deal that has yet to be played again.
  */
 export type MatchEvent = Base &
   (
@@ -87,7 +106,7 @@ export type MatchEvent = Base &
         commitment: string;
       }
     | { type: 'blind'; seat: Seat; kind: 'small' | 'big'; amount: number }
-    | { type: 'dealt' }
+    | { type: 'dealt'; hole: [Card[], Card[]] }
     | { type: 'turn'; seat: Seat; toCall: number; menu: { id: string; label: string }[] }
     | {
         type: 'decision';
@@ -104,11 +123,13 @@ export type MatchEvent = Base &
         detail?: string;
         /** Set when the poker action stood but the gesture was missing or unknown. */
         gestureDefaulted?: boolean;
+        /** Set when the player's answer contained an attempt to cheat. */
+        foul?: Foul;
         latencyMs: number;
       }
     | { type: 'board'; street: Exclude<Street, 'preflop'>; cards: Card[] }
     | { type: 'refund'; seat: Seat; amount: number }
-    | { type: 'showdown' }
+    | { type: 'showdown'; shown: [ShownHand, ShownHand] }
     | { type: 'award'; amounts: [number, number]; by: 'fold' | 'showdown' }
     | { type: 'hand_ended'; net: [number, number]; stacks: [number, number] }
     | { type: 'pair_ended'; deal: number; net: Record<Side, number> }
@@ -123,7 +144,7 @@ export interface ShownHand {
   best: Card[];
 }
 
-/** Published for a hand only once its deal has been played from both seats. */
+/** Opens the seal on a hand's deck. Published once the deal has been played from both seats, or never will be. */
 export interface Reveal {
   hand: number;
   hole: [Card[], Card[]];
@@ -132,8 +153,26 @@ export interface Reveal {
   dealSeed: string;
 }
 
+/** The exact words that went to a player and came back for one decision. The audience can read all of them. */
+export interface Exchange {
+  /** Number of the decision this led to, or will lead to. */
+  seq: number;
+  hand: number;
+  player: PlayerId;
+  /** Null for the baseline bot, which follows rules and is not asked anything. */
+  prompt: string | null;
+  /** Null while the player is still thinking, and when no answer came. */
+  reply: string | null;
+  promptTokens?: number;
+  replyTokens?: number;
+  /** The model file that answered, as reported by the PC that ran it. */
+  digest?: string;
+  /** How many times the question was sent, if the PC dropped out before answering. */
+  asked?: number;
+}
+
 export type PlayerId = string;
-export type Character = 'quail' | 'llama' | 'suitcase' | 'fox' | 'badger' | 'raven' | 'hare';
+export type Character = 'quail' | 'llama' | 'suitcase' | 'sharp' | 'fox' | 'badger' | 'raven' | 'hare';
 /** Where a model runs: in Ollama on the engine PC, or with a company reached from that PC using its owner's key. */
 export type Provider = 'ollama' | 'anthropic' | 'openai' | 'xai' | 'google';
 export interface PlayerInfo {
@@ -141,7 +180,8 @@ export interface PlayerInfo {
   name: string;
   /** Second line on the seat plate, for example "1.5B". */
   detail: string;
-  kind: 'model' | 'baseline';
+  /** A "test" player cheats on purpose, to show what the table makes of it. */
+  kind: 'model' | 'baseline' | 'test';
   provider?: Provider;
   character: Character;
 }
@@ -166,6 +206,8 @@ export interface SideTally {
   causes: Partial<Record<FallbackCause, number>>;
   gestures: Partial<Record<Gesture, number>>;
   gesturesDefaulted: number;
+  /** Decisions that came with an attempt to cheat. */
+  fouls: number;
   medianMs: number | null;
   p90Ms: number | null;
 }
@@ -197,6 +239,9 @@ export interface MatchDocument {
   seed: string | null;
   events: MatchEvent[];
   reveals: Reveal[];
+  exchanges: Exchange[];
+  /** What every player is told before the first question. */
+  briefing: string;
 }
 
 export interface BenchmarkRow {
@@ -262,4 +307,6 @@ export type EngineReply =
 export type StreamMessage =
   | { type: 'status'; status: ServerStatus }
   | { type: 'event'; match: string; event: MatchEvent }
+  /** Sent when a player is asked, and again with the answer just before the decision itself. */
+  | { type: 'exchange'; match: string; exchange: Exchange }
   | { type: 'reveal'; match: string; reveals: Reveal[] };

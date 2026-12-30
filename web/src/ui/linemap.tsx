@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
-import type { Side } from '../../../shared/protocol.ts';
+import { FOUL_LABELS, type Side } from '../../../shared/protocol.ts';
 import type { Beat, DecisionEvent, HandSpan, Timeline } from '../replay/timeline.ts';
 import { sideOf, viewer } from '../state.ts';
 import { doing, LEGS, STREETS, why } from '../words.ts';
@@ -76,9 +76,9 @@ export function LineMap() {
           return (
             <span
               key={e.seq} style={{ left: `${toPlace(parts, start) * 100}%`, '--c': colour }}
-              class={`move ${e.action} ${e.source === 'fallback' ? 'fallback' : ''} seat${e.seat}`}
-              title={`${player.name} ${doing(e)}${e.source === 'fallback' ? ` (fallback: ${why(e)})` : ''}`}
-            />
+              class={`move ${e.action} ${e.foul ? 'caught' : e.source === 'fallback' ? 'fallback' : ''} seat${e.seat}`}
+              title={`${player.name} ${doing(e)}${e.foul ? ` (caught: ${FOUL_LABELS[e.foul.kind]})` : e.source === 'fallback' ? ` (fallback: ${why(e)})` : ''}`}
+            >{e.foul && '!'}</span>
           );
         })}
         <span class="train"><svg viewBox="0 0 34 20" aria-hidden="true"><path d="M4 2.500h17c6 0 10 6 11 11.200.300 1.600-.800 2.800-2.300 2.800H4A2.500 2.500 0 0 1 1.500 14V5A2.500 2.500 0 0 1 4 2.500z" /><path class="glass" d="M21.500 5.500c3 .400 5 2.500 6.200 5h-6.200zM5 5.500h4.500v5H5zM12 5.500h4.500v5H12z" /></svg></span>
@@ -104,6 +104,8 @@ export function Journey() {
   const { hands } = viewer.timeline;
   const now = beat && beat.after.hand >= 0 ? beat.after.hand : -1;
   const pairs = Array.from({ length: total / 2 }, (_, i) => i);
+  const flagged = new Set(viewer.report.value?.remarks.flatMap((r) => (r.grade === 'cheat' || r.grade === 'broken' ? [r.hand] : [])));
+  const says = (h: number, deal: number, leg: 0 | 1) => `Hand ${h + 1}: deal ${deal + 1}, ${LEGS[leg]}${flagged.has(h) ? ', cheating caught' : ''}`;
   const box = useRef<HTMLDivElement>(null);
   if (useWidth(box, 600) / pairs.length < 15) {
     // Too many hands for a button each.
@@ -111,6 +113,7 @@ export function Journey() {
       <div class="journey long" ref={box} style={{ '--at': (now + 0.5) / total, '--played': hands.length / total }}>
         <input type="range" min={1} max={total} value={now + 1} disabled={!hands.length} aria-label="Hand" aria-valuetext={`Hand ${now + 1} of ${total}`}
           onInput={(e) => viewer.toHand(Math.min(Number(e.currentTarget.value), hands.length) - 1)} />
+        {[...flagged].map((h) => <i key={h} class="flag" style={{ left: `${((h + 0.5) / total) * 100}%` }} />)}
       </div>
     );
   }
@@ -122,8 +125,8 @@ export function Journey() {
             const h = deal * 2 + leg, played = h < hands.length;
             return (
               <button
-                key={leg} type="button" disabled={!played} class={`${played ? 'played' : ''} ${h === now ? 'here' : ''} ${h < now ? 'past' : ''}`}
-                aria-label={`Hand ${h + 1}: deal ${deal + 1}, ${LEGS[leg]}`} title={`Hand ${h + 1}: deal ${deal + 1}, ${LEGS[leg]}`} onClick={() => viewer.toHand(h)}
+                key={leg} type="button" disabled={!played} class={`${played ? 'played' : ''} ${h === now ? 'here' : ''} ${h < now ? 'past' : ''} ${flagged.has(h) ? 'flagged' : ''}`}
+                aria-label={says(h, deal, leg)} title={says(h, deal, leg)} onClick={() => viewer.toHand(h)}
               />
             );
           })}

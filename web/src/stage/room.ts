@@ -30,7 +30,8 @@ export interface Layout {
   deck: { x: number; z: number };
   near: { x: number; z: number };
   far: { x: number; z: number };
-  shown: { x: number; z: number; card: number };
+  /** The stand that holds a player's own two cards up to the audience, and turns them a little towards it. */
+  shown: { x: number; z: number; card: number; raise: number; turn: number };
 }
 
 export const WIDE: Layout = {
@@ -41,7 +42,7 @@ export const WIDE: Layout = {
   window: { w: 1.62, h: 0.86, y: 1.4 },
   camera: { at: [0, 2.02, 4.5], look: [0, 1.17, 0], width: 3.02, height: 1.42 },
   cards: { x: 0.6, z: 0.05 }, stack: { x: 0.53, z: 0.33 }, bet: { x: 0.285, z: 0.31 }, pot: { z: 0.33 }, deck: { x: 0.47, z: -0.16 },
-  near: { x: 0.745, z: 0.21 }, far: { x: 0.7, z: -0.13 }, shown: { x: 0.565, z: 0.03, card: 0.86 },
+  near: { x: 0.745, z: 0.21 }, far: { x: 0.7, z: -0.13 }, shown: { x: 0.572, z: 0.05, card: 0.94, raise: 0.09, turn: 0.12 },
 };
 
 export const TALL: Layout = {
@@ -52,7 +53,7 @@ export const TALL: Layout = {
   window: { w: 1.02, h: 0.86, y: 1.5 },
   camera: { at: [0, 2.35, 4.4], look: [0, 1.12, 0], width: 1.78, height: 2.12 },
   cards: { x: 0.36, z: 0.04 }, stack: { x: 0.31, z: 0.34 }, bet: { x: 0.155, z: 0.17 }, pot: { z: 0.27 }, deck: { x: 0.2, z: -0.1 },
-  near: { x: 0.49, z: 0.21 }, far: { x: 0.46, z: -0.1 }, shown: { x: 0.27, z: 0.02, card: 0.86 },
+  near: { x: 0.49, z: 0.21 }, far: { x: 0.46, z: -0.1 }, shown: { x: 0.292, z: 0.04, card: 1.18, raise: 0.066, turn: 0.06 },
 };
 
 /** Walnut veneer: long wandering grain with darker heartwood bands. */
@@ -112,7 +113,13 @@ export interface Room {
   sconces: THREE.MeshBasicMaterial;
   readingLamps: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial];
   lampAt: THREE.Vector3;
+  /** One card stand per seat. Its origin is on the table, and cards lean on it like on the big holder. */
+  stands: [THREE.Group, THREE.Group];
 }
+
+/** How far cards lean back in a holder, and the room between two of them on a stand. */
+export const LEAN = 0.3;
+export const PAIR_GAP = 0.009;
 
 export function buildRoom(layout: Layout): Room {
   const group = new THREE.Group();
@@ -260,6 +267,27 @@ export function buildRoom(layout: Layout): Room {
   const wire = new THREE.Mesh(merged(wires), brass);
   for (const m of [foot, wire]) { m.castShadow = m.receiveShadow = true; holder.add(m); }
 
+  // ---------------------------------------------------------------- a small brother of it for each player's own cards
+  const { shown } = layout;
+  const stands = [-1, 1].map((m) => {
+    const stand = new THREE.Group();
+    stand.position.set(m * shown.x, TABLE_Y, shown.z);
+    stand.rotation.y = -m * shown.turn;
+    const sw = CARD.w * shown.card, sh = CARD.h * shown.card, apart = sw + PAIR_GAP * shown.card;
+    const tray = new THREE.Mesh(put(block(apart * 2 + 0.014, 0.013, 0.036, 0.004), [0, shown.raise - 0.0065, 0]), varnish([0.7, 0.14], '#c79a78'));
+    const metal = new THREE.Mesh(merged([
+      put(lathe([[0, 0], [0.047, 0], [0.049, 0.004], [0.043, 0.0085], [0.017, 0.012], [0.0085, 0.02], [0.0068, shown.raise * 0.6], [0.0125, shown.raise - 0.014], [0, shown.raise - 0.013]], 32), [0, 0, 0]),
+      put(block(apart * 2 + 0.016, 0.0034, 0.0026, 0.001), [0, shown.raise - 0.0012, 0.019]),
+      ...[-0.5, 0.5].map((i) => {
+        const frame = moulding(roundedOutline(sw + 0.004, sh + 0.004, 0.0125 * shown.card, 0, sh / 2), Array.from({ length: 7 }, (_, k) => { const a = (-k / 6) * Math.PI * 2; return [Math.cos(a) * 0.0015, Math.sin(a) * 0.0015] as const; }));
+        return frame.applyMatrix4(new THREE.Matrix4().makeRotationX(-LEAN)).translate(i * apart, shown.raise + 0.001, 0);
+      }),
+    ]), brass);
+    for (const part of [tray, metal]) { part.castShadow = part.receiveShadow = true; stand.add(part); }
+    group.add(stand);
+    return stand;
+  }) as Room['stands'];
+
   // ---------------------------------------------------------------- table lamp
   const [lx, lz] = layout.lamp;
   const shade = new THREE.MeshStandardMaterial({ color: '#d9b27c', emissive: '#ff9a3d', emissiveIntensity: 1.15, roughness: 0.4, side: THREE.DoubleSide });
@@ -286,7 +314,7 @@ export function buildRoom(layout: Layout): Room {
     return bulb;
   }) as Room['readingLamps'];
 
-  return { group, landscape, curtains, shade, sconces, readingLamps, lampAt: new THREE.Vector3(lx, TABLE_Y + 0.35, lz) };
+  return { group, landscape, curtains, shade, sconces, readingLamps, lampAt: new THREE.Vector3(lx, TABLE_Y + 0.35, lz), stands };
 }
 
 const CHAIR = { inner: 0.315, outer: 0.4, sweep: 2.12, channels: 15 };

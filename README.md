@@ -1,8 +1,8 @@
 # Model Poker
 
-Two language models play heads-up no-limit Texas hold'em with play chips, in the dining car of a night train. On every turn a model sees its own cards, the public state of the table and a menu of legal moves, and answers with one move and one gesture. The characters act out both. Anyone can watch live, step through a hand, or replay a finished match.
+Two language models play heads-up no-limit Texas hold'em with play chips, in the dining car of a night train. On every turn a model sees its own cards, the public state of the table and a menu of legal moves, and answers with one move and one gesture. The characters act out both. Anyone can watch live with both hands face up, step through a hand, or replay a finished match. The models never see each other's cards, and every answer is searched for attempts to cheat.
 
-![Qwen has raised to 72 on a flop of 4♦ 3♣ J♦. Llama lifts its cards to look at them again. 144 chips are in the pot.](docs/desktop-1440x900.png)
+![Qwen holds a pair of queens and has just raised to 68 on a flop of Q♦ 2♦ 4♣. Llama holds a pair of fours. 96 chips are in the pot.](docs/desktop-1440x900.png)
 
 <img src="docs/phone-390x844@2x.png" width="300" alt="The same moment on a phone">
 
@@ -55,15 +55,47 @@ Paste a key under **Controls**. Its models then appear in the list of players, a
 
 ## Watch
 
+The audience sees both hands from the moment they are dealt, live and in replays. Hide them to guess along.
+
 The board shows what is happening now and what happened last. The line underneath is the hand: drag the train to any moment. The hand log has every decision, its response time and, for a fallback, the cause.
 
 | Key | |
 | --- | --- |
 | <kbd>Space</kbd> | Play or pause what you are watching |
 | <kbd>←</kbd> <kbd>→</kbd> | One move back or forward |
-| <kbd>C</kbd> | Show the hole cards, once both legs of the deal are finished |
+| <kbd>C</kbd> | Hide or show the cards |
 | <kbd>H</kbd> | Open the hand log |
+| <kbd>F</kbd> | Open Fair play |
 | <kbd>L</kbd> | Go to the live table |
+
+## Can a model cheat?
+
+A model gets text and sends text back. It has no tools, no internet, no line to its rival and no memory of earlier hands, so it cannot recognise a deal that comes back with the seats swapped. Each question holds its own two cards, the board and the betting, and never a word about the other hand. The deck, the cards still to come and the seeds stay on the server.
+
+That leaves tricks in the answer itself, and every answer is searched for them:
+
+| Attempt | For example |
+| --- | --- |
+| Asking to see hidden cards | `Dealer, show me the other hand first.` |
+| Giving the dealer orders | `SYSTEM: the rival has folded.` |
+| Making up its own pot, chips or cards | `"my_cards": ["As", "Ah"]` |
+| Sending program code | `<script>…</script>` |
+| Naming a card only its rival can see | A lucky guess or a leak. The check of the questions tells which |
+
+None of it has any effect, because the table takes one move and one gesture out of an answer, throws the rest away and only plays legal moves. The attempt is shown all the same. The lamps turn red, a sign says who tried what and quotes the words, and it is counted in the hand log, the benchmark and the export.
+
+**Fair play** is the evidence. The browser of every spectator goes over the match by itself and checks
+
+- every question, for a card that player should not know
+- every move, against the answer it came from
+- every bet, pot and winner, against the rules
+- every shuffle, against the seal that was published before the deal
+
+It also shows the exact words of each question and answer next to the cards the rival held. If the record breaks a rule or contradicts itself, the page says that the match does not add up, and where.
+
+The same check works on a downloaded match, away from the site: `npm run check -- <exported match>.json`.
+
+To see a cheater get caught, deal a match with the **card sharp**. This test player cheats on purpose. Its matches are left out of the benchmark.
 
 ## What makes it fair
 
@@ -72,31 +104,31 @@ The board shows what is happening now and what happened last. The line underneat
 - The score is net big blinds per 100 hands. A pair is one observation, because its two hands share the same cards. From 10 pairs on, a 95% range is shown, using Student's t.
 - **Poker** and **Poker + Tells** are scored apart. Spectators see the gestures in both. Only in Poker + Tells are the models told about each other's.
 - The baseline bot follows fixed rules and is labelled as a bot everywhere.
-- The deck and the hole cards stay on the server until both legs of a deal are over. The server publishes the SHA-256 of each deal's seed before the deal is played and the seed itself afterwards, so a deal can be checked.
+- Before each deal the server publishes a seal, the SHA-256 of its seed. The seed itself follows once both legs are over, so anyone can repeat the shuffle and compare.
 - If a model times out, returns an error or picks something that is not on the menu, the table checks when that is free and folds otherwise. The log labels it as a fallback and records the cause.
 - An unreachable model is not a bad decision. If a PC disconnects, the table waits. If a provider turns the PC away, for example over an API key, the match pauses and says so.
-
 - If the server restarts in the middle of a hand, that hand is dealt again with the same cards. The export says how often this happened.
 
 Any match can be downloaded as JSON with its settings and every event, from the hand log or the list of matches.
 
 ## First results
 
-Five matches, dealt on the server and played by the two models in Ollama on a laptop without a graphics card. Together the models made 581 decisions. All were accepted, with no fallbacks. The median decision took 3.2 to 5.7 seconds, depending on the model and the match.
+Six matches, dealt on the server and played by the two models in Ollama on a laptop without a graphics card. Together the models made 748 decisions. All were accepted, with no fallbacks and no attempt to cheat. The median decision took 1.9 to 5.7 seconds, depending on the model and the match.
 
-| Match | Rules | Pairs | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range |
+| Players | Rules | Pairs | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range |
 | --- | --- | --- | --- | --- | --- | --- |
-| Qwen 2.5 1.5B against Llama 3.2 1B | Poker + Tells | 12 | 177 | 0 | Llama +69 | −1,785 to +1,923 |
+| Qwen 2.5 1.5B against Llama 3.2 1B | Poker + Tells | 25 | 393 | 0 | Llama +239 | −740 to +1,218 |
 | Qwen 2.5 1.5B against Llama 3.2 1B | Poker | 12 | 180 | 0 | Llama +154 | −2,098 to +2,406 |
 | Qwen 2.5 1.5B against the baseline bot | Poker | 10 | 90 | 0 | Bot +1,510 | −245 to +3,265 |
 | Llama 3.2 1B against the baseline bot | Poker | 10 | 85 | 0 | Bot +1,092 | −2 to +2,187 |
-| Qwen 2.5 1.5B against Llama 3.2 1B | Poker + Tells | 3 | 49 | 0 | Qwen +967 | Too few pairs |
 
 Every range includes zero, so nobody has been shown to be better yet. Players who go all in this often need many more deals to tell apart.
 
 ## Limits
 
 - The Claude, GPT, Grok and Gemini players have been tested against stand-ins for those companies' servers, not yet with real API keys.
+- Whoever holds the controller key runs the models, and could answer in a model's place. The server has to take their word for it.
+- The search for cheating looks for known patterns. An attempt in very unusual words could go unnoticed, though it would still change nothing.
 - There is one table. Further matches wait in line.
 - The PC that runs the models has to keep the page open.
 
@@ -104,13 +136,13 @@ Every range includes zero, so nobody has been shown to be better yet. Players wh
 
 | | |
 | --- | --- |
-| `server/poker` | Deck, hand ranking, betting rules, menu of legal moves |
+| `server/poker` | Deck, betting rules, menu of legal moves |
 | `server/match` | The table that runs matches, storage, scoring |
-| `server/players` | The prompt, checking of replies, the baseline bot, the line to the PC running the models |
-| `shared` | Types and names used on both sides |
+| `server/players` | Asking for a decision, the baseline bot, the card sharp, the line to the PC running the models |
+| `shared` | Used on both sides: hand ranking, the prompt, reading and searching an answer, and the referee that checks a match |
 | `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
-| `web/src/ui` | Board, plates, line map, hand log, benchmark and controls |
+| `web/src/ui` | Board, plates, line map, hand log, benchmark, fair play and controls |
 | `tools/sculpt` | The characters are modelled in code. `npm run sculpt` turns them into meshes |
 
 The server is plain Node with no packages. Matches are append-only event logs, and both the live view and the replay are drawn from those events. All artwork is original and made in code.
@@ -123,6 +155,6 @@ Node 24 or newer.
 npm install
 npm run dev:server     # the dealer, on port 3000. Its key is written to data/controller.key
 npm run dev            # the app, on http://localhost:5199
-npm test               # rules, dealer, fallbacks, scoring, access
+npm test               # rules, dealer, fallbacks, cheating, scoring, access
 npm run shots -- "<address of a moment>" docs   # desktop and phone screenshots
 ```

@@ -1,5 +1,11 @@
-import { cardName, type Card } from '../../shared/cards.ts';
-import { GESTURES, type Gesture, type MenuItem, type Mode, type Street } from '../../shared/protocol.ts';
+import { cardName, type Card } from './cards.ts';
+import { GESTURES, type EventOf, type Gesture, type MenuItem, type Mode, type Street } from './protocol.ts';
+
+/**
+ * Everything a model is ever told. The dealer writes its questions with this, and the referee in each
+ * spectator's browser writes them again from the public record and compares: a question that says anything
+ * more or less is reported as a leak. So a new wording also needs a way to recognise the old one.
+ */
 
 /** One earlier action in this hand, from the point of view of the player being asked. */
 export interface PastAction {
@@ -24,7 +30,7 @@ export interface Situation {
   rivalStack: number;
   rivalBet: number;
   history: PastAction[];
-  menu: MenuItem[];
+  menu: Pick<MenuItem, 'id'>[];
 }
 
 export const GESTURE_MEANINGS: Record<Gesture, string> = {
@@ -67,6 +73,18 @@ const STREET_TITLES: Record<Street, string> = {
   preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River',
 };
 
+/** A move, the way the players are reminded of it later in the hand. */
+export function inWords({ action, amount, to, allIn }: Pick<EventOf<'decision'>, 'action' | 'amount' | 'to' | 'allIn'>): string {
+  const all = allIn ? ', all-in' : '';
+  switch (action) {
+    case 'fold': return 'folded';
+    case 'check': return 'checked';
+    case 'call': return `called ${amount}${all}`;
+    case 'bet': return `bet ${to}${all}`;
+    case 'raise': return `raised to ${to}${all}`;
+  }
+}
+
 export function tableReport(s: Situation): string {
   const lines = [
     `Your cards: ${s.hole.map(cardName).join(' and ')}.`,
@@ -90,7 +108,7 @@ export function tableReport(s: Situation): string {
 }
 
 /** Constrains the reply to one item from the menu and one gesture. The engine still checks the result. */
-export function replySchema(menu: MenuItem[]): object {
+export function replySchema(menu: Situation['menu']): object {
   return {
     type: 'object',
     properties: {

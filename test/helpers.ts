@@ -38,7 +38,7 @@ export class FakeEngine implements Engine {
   }
 }
 
-const quiet: TableHooks = { onEvent() {}, onReveal() {}, onStatus() {} };
+const quiet: TableHooks = { onEvent() {}, onExchange() {}, onReveal() {}, onStatus() {} };
 
 export function open(dir: string, engine: Engine = new FakeEngine(), hooks: Partial<TableHooks> = {}) {
   const store = new MatchStore(dir);

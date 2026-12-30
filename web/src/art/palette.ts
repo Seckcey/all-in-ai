@@ -25,6 +25,7 @@ const PLAYER_COLOURS: Record<Character, string> = {
   quail: '#1f4fa8',
   llama: '#c97b12',
   suitcase: '#4f7a3a',
+  sharp: '#5a2733',
   fox: '#b9502e',
   badger: '#0b7f77',
   raven: '#6f4bb3',

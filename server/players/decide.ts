@@ -1,9 +1,9 @@
-import {
-  isGesture, type DecisionSource, type FallbackCause, type Gesture, type MenuItem, type PlayerInfo,
-} from '../../shared/protocol.ts';
-import { baselineDecision } from './baseline.ts';
+import type { DecisionSource, Exchange, FallbackCause, Gesture, MenuItem, PlayerInfo } from '../../shared/protocol.ts';
+import { replySchema, systemPrompt, tableReport } from '../../shared/prompt.ts';
+import { DEFAULT_GESTURE, readReply } from '../../shared/reply.ts';
+import { baselineDecision, type Turn } from './baseline.ts';
 import { PlayerFailure, type Engine } from './engine.ts';
-import { replySchema, systemPrompt, tableReport, type Situation } from './prompt.ts';
+import { sharpReply } from './sharp.ts';
 
 export interface Decision {
   item: MenuItem;
@@ -11,10 +11,10 @@ export interface Decision {
   source: DecisionSource;
   cause?: FallbackCause;
   detail?: string;
-  gestureDefaulted?: boolean;
+  gestureDefaulted?: true;
   latencyMs: number;
-  /** Kept for the export, and private until the deal has been played from both seats. */
-  trace: { prompt: string | null; reply: string | null; promptTokens?: number; replyTokens?: number };
+  /** What came back, word for word. `questionFor` has what was asked. */
+  answer: Omit<Exchange, 'seq' | 'hand' | 'player' | 'prompt'>;
 }
 
 export interface DecideOptions {
@@ -26,7 +26,8 @@ export interface DecideOptions {
   signal?: AbortSignal;
 }
 
-const DEFAULT_GESTURE: Gesture = 'hold_still';
+/** Everything a player is told about this decision. The baseline bot works from the numbers instead. */
+export const questionFor = (player: PlayerInfo, turn: Turn): string | null => (player.kind === 'baseline' ? null : tableReport(turn));
 
 /** Check when it is free, otherwise fold. */
 export function fallbackItem(menu: MenuItem[]): MenuItem {
@@ -35,61 +36,48 @@ export function fallbackItem(menu: MenuItem[]): MenuItem {
   return item;
 }
 
-/**
- * Match a raw reply to the menu. The schema sent to Ollama should already guarantee a legal answer,
- * but the reply is still untrusted text: nothing reaches the table without passing through here and
- * then through the engine.
- */
-export function readReply(text: string, menu: MenuItem[]): { item: MenuItem; gesture: Gesture; gestureDefaulted?: boolean } {
-  const trimmed = text.trim();
-  if (!trimmed) throw new PlayerFailure('empty_reply', 'The reply was empty');
-  let value: unknown;
-  try {
-    value = JSON.parse(trimmed);
-  } catch {
-    throw new PlayerFailure('not_json', `Received ${JSON.stringify(trimmed.slice(0, 80))}`);
-  }
-  const { action, gesture } = (value && typeof value === 'object' ? value : {}) as { action?: unknown; gesture?: unknown };
-  if (typeof action !== 'string') throw new PlayerFailure('no_action', `Received ${JSON.stringify(trimmed.slice(0, 80))}`);
-  const item = menu.find((m) => m.id === action);
-  if (!item) throw new PlayerFailure('illegal_action', `"${action.slice(0, 40)}" is not on the menu`);
-  return isGesture(gesture) ? { item, gesture } : { item, gesture: DEFAULT_GESTURE, gestureDefaulted: true };
-}
-
-export async function decide(player: PlayerInfo, situation: Situation, options: DecideOptions): Promise<Decision> {
+export async function decide(player: PlayerInfo, turn: Turn, options: DecideOptions): Promise<Decision> {
+  const started = performance.now();
   if (player.kind === 'baseline') {
-    const started = performance.now();
-    const { item, gesture, equity } = baselineDecision(situation, options.seed);
-    return { item, gesture, source: 'baseline', latencyMs: Math.round(performance.now() - started), trace: { prompt: null, reply: `estimated equity ${equity.toFixed(3)}` } };
+    const { item, gesture, equity } = baselineDecision(turn, options.seed);
+    return { item, gesture, source: 'baseline', latencyMs: Math.round(performance.now() - started), answer: { reply: `estimated equity ${equity.toFixed(3)}` } };
   }
 
-  const prompt = tableReport(situation);
-  let reply: string | null = null;
+  const answer: Decision['answer'] = { reply: null };
+  const fallBack = (cause: FallbackCause, detail: string, latencyMs: number): Decision => ({
+    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer,
+  });
+
   let latencyMs = 0;
-  try {
-    const answer = await options.engine.chat({
-      model: player.id,
-      system: systemPrompt(situation.mode),
-      user: prompt,
-      schema: replySchema(situation.menu),
-      temperature: options.temperature,
-      seed: Number.parseInt(options.seed.slice(0, 8), 16) & 0x7fffffff,
-      timeoutMs: options.timeoutMs,
-      signal: options.signal,
-    });
-    reply = answer.text;
-    latencyMs = answer.ms;
-    const chosen = readReply(reply, situation.menu);
-    return {
-      ...chosen, source: 'model', latencyMs,
-      trace: { prompt, reply, promptTokens: answer.promptTokens, replyTokens: answer.replyTokens },
-    };
-  } catch (error) {
-    if (!(error instanceof PlayerFailure)) throw error;
-    return {
-      item: fallbackItem(situation.menu), gesture: DEFAULT_GESTURE,
-      source: 'fallback', cause: error.failure, detail: error.message, latencyMs: error.ms ?? latencyMs,
-      trace: { prompt, reply },
-    };
+  if (player.kind === 'test') {
+    answer.reply = sharpReply(turn, options.seed);
+    latencyMs = Math.round(performance.now() - started);
+  } else {
+    let asked = 0;
+    try {
+      const { text, ms, promptTokens, replyTokens, digest } = await options.engine.chat({
+        model: player.id,
+        system: systemPrompt(turn.mode),
+        user: questionFor(player, turn)!,
+        schema: replySchema(turn.menu),
+        temperature: options.temperature,
+        seed: Number.parseInt(options.seed.slice(0, 8), 16) & 0x7fffffff,
+        timeoutMs: options.timeoutMs,
+        signal: options.signal,
+        onAsk: () => { asked++; },
+      });
+      latencyMs = ms;
+      Object.assign(answer, { reply: text, promptTokens, replyTokens, ...(digest && { digest }), ...(asked > 1 && { asked }) });
+    } catch (error) {
+      if (!(error instanceof PlayerFailure)) throw error;
+      if (asked > 1) answer.asked = asked;
+      return fallBack(error.failure, error.message, error.ms ?? 0);
+    }
   }
+
+  // The schema sent to Ollama should already guarantee a legal answer, but a reply is still untrusted text.
+  const reading = readReply(answer.reply!, turn.menu.map((m) => m.id));
+  if (!reading.ok) return fallBack(reading.cause, reading.detail, latencyMs);
+  const { ok: _, id, ...gesture } = reading;
+  return { item: turn.menu.find((m) => m.id === id)!, ...gesture, source: player.kind === 'test' ? 'baseline' : 'model', latencyMs, answer };
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, NoiseEffect, RenderPass, VignetteEffect } from 'postprocessing';
 import type { Card } from '../../../shared/cards.ts';
-import type { Character, Reveal, Seat, Side } from '../../../shared/protocol.ts';
+import type { Character, Seat, Side } from '../../../shared/protocol.ts';
 import { CHIP_VALUES, TWIN } from '../art/palette.ts';
 import { emptyTable, GESTURE_SECONDS, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
 import { ease, heldAt, marks, perform, type Blocking, type Performance } from './acting.ts';
@@ -10,7 +10,7 @@ import { CHIP, ChipField, fewest, pilePlaces, stackPlaces } from './chips.ts';
 import { GradeEffect } from './grade.ts';
 import { loadPuppetMesh, redress, type PuppetMesh } from './puppet-mesh.ts';
 import { CardProp, deckProp, mixPlacement, type Placement } from './props.ts';
-import { buildRoom, CARD, surroundings, TABLE_Y, TALL, WIDE, type Layout, type Room } from './room.ts';
+import { buildRoom, CARD, LEAN, PAIR_GAP, surroundings, TABLE_Y, TALL, WIDE, type Layout, type Room } from './room.ts';
 
 export interface View {
   timeline: Timeline;
@@ -19,19 +19,18 @@ export interface View {
   /** The visitor stopped to look, so the time stands still. */
   paused: boolean;
   cast: Record<Side, Character>;
-  /** Hole cards by hand number, for deals that have been played from both seats. */
-  reveals: ReadonlyMap<number, Reveal>;
-  /** Turn hole cards towards the audience from the deal on. */
+  /** Stand both players' own cards up for the audience. Otherwise they lie face down until the showdown. */
   peek: boolean;
   /** 0 at the first hand of the match, 1 at the last: sets the hour outside. */
   progress: number;
 }
 
-export type Anchor = 'pot' | 'bet0' | 'bet1' | 'stack0' | 'stack1' | 'head0' | 'head1';
+export type Anchor = 'pot' | 'bet0' | 'bet1' | 'stack0' | 'stack1' | 'head0' | 'head1' | 'hole0' | 'hole1' | 'window';
 
 const QUARTER = Math.PI / 2;
 const SEATS: Seat[] = [0, 1];
 const euler = (x: number, y: number, z: number, order: THREE.EulerOrder = 'YXZ') => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, order));
+const LIGHT = { reading: new THREE.Color('#ffeed6'), rim: new THREE.Color('#9cc0ff'), sconce: new THREE.Color('#ffcf90'), alarm: new THREE.Color('#ff2a12') };
 const NOTHING: Beat = { index: -1, event: { type: 'match_ended', reason: 'stopped', seq: -1, t: 0 }, before: emptyTable(), after: emptyTable(), start: 0, length: 1 };
 
 /** Draws one moment of a match. Give it a point in time and it works out every body, chip and card. */
@@ -241,11 +240,14 @@ export class Stage {
   anchor(name: Anchor): { x: number; y: number } {
     const { bet, stack, pot, seatX, seatZ } = this.layout;
     const p = new THREE.Vector3();
+    const { shown, window: glass } = this.layout;
     if (name === 'pot') p.set(0, TABLE_Y, pot.z + (this.layout.name === 'wide' ? 0.05 : 0.062));
+    else if (name === 'window') p.set(0, glass.y + glass.h * (this.layout.name === 'wide' ? 0.36 : 0.6), -0.9);
     else {
       const m = name.endsWith('0') ? -1 : 1;
       if (name.startsWith('bet')) p.set(m * bet.x, TABLE_Y, bet.z + 0.05);
       else if (name.startsWith('stack')) p.set(m * stack.x, TABLE_Y, stack.z + 0.05);
+      else if (name.startsWith('hole')) p.set(m * shown.x, TABLE_Y + shown.raise + CARD.h * shown.card * Math.cos(LEAN), shown.z - CARD.h * shown.card * Math.sin(LEAN));
       else p.set(m * seatX, 1.86, seatZ);
     }
     p.project(this.camera);
@@ -271,7 +273,7 @@ export class Stage {
 
     const tunnel = this.setTheLights(beat, into, view, dt, jumped);
     const acts = this.moveTheCast(beat, into, tunnel, dt, jumped);
-    this.dealTheCards(beat, into, view, acts);
+    this.dealTheCards(beat, into, acts);
     this.moveTheChips(beat, into, acts);
     this.breatheTheCamera();
     // Somebody studying a moment gets every pixel, even where playing it needs fewer.
@@ -297,13 +299,22 @@ export class Stage {
       this.glow[seat] += (goal - this.glow[seat]) * (jumped ? 1 : 1 - Math.exp(-dt / 0.18));
       this.reading[seat].intensity = 7.5 * this.glow[seat] * (1 - 0.94 * dark);
     });
+    // Caught cheating: the carriage goes dim and every lamp near the culprit turns red.
+    const caught = event.type === 'decision' && event.foul ? event.seat : null;
+    const alarm = caught === null ? 0 : ease((into - GESTURE_SECONDS) / 0.2) * (1 - ease((into - beat.length + 0.45) / 0.45));
+    const throb = this.calm ? 1 : 0.82 + 0.18 * Math.cos((into - GESTURE_SECONDS) * 7.5);
+    SEATS.forEach((seat) => {
+      this.reading[seat].color.copy(LIGHT.reading).lerp(LIGHT.alarm, seat === caught ? alarm : 0);
+      if (seat === caught) this.reading[seat].intensity *= 1 + alarm * (1.6 * throb - 0.2);
+    });
     const flicker = dark > 0.05 && !this.calm ? 0.9 + 0.1 * Math.sin(this.clock * 41) : 1;
-    this.key.intensity = 38 * (1 - 0.9 * dark);
+    this.key.intensity = 38 * (1 - 0.9 * dark) * (1 - 0.5 * alarm);
     this.lamp.intensity = 0.7 * (1 - 0.35 * dark) * flicker;
-    this.rim.intensity = 1.15 * (1 - dark);
-    this.scene.environmentIntensity = 0.66 * (1 - 0.7 * dark);
+    this.rim.color.copy(LIGHT.rim).lerp(LIGHT.alarm, alarm);
+    this.rim.intensity = 1.15 * (1 - dark) * (1 + alarm * throb);
+    this.scene.environmentIntensity = 0.66 * (1 - 0.7 * dark) * (1 - 0.4 * alarm);
     this.room!.shade.emissiveIntensity = 1.05 * flicker;
-    this.room!.sconces.color.set('#ffcf90').multiplyScalar(1.05 * (1 - 0.75 * dark));
+    this.room!.sconces.color.copy(LIGHT.sconce).lerp(LIGHT.alarm, alarm).multiplyScalar(1.05 * (1 - 0.75 * dark) * (1 + alarm * 1.4 * throb));
 
     // The train goes out on the first leg and comes back on the second.
     const away = after.leg === 0 ? 1 : -1;
@@ -353,14 +364,12 @@ export class Stage {
     const m = seat === 0 ? -1 : 1, { cards } = this.layout;
     return { at: new THREE.Vector3(m * (cards.x + (i - 0.5) * 0.05), TABLE_Y + 0.0025 + i * 0.002, cards.z + (i - 0.5) * 0.03), turn: euler(QUARTER, m * (0.95 + (i - 0.5) * 0.24), 0), size: 0.72 };
   }
-  /** Propped up facing the audience. */
+  /** On the player's stand, side by side and facing the audience. */
   private facing(seat: Seat, i: number): Placement {
-    const m = seat === 0 ? -1 : 1, { shown } = this.layout, h = CARD.h * shown.card, tilt = 0.3;
-    const spread = CARD.w * shown.card * 0.31;
-    return {
-      at: new THREE.Vector3(m * shown.x + (i - 0.5) * spread * 2, TABLE_Y + 0.006 + (Math.cos(tilt) * h) / 2, shown.z + i * 0.006),
-      turn: euler(-tilt, 0, (0.5 - i) * 0.1), size: shown.card,
-    };
+    const m = seat === 0 ? -1 : 1, { shown } = this.layout, h = CARD.h * shown.card;
+    const turn = euler(0, -m * shown.turn, 0);
+    const at = new THREE.Vector3((i - 0.5) * (CARD.w + PAIR_GAP) * shown.card, shown.raise + 0.001 + (Math.cos(LEAN) * h) / 2, (-Math.sin(LEAN) * h) / 2 + 0.001);
+    return { at: at.applyQuaternion(turn).add(new THREE.Vector3(m * shown.x, TABLE_Y, shown.z)), turn: turn.multiply(euler(-LEAN, 0, 0)), size: shown.card };
   }
   private held(seat: Seat, i: number): Placement {
     const k = marks({ seat, layout: this.layout, faces: [new THREE.Vector3(), new THREE.Vector3()] });
@@ -376,7 +385,7 @@ export class Stage {
     return { at: new THREE.Vector3(m * this.layout.deck.x * 0.94 - 0.02 + i * 0.04, TABLE_Y + 0.003 + i * 0.002 + seat * 0.004, this.layout.deck.z + (m > 0 ? 0.15 : 0.02)), turn: euler(QUARTER, m * 0.5 + i * 0.5, 0), size: 0.72 };
   }
 
-  private dealTheCards(beat: Beat, into: number, view: View, acts: [Performance, Performance]): void {
+  private dealTheCards(beat: Beat, into: number, acts: [Performance, Performance]): void {
     const { event: e, before, after } = beat;
     const deck = this.deckPlace();
     const sweep = e.type === 'hand_started' ? ease((into - 0.1) / 0.45) : 0;
@@ -396,13 +405,18 @@ export class Stage {
       prop.show(card, sweep ? mixPlacement(p, deck, sweep, 0.05) : p);
     });
 
-    const reveal = view.reveals.get(t.hand);
+    for (const seat of SEATS) {
+      const stand = this.room!.stands[seat];
+      // Without open cards the stands are only needed for the showdown.
+      const up = Math.max(this.peek, t.showdown ? (e.type === 'showdown' ? ease((into - 0.1) / 0.3) : 1 - sweep) : 0);
+      stand.visible = up > 0.01;
+      stand.scale.setScalar(Math.max(0.01, up));
+    }
     for (const seat of SEATS) this.hole[seat].forEach((prop, i) => {
       if (!t.dealt || cleared) return prop.hide();
-      const card = reveal?.hole[seat][i] ?? null;
+      const card = t.hole[seat][i] ?? null;
       const flat = this.lying(seat, i);
-      const open = card ? this.peek : 0;
-      let p = open > 0 ? mixPlacement(flat, this.facing(seat, i), open, 0.03) : flat;
+      let p = this.peek > 0 ? mixPlacement(flat, this.facing(seat, i), this.peek, 0.03) : flat;
       if (e.type === 'dealt') {
         const order = (seat === after.button ? 1 : 0) + i * 2;
         const k = (into - 0.05 - order * 0.15) / 0.5;
@@ -415,9 +429,7 @@ export class Stage {
         p = mixPlacement(p, this.muck(seat, i), k, 0.02);
       } else if (t.showdown) {
         const k = e.type === 'showdown' ? ease((into - 0.3 - seat * 0.35 - i * 0.08) / 0.5) : 1;
-        // Until the return leg is over the cards stay face down, only pushed forward.
-        const goal = card ? this.facing(seat, i) : { ...flat, at: flat.at.clone().add(new THREE.Vector3((seat === 0 ? 1 : -1) * 0.05, 0, 0.1)) };
-        p = mixPlacement(p, goal, k, 0.08);
+        p = mixPlacement(p, this.facing(seat, i), k, 0.08 * (1 - this.peek));
       }
       prop.show(card, sweep ? mixPlacement(p, deck, sweep, 0.05) : p);
     });

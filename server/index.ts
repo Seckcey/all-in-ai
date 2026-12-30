@@ -14,6 +14,7 @@ const engine = new EngineRoom(announce);
 
 const table = new Table(store, engine, {
   onEvent: (match, event) => broadcast.send({ type: 'event', match: match.id, event }),
+  onExchange: (match, exchange) => broadcast.send({ type: 'exchange', match: match.id, exchange }),
   onReveal: (match, deal) => broadcast.send({ type: 'reveal', match: match.id, reveals: match.reveals(deal) }),
   onStatus: announce,
 });
@@ -25,7 +26,7 @@ function status(): ServerStatus {
     current: table.currentMatch?.id ?? null,
     engine: { online: engine.online, stalled: engine.stalled, trouble: table.trouble },
     models: Object.fromEntries(PLAYERS.map((p) => [
-      p.id, p.kind === 'baseline' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown',
+      p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown',
     ])),
   };
 }

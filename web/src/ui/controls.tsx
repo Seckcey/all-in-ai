@@ -1,7 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { MODE_LABELS, MODES, type MatchSummary, type Mode, type Pace } from '../../../shared/protocol.ts';
-import { BASELINE_ID, HOSTED, HOSTED_PROVIDERS, playerById, PLAYERS, type HostedProvider } from '../../../shared/players.ts';
+import { HOSTED, HOSTED_PROVIDERS, isTest, playerById, PLAYERS, type HostedProvider } from '../../../shared/players.ts';
 import { control, controller, lock, unlock } from '../control.ts';
 import { accounts, addKey, look, mishap, offered, ollama, removeKey, running, start, stop, thinking } from '../engine/engine.ts';
 import { keep, recall } from '../engine/keep.ts';
@@ -201,9 +201,10 @@ function NewMatch() {
   }, [online, here]);
 
   const s = setup.value;
-  const missing = [s.a, s.b].filter((id) => id !== BASELINE_ID && !able.value.includes(id));
-  const why = !online ? 'First let a PC run the models, above.'
-    : s.a === s.b ? 'Pick two different players.'
+  const models = [s.a, s.b].filter((id) => playerById(id).kind === 'model');
+  const missing = models.filter((id) => !able.value.includes(id));
+  const why = s.a === s.b ? 'Pick two different players.'
+    : models.length && !online ? 'First let a PC run the models, above.'
     : missing.length ? `The PC running the models cannot use ${playerById(missing[0]).name}.`
     : '';
   const deal = async () => {
@@ -243,7 +244,7 @@ function NewMatch() {
         </div>
       </details>
       <button type="submit" class="go" disabled={!!why || dealing}>{current.value ? 'Play this next' : 'Deal the first hand'}</button>
-      {why && <p class="note">{why}</p>}
+      {why ? <p class="note">{why}</p> : isTest({ A: s.a, B: s.b }) && <p class="note">The card sharp is there to be caught. Its matches are left out of the benchmark.</p>}
     </form>
   );
 }
@@ -254,14 +255,14 @@ function Player({ label, value, onChange }: { label: string; value: string; onCh
   const list = able.value;
   const hosted = HOSTED_PROVIDERS.map((p) => ({ p, ids: list.filter((id) => id.startsWith(`${p}/`)) })).filter((g) => g.ids.length);
   // A player picked earlier stays in the list even when its key is gone, so nothing changes silently.
-  const known = value === BASELINE_ID || HOUSE_MODELS.includes(value) || list.includes(value);
+  const known = playerById(value).kind !== 'model' || HOUSE_MODELS.includes(value) || list.includes(value);
   return (
     <label class="field"><span>{label}</span>
       <select value={value} onChange={(e) => onChange(e.currentTarget.value)}>
         {!known && <option value={value}>{playerById(value).name}</option>}
         <optgroup label="In Ollama">{PLAYERS.filter((p) => p.provider === 'ollama').map((p) => <option key={p.id} value={p.id}>{p.name} {p.detail}</option>)}</optgroup>
         {hosted.map(({ p, ids }) => <optgroup key={p} label={`${HOSTED[p].brand}, by ${HOSTED[p].company}`}>{ids.map((id) => <option key={id} value={id}>{id.slice(p.length + 1)}</option>)}</optgroup>)}
-        <optgroup label="Not a model"><option value={BASELINE_ID}>{playerById(BASELINE_ID).name}</option></optgroup>
+        <optgroup label="Not a model">{PLAYERS.filter((p) => p.kind !== 'model').map((p) => <option key={p.id} value={p.id}>{p.name}{p.kind === 'test' ? ' (cheats)' : ''}</option>)}</optgroup>
       </select>
     </label>
   );

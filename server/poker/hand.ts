@@ -1,7 +1,7 @@
 import type { Card } from '../../shared/cards.ts';
 import type { Action, ActionKind, Seat, ShownHand, Street } from '../../shared/protocol.ts';
 import type { Deal } from './deck.ts';
-import { evaluate } from './evaluate.ts';
+import { evaluate } from '../../shared/evaluate.ts';
 
 export interface Legal {
   canFold: boolean;

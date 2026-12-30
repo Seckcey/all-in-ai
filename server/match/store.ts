@@ -1,12 +1,13 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Card } from '../../shared/cards.ts';
+import { systemPrompt } from '../../shared/prompt.ts';
 import type {
-  MatchDocument, MatchEvent, MatchSettings, MatchStatus, MatchSummary, Reveal, ShownHand,
+  Exchange, MatchDocument, MatchEvent, MatchSettings, MatchStatus, MatchSummary, Reveal, ShownHand,
 } from '../../shared/protocol.ts';
 import { closeLedger, readLedger, score } from './benchmark.ts';
 
-/** What the server knows about a hand and nobody else does until the deal has been played twice. */
+/** What opens the seal on a hand's deck. It stays here until the deal has been played twice. */
 export interface HandSecret {
   hand: number;
   dealSeed: string;
@@ -14,23 +15,12 @@ export interface HandSecret {
   shown: [ShownHand, ShownHand] | null;
 }
 
-/** The exact words exchanged with a model. They contain hole cards, so they are as secret as the cards. */
-export interface DecisionTrace {
-  seq: number;
-  hand: number;
-  player: string;
-  prompt: string | null;
-  reply: string | null;
-  promptTokens?: number;
-  replyTokens?: number;
-}
-
 type Line =
   | { k: 'match'; id: string; number: number; seed: string; settings: MatchSettings; createdAt: string }
   | { k: 'status'; status: MatchStatus; at: string }
   | { k: 'event'; e: MatchEvent }
   | { k: 'secret'; s: HandSecret }
-  | { k: 'trace'; t: DecisionTrace }
+  | { k: 'trace'; t: Exchange }
   /** A hand interrupted by a restart: forget everything from this event on and deal it again. */
   | { k: 'void'; from: number };
 
@@ -46,6 +36,7 @@ export class MatchRecord {
   events: MatchEvent[] = [];
   voidedHands = 0;
   private readonly secrets = new Map<number, HandSecret>();
+  private readonly exchanges = new Map<number, Exchange>();
   private readonly file: string;
   private cachedSummary: { key: string; value: MatchSummary } | null = null;
 
@@ -68,7 +59,20 @@ export class MatchRecord {
       if (line.k === 'match') record = new MatchRecord(file, line);
       else record?.apply(line);
     }
+    record?.openHands();
     return record;
+  }
+
+  /** Early matches kept both hands out of the events. Put them back in, so every match reads the same. */
+  private openHands(): void {
+    let hand = -1;
+    this.events = this.events.map((e) => {
+      if (e.type === 'hand_started') hand = e.hand;
+      const secret = this.secrets.get(hand);
+      if (e.type === 'dealt') return { ...e, hole: e.hole ?? secret?.hole ?? [[], []] };
+      if (e.type === 'showdown' && !e.shown && secret?.shown) return { ...e, shown: secret.shown };
+      return e;
+    });
   }
 
   private write(line: Line): void {
@@ -86,9 +90,10 @@ export class MatchRecord {
       case 'secret': this.secrets.set(line.s.hand, line.s); break;
       case 'void':
         this.events = this.events.filter((e) => e.seq < line.from);
+        for (const seq of [...this.exchanges.keys()]) if (seq >= line.from) this.exchanges.delete(seq);
         this.voidedHands++;
         break;
-      case 'trace': break;
+      case 'trace': this.exchanges.set(line.t.seq, line.t); break;
     }
   }
 
@@ -108,8 +113,10 @@ export class MatchRecord {
     this.secrets.set(secret.hand, secret);
   }
 
-  trace(trace: DecisionTrace): void {
-    this.write({ k: 'trace', t: trace });
+  /** What a player was asked and, once it is done, what it said. A question without an answer is not kept. */
+  note(exchange: Exchange, done: boolean): void {
+    if (done) this.write({ k: 'trace', t: exchange });
+    this.exchanges.set(exchange.seq, exchange);
   }
 
   /** Drop an unfinished hand so it can be dealt again from the top. Returns the next hand to play. */
@@ -134,9 +141,9 @@ export class MatchRecord {
     return this.status === 'finished' || this.status === 'stopped';
   }
 
-  /** Deals whose two legs are both complete: the only ones that may ever be shown. */
+  /** Deals that will not be played again. Opening any other would give away the rest of its deck. */
   private openDeals(): Set<number> {
-    return new Set(this.events.flatMap((e) => (e.type === 'pair_ended' ? [e.deal] : [])));
+    return new Set(this.events.flatMap((e) => (e.type === 'pair_ended' || (this.isOver && e.type === 'hand_started') ? [e.deal] : [])));
   }
 
   reveals(deal?: number): Reveal[] {
@@ -171,20 +178,18 @@ export class MatchRecord {
   }
 
   document(): MatchDocument {
-    return { summary: this.summary(), seed: this.publicSeed(), events: this.events, reveals: this.reveals() };
+    return {
+      summary: this.summary(), seed: this.publicSeed(), events: this.events, reveals: this.reveals(),
+      exchanges: [...this.exchanges.values()], briefing: systemPrompt(this.settings.mode),
+    };
   }
 
   export(): object {
-    const open = this.openDeals();
-    const kept = new Set(this.events.map((e) => e.seq));
-    const decisions = readFileSync(this.file, 'utf8').split('\n').filter((l) => l.startsWith('{"k":"trace"'))
-      .map((l) => (JSON.parse(l) as { t: DecisionTrace }).t)
-      .filter((t) => open.has(t.hand >> 1) && kept.has(t.seq));
     const summary = this.summary();
     return {
-      format: 'model-poker/match@1',
+      format: 'model-poker/match@2',
       exportedAt: new Date().toISOString(),
-      note: 'Hole cards, deal seeds and model transcripts appear only for deals that have been played from both seats.',
+      note: 'The seed of a deal appears once it has been played from both seats. "npm run check -- <this file>" goes over the whole match again.',
       match: { id: this.id, number: this.number, status: this.status, createdAt: this.createdAt, endedAt: this.endedAt },
       settings: { ...this.settings, seed: this.publicSeed() },
       result: {
@@ -192,10 +197,10 @@ export class MatchRecord {
         netBbPer100: { A: summary.netBbPer100, B: summary.netBbPer100 === null ? null : 0 - summary.netBbPer100 },
         range95ForA: summary.range, players: summary.tally,
       },
+      briefing: systemPrompt(this.settings.mode),
       events: this.events,
       reveals: this.reveals(),
-      // A repeated seq can only come from a voided hand; the last one written is the one that counted.
-      decisions: [...new Map(decisions.map((t) => [t.seq, t])).values()],
+      decisions: [...this.exchanges.values()].filter((x) => x.seq <= (this.events.at(-1)?.seq ?? -1)),
     };
   }
 }

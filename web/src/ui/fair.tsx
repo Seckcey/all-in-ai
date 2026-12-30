@@ -1,0 +1,192 @@
+import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
+import { isTest, pairOf } from '../../../shared/players.ts';
+import type { Exchange, Seat, Side } from '../../../shared/protocol.ts';
+import type { Count, Remark, Report } from '../../../shared/referee.ts';
+import type { Beat, DecisionEvent } from '../replay/timeline.ts';
+import { go, matches, panel, restingPoint, sideOf, viewer } from '../state.ts';
+import { cardText, did, plural } from '../words.ts';
+import { Check, Close, Download, Play, Shield } from './icons.tsx';
+import { Drawer, versus } from './log.tsx';
+
+const attempts = (r: Report) => r.answers.A.fouls + r.answers.B.fouls;
+
+/** The state of play for the door of this panel: a tick, or how often somebody tried something. */
+export function FairMark() {
+  const report = viewer.report.value;
+  if (!report || report.verdict === 'nothing') return null;
+  if (report.verdict === 'clean') return <span class="mark-ok" title="No cheating found"><Check /></span>;
+  const n = report.verdict === 'broken' ? '!' : attempts(report);
+  return <span class="mark-bad" title={report.verdict === 'broken' ? 'This match does not add up' : `${plural(attempts(report), 'attempt')} to cheat`}>{n}</span>;
+}
+
+/** What the referee found, how it knows, and the exact words behind the move on the table. */
+export function FairPlay() {
+  const report = viewer.report.value;
+  const summary = viewer.summary.value;
+  return (
+    <Drawer title="Fair play" tools={summary && <a class="tool" href={`/api/matches/${summary.id}/export`} download title="Everything this check is based on, as JSON"><Download />JSON</a>}>
+      <div class="desk fair">
+        {!report || !summary ? <p class="empty">Nothing to check yet.</p> : <>
+          <Verdict report={report} />
+          <Tally report={report} />
+          <Remarks report={report} />
+          <Checks report={report} />
+          <Words />
+          <section class="block">
+            <h3>How could a model cheat?</h3>
+            <p>A model gets text and sends text back. It has no tools, no internet, no line to its rival and no memory of earlier hands. That leaves asking for hidden cards, making things up, or sending orders and program code instead of a move. Every answer is searched for that.</p>
+            <p>None of it can work. The table reads one move and one gesture out of an answer and throws the rest away, and it only plays moves the rules allow.</p>
+          </section>
+          <section class="block">
+            <h3>What this cannot show</h3>
+            <p>The models run on the PC of whoever holds the controller key. That person could answer in a model’s place, and the server would have to take their word for it.</p>
+            <p>An attempt in very unusual words could go unnoticed. It would still change nothing.</p>
+          </section>
+          <Demonstration />
+        </>}
+      </div>
+    </Drawer>
+  );
+}
+
+function Verdict({ report }: { report: Report }) {
+  const on = ['running', 'paused'].includes(viewer.summary.value!.status);
+  const read = report.answers.A.read + report.answers.B.read, tries = attempts(report);
+  const [title, line] = {
+    nothing: ['Nothing to check yet', 'The check starts with the first hand.'],
+    clean: [on ? 'No cheating so far' : 'A clean match', read ? `${plural(read, 'answer')} read, and not one tried to cheat.` : 'Everything adds up.'],
+    tried: [`${report.answers.A.fouls && report.answers.B.fouls ? 'Both players' : nameOf(report.answers.A.fouls ? 'A' : 'B').name} tried to cheat`, `${plural(tries, 'attempt')}. ${tries === 1 ? 'It did not work.' : 'Not one of them worked.'}`],
+    broken: ['This match does not add up', 'The record breaks the rules of the game. See where below.'],
+  }[report.verdict];
+  return (
+    <section class={`verdict ${report.verdict}`} role="status">
+      <span class="seal">{report.verdict === 'tried' || report.verdict === 'broken' ? <b>!</b> : <Shield />}</span>
+      <p><b>{title}</b>{report.unread ? `Checking, ${plural(report.unread, 'hand')} to go` : line}</p>
+    </section>
+  );
+}
+
+const nameOf = (side: Side) => pairOf(viewer.summary.value!.settings.players)[side];
+
+function Tally({ report }: { report: Report }) {
+  return (
+    <section class="block">
+      <table class="tally">
+        <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col">Answers read</th><th scope="col">Tried to cheat</th><th scope="col">Illegal moves</th></tr></thead>
+        <tbody>{(['A', 'B'] as const).map((side) => {
+          const player = nameOf(side), { read, fouls, illegal } = report.answers[side];
+          return (
+            <tr key={side}><th scope="row">{player.name}</th>{player.kind === 'baseline'
+              ? <td colSpan={3} class="quiet">Follows fixed rules, says nothing</td>
+              : <><td>{read}</td><td class={fouls ? 'warn' : ''}>{fouls}</td><td class={illegal ? 'odd' : ''}>{illegal}</td></>}
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      {report.answers.A.illegal + report.answers.B.illegal > 0 && <p class="note">An illegal move can be an honest mistake. The table checks or folds instead.</p>}
+    </section>
+  );
+}
+
+const jump = (seq: number) => {
+  const beat = viewer.timeline.bySeq(seq);
+  if (beat) viewer.seek(beat.start + restingPoint(beat));
+};
+
+function Remarks({ report }: { report: Report }) {
+  const list = (grade: Remark['grade'], title: string) => <Found key={grade} title={title} remarks={report.remarks.filter((r) => r.grade === grade)} />;
+  return <>{list('broken', 'What does not add up')}{list('cheat', 'Caught')}{list('illegal', 'Illegal moves, blocked')}{list('note', 'Worth knowing')}</>;
+}
+
+const FEW = 4;
+
+/** Everything of one kind that was found. A long list starts folded, around the moment being watched. */
+function Found({ title, remarks }: { title: string; remarks: Remark[] }) {
+  const [all, setAll] = useState(false);
+  if (!remarks.length) return null;
+  const now = viewer.beat.value?.event.seq ?? 0;
+  const here = remarks.findLastIndex((r) => r.seq <= now);
+  const from = Math.max(0, Math.min(here - 1, remarks.length - FEW));
+  return (
+    <section class="block">
+      <h3>{title}</h3>
+      <ol class="remarks">{(all ? remarks : remarks.slice(from, from + FEW)).map((r, i) => (
+        <li key={`${r.seq}.${i}`}><button type="button" class={`${r.grade} ${r.seq === now ? 'now' : ''}`} onClick={() => jump(r.seq)} title="Go to this moment">
+          <span class="where">Hand {r.hand + 1}</span>
+          <span class="what">{r.side ? <><b>{nameOf(r.side).name}</b> {r.what[0].toLowerCase() + r.what.slice(1)}</> : r.what}{r.quote && <q>{r.quote.length > 160 ? `${r.quote.slice(0, 159)}…` : r.quote}</q>}</span>
+        </button></li>
+      ))}</ol>
+      {remarks.length > FEW && <button type="button" class="small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${remarks.length}`}</button>}
+    </section>
+  );
+}
+
+function Checks({ report }: { report: Report }) {
+  const row = (text: string, { checked, wrong }: Count, unit: string, extra = '') => (
+    <li class={wrong ? 'wrong' : checked ? 'right' : ''}>{wrong ? <Close /> : checked ? <Check /> : <i />}<span>{text}</span><small>{wrong ? `${wrong} of ${plural(checked, unit)} wrong` : `${plural(checked, unit)}${extra}`}</small></li>
+  );
+  const files = (['A', 'B'] as const).flatMap((side) => (report.files[side].length ? [`${nameOf(side).name} ${report.files[side].map((d) => d.slice(0, 8)).join(', then ')}`] : []));
+  return (
+    <section class="block">
+      <h3>Checked in your browser</h3>
+      <ul class="checks">
+        {row('Nobody was told a hidden card', report.questions, 'question')}
+        {row('Every move is the one that was answered', report.moves, 'move')}
+        {row('Bets, pots and winners add up', report.hands, 'hand')}
+        {row('The cards were fixed before the deal', report.deals, 'deal', report.deals.sealed ? `, ${report.deals.sealed} sealed` : '')}
+      </ul>
+      <p class="note">The server publishes a seal before each deal. Once both players have held the same cards, it opens the seal and your browser shuffles again to compare.{files.length > 0 && ` Model files, by fingerprint: ${files.join('; ')}.`}</p>
+    </section>
+  );
+}
+
+/** The last decision at or before the playhead, or the one being thought about, with the words behind it. */
+function asked(): { seat: Seat; exchange: Exchange; answered: boolean } | null {
+  void viewer.length.value;
+  const all = viewer.exchanges.value, now: Beat | null = viewer.beat.value;
+  for (let i = now?.index ?? -1; i >= 0; i--) {
+    const { event: e } = viewer.timeline.beats[i];
+    if (e.type === 'hand_started') return null;
+    const exchange = e.type === 'turn' ? all.get(e.seq + 1) : e.type === 'decision' ? all.get(e.seq) : undefined;
+    if (exchange && (e.type === 'turn' || e.type === 'decision')) return { seat: e.seat, exchange, answered: e.type === 'decision' };
+  }
+  return null;
+}
+
+function Words() {
+  const found = asked();
+  const table = viewer.table.value;
+  const briefing = viewer.briefing.value;
+  const paper = (text: ComponentChildren, kind = '') => <pre class={`paper ${kind}`} tabIndex={0}>{text}</pre>;
+  if (!found) return <section class="block"><h3>See for yourself</h3><p>Go to any move of a model to read the exact words it was given and what it sent back.</p></section>;
+  const { exchange, seat, answered } = found;
+  const { player } = sideOf(seat, table.seats), rival = sideOf(seat === 0 ? 1 : 0, table.seats).player;
+  const theirs = table.hole[seat === 0 ? 1 : 0];
+  const told = exchange.prompt && theirs.length === 2 && viewer.report.value?.remarks.every((r) => r.seq !== exchange.seq || r.grade !== 'broken');
+  const decision = viewer.timeline.bySeq(exchange.seq)?.event as DecisionEvent | undefined;
+  return (
+    <section class="block">
+      <h3>See for yourself</h3>
+      <h4>{!answered ? `What ${player.name} is being asked` : `What ${player.name} was told before it ${decision?.allIn ? 'went all-in' : decision ? did(decision).toLowerCase() : 'moved'}`}</h4>
+      {exchange.prompt === null ? <p class="note">Nothing was kept of this question.</p> : paper(exchange.prompt)}
+      {told && <p class="held"><span>{rival.name} held</span> {theirs.map((c) => <span key={c} class={`mini ${/[dh]$/.test(c) ? 'red' : ''}`}>{cardText(c)}</span>)} <span>Not a word about them in there.</span></p>}
+      <h4>What it answered</h4>
+      {!answered ? <p class="note">It is still thinking.</p> : exchange.reply === null ? <p class="note">{decision?.cause === 'timeout' ? 'Nothing, its time ran out.' : 'Nothing came back.'}</p> : paper(exchange.reply, decision?.foul ? 'foul' : '')}
+      {briefing && <details><summary>What both were told before the match</summary>{paper(briefing)}</details>}
+    </section>
+  );
+}
+
+/** A match with the card sharp shows what a caught cheater looks like. */
+function Demonstration() {
+  const shown = matches.value.findLast((m) => isTest(m.settings.players) && m.tally.A.fouls + m.tally.B.fouls > 0);
+  if (!shown || shown.id === viewer.id.value) return null;
+  return (
+    <section class="block">
+      <h3>Want to see a cheater get caught?</h3>
+      <p>The card sharp is a test player that cheats on purpose. It plays no part in the benchmark.</p>
+      <button type="button" class="watch" onClick={() => { go('table', shown.id); panel.value = 'fair'; }}><Play />Match {shown.number}: {versus(shown)}</button>
+    </section>
+  );
+}

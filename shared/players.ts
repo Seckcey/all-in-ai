@@ -1,13 +1,18 @@
 import type { PlayerId, PlayerInfo, Provider, Side } from './protocol.ts';
 
 export const BASELINE_ID = 'baseline';
+export const SHARP_ID = 'cardsharp';
 
 /** The house players. Anything a hosted provider offers can sit down as well, see `playerById`. */
 export const PLAYERS: readonly PlayerInfo[] = [
   { id: 'qwen2.5:1.5b', name: 'Qwen 2.5', detail: '1.5B', kind: 'model', provider: 'ollama', character: 'quail' },
   { id: 'llama3.2:1b', name: 'Llama 3.2', detail: '1B', kind: 'model', provider: 'ollama', character: 'llama' },
   { id: BASELINE_ID, name: 'Baseline bot', detail: 'Fixed rules, no model', kind: 'baseline', character: 'suitcase' },
+  { id: SHARP_ID, name: 'Card sharp', detail: 'Cheats on purpose', kind: 'test', character: 'sharp' },
 ];
+
+/** A match with the card sharp tests the table, not the players. It is shown, but never scored. */
+export const isTest = (players: Record<Side, PlayerId>): boolean => players.A === SHARP_ID || players.B === SHARP_ID;
 
 export type HostedProvider = Exclude<Provider, 'ollama'>;
 
@@ -70,6 +75,6 @@ export const isPlayer = (id: unknown): id is PlayerId =>
 
 /** The order a matchup is always written in, whoever took which side: house models, hosted models, then the bot. */
 export function seating(a: PlayerId, b: PlayerId): number {
-  const rank = (id: PlayerId) => { const i = PLAYERS.findIndex((p) => p.id === id); return id === BASELINE_ID ? 99 : i < 0 ? 50 : i; };
+  const rank = (id: PlayerId) => { const i = PLAYERS.findIndex((p) => p.id === id); return i < 0 ? 1 : PLAYERS[i].kind === 'model' ? i / 100 : 1 + i; };
   return rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
 }
