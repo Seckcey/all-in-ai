@@ -174,7 +174,7 @@ export function createApp(app: AppContext): Server {
       return json(201, match.summary());
     }
     if (parts[1] === 'matches' && parts[2] && parts[3]) {
-      const id = parts[2];
+      const id = parts[2], match = app.store.get(id);
       switch (parts[3]) {
         case 'pause': app.table.pause(id); break;
         case 'resume': app.table.resume(id); break;
@@ -182,7 +182,7 @@ export function createApp(app: AppContext): Server {
         case 'stop': app.table.stop(id); break;
         default: throw new RequestError(404, 'Not found');
       }
-      return json(200, app.store.get(id)!.summary());
+      return json(200, match!.summary());
     }
     throw new RequestError(404, 'Not found');
   }
@@ -294,7 +294,8 @@ class StaticFiles {
     const headers: Record<string, string> = {
       ...SECURITY_HEADERS,
       'content-type': TYPES[type] ?? 'application/octet-stream',
-      'cache-control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      // Proxies are asked not to add scripts of their own to a page that may be holding API keys.
+      'cache-control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache, no-transform',
       vary: 'accept-encoding',
     };
     const encodings = String(request.headers['accept-encoding'] ?? '');

@@ -108,7 +108,11 @@ export class Table {
     if (!match) throw new ControlError('No such match');
     if (match.isOver) throw new ControlError('That match is already over');
     if (this.current?.match === match) this.current.abort.abort(new Stopped());
-    else { match.setStatus('stopped'); this.hooks.onStatus(); }
+    else {
+      if (match.events.length) match.setStatus('stopped');
+      else this.store.discard(match);
+      this.hooks.onStatus();
+    }
   }
 
   /** Leave a running match resumable: the unfinished hand is dealt again after a restart. */

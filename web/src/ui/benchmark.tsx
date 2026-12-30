@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { GESTURES, MODE_LABELS, MODES, type BenchmarkRow, type Gesture, type MatchSummary, type Mode, type Side, type SideTally } from '../../../shared/protocol.ts';
 import { pairOf } from '../../../shared/players.ts';
 import { coloursOf } from '../art/palette.ts';
@@ -6,6 +6,7 @@ import { benchmark, go, loadBenchmark, matches } from '../state.ts';
 import { DONE, plural, seconds } from '../words.ts';
 import { Download, GestureSign, Play } from './icons.tsx';
 import { versus } from './log.tsx';
+import { useWidth } from './size.ts';
 
 const thousands = (n: number) => Math.round(Math.abs(n)).toLocaleString('en-US');
 const withSign = (n: number) => (Math.round(n) === 0 ? '0' : `${n > 0 ? '+' : '−'}${thousands(n)}`);
@@ -116,14 +117,8 @@ function Spread({ row }: { row: BenchmarkRow }) {
   // A's side of the line is on the left, like the seat plates.
   const x = (v: number) => 50 - (v / edge) * 50;
   const plot = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(540);
-  useEffect(() => {
-    const size = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
-    size.observe(plot.current!);
-    return () => size.disconnect();
-  }, []);
   // Dots that would touch are stacked, so how many fit side by side depends on the room there is.
-  const apart = (11 / Math.max(width, 1)) * 100;
+  const apart = (11 / Math.max(useWidth(plot, 540), 1)) * 100;
   const lanes: number[] = [];
   const dots = values.map((v, i) => ({ v, i })).sort((p, q) => p.v - q.v).map(({ v, i }) => {
     const at = x(v);

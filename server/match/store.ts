@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Card } from '../../shared/cards.ts';
 import type {
@@ -228,5 +228,12 @@ export class MatchStore {
 
   get(id: string): MatchRecord | undefined {
     return this.matches.find((m) => m.id === id);
+  }
+
+  /** Forget a match that was taken off the queue before its first hand. */
+  discard(match: MatchRecord): void {
+    if (match.events.length) throw new Error(`Match ${match.id} has been played and is kept`);
+    this.matches.splice(this.matches.indexOf(match), 1);
+    rmSync(join(this.dir, `${match.id}.jsonl`));
   }
 }

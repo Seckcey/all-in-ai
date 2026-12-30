@@ -52,7 +52,7 @@ function Plate({ seat }: { seat: Seat }) {
   const last = act && !gesturing ? did(act) : null;
   let line = table.hand < 0 ? 'Ready to play' : table.button === seat ? 'On the button' : 'In the big blind';
   let manner = '';
-  if (act && !gesturing) manner = act.source === 'fallback' ? why(act) : `${capital(DONE[act.gesture])}${act.source === 'model' ? ` in ${seconds(act.latencyMs)}` : ''}`;
+  if (act && !gesturing) manner = act.source === 'fallback' ? why(act) : `${capital(DONE[act.gesture])}${act.source === 'model' ? `${narrow.value ? ',' : ' in'} ${seconds(act.latencyMs)}` : ''}`;
   if (turn) { line = 'Thinking'; if (last) manner = `Last: ${last.toLowerCase()}`; }
   else if (gesturing) { line = capital(NOW[e.gesture]); manner = 'About to act'; }
   else if (table.award) line = won ? `Won ${table.award.amounts[seat]}` : table.award.amounts[seat] ? `Split, took ${table.award.amounts[seat]}` : table.folded[seat] ? 'Folded' : 'Lost the pot';
@@ -62,7 +62,7 @@ function Plate({ seat }: { seat: Seat }) {
     <section class={`plate seat${seat} ${turn || gesturing ? 'on' : ''} ${table.folded[seat] ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
       <div class="sign" title={act ? capital(DONE[act.gesture]) : undefined}>{act ? <GestureSign gesture={act.gesture} key={act.seq} /> : <span class="dot" />}</div>
       <div class="who">
-        <h2>{narrow.value && player.kind === 'baseline' ? 'Baseline' : player.name}{player.kind === 'model' && <small>{player.detail}</small>}{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
+        <h2><span class="called"><span>{narrow.value && player.kind === 'baseline' ? 'Baseline' : player.name}</span>{player.kind === 'model' && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
         <div class="words">
         <p class="deed">{act?.source === 'fallback' && !gesturing && !turn && !table.award && <b class="stamp">Fallback</b>}{line}</p>
         <p class="manner">{open ? <CardsLine cards={reveal.hole[seat]} label={table.showdown && reveal.shown ? reveal.shown[seat].label : ''} /> : manner}</p>

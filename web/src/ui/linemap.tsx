@@ -3,6 +3,7 @@ import type { Side } from '../../../shared/protocol.ts';
 import type { Beat, DecisionEvent, HandSpan, Timeline } from '../replay/timeline.ts';
 import { sideOf, viewer } from '../state.ts';
 import { doing, LEGS, STREETS, why } from '../words.ts';
+import { useWidth } from './size.ts';
 
 /** Where each stop sits on the line. Every hand uses the same map, so the eye learns it. */
 const STOPS = [0, 0.27, 0.49, 0.67, 0.85, 1];
@@ -103,8 +104,18 @@ export function Journey() {
   const { hands } = viewer.timeline;
   const now = beat && beat.after.hand >= 0 ? beat.after.hand : -1;
   const pairs = Array.from({ length: total / 2 }, (_, i) => i);
+  const box = useRef<HTMLDivElement>(null);
+  if (useWidth(box, 600) / pairs.length < 15) {
+    // Too many hands for a button each.
+    return (
+      <div class="journey long" ref={box} style={{ '--at': (now + 0.5) / total, '--played': hands.length / total }}>
+        <input type="range" min={1} max={total} value={now + 1} disabled={!hands.length} aria-label="Hand" aria-valuetext={`Hand ${now + 1} of ${total}`}
+          onInput={(e) => viewer.toHand(Math.min(Number(e.currentTarget.value), hands.length) - 1)} />
+      </div>
+    );
+  }
   return (
-    <div class="journey" role="group" aria-label="Hands in this match">
+    <div class="journey" ref={box} role="group" aria-label="Hands in this match">
       {pairs.map((deal) => (
         <span class="pair" key={deal}>
           {([0, 1] as const).map((leg) => {

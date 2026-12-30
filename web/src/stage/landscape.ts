@@ -117,11 +117,13 @@ const FRAGMENT = /* glsl */ `
     if (p.y < sea) {
       float depth = (sea - p.y) / 0.45;
       vec3 water = mix(hour(srgb(0.80, 0.50, 0.44), srgb(0.09, 0.19, 0.33), srgb(0.78, 0.68, 0.66)), hour(srgb(0.14, 0.32, 0.42), srgb(0.03, 0.08, 0.17), srgb(0.28, 0.48, 0.54)), smoothstep(0.0, 0.75, depth));
-      float row = floor((sea - p.y) * 70.0);
-      float dash = n1(p.x * (13.0 - min(row, 20.0) * 0.3) + row * 13.7 + uTime * 0.25 * (hash(row) - 0.3)) ;
-      water *= 1.0 + 0.22 * step(0.62, dash);
+      float rows = (sea - p.y) * 70.0, row = floor(rows), across = abs(fract(rows) - 0.5) * 2.0;
+      float dash = n1(p.x * (13.0 - min(row, 20.0) * 0.3) + row * 13.7 + uTime * 0.25 * (hash(row) - 0.3));
+      // Slivers of paper: widest in the middle and pointed at both ends.
+      float soft = max(0.12, fwidth(rows) * 1.4);
+      water *= 1.0 + 0.24 * smoothstep(-soft, soft, (dash - 0.56) * 2.6 - across);
       float gx = mix(sunAt.x, moon.x, smoothstep(0.1, 0.2, uHour) * step(uHour, 0.86));
-      float path = smoothstep(0.07 + depth * 0.2, 0.0, abs(p.x - gx)) * step(0.45, dash);
+      float path = smoothstep(0.07 + depth * 0.2, 0.0, abs(p.x - gx)) * smoothstep(-soft, soft, (dash - 0.36) * 2.6 - across);
       water += path * mix(sun * 0.5, srgb(0.9, 0.92, 0.85) * 0.9, showMoon) * (1.0 - depth * 0.6);
       c = water * (0.94 + 0.12 * grain);
     }

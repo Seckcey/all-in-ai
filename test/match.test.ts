@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cardName, fullDeck } from '../shared/cards.ts';
 import type { EventOf, MatchEvent } from '../shared/protocol.ts';
+import { MatchStore } from '../server/match/store.ts';
 import { decide, readReply } from '../server/players/decide.ts';
 import { PlayerFailure } from '../server/players/engine.ts';
 import { playerById } from '../server/players/registry.ts';
@@ -200,6 +201,10 @@ test('pause, step, resume and stop', async () => {
   const { store, table } = open(dir, engine);
   const match = store.create(settings({ pairs: 200 }), 'control');
   const queued = store.create(settings({ pairs: 1 }), 'next');
+  const unwanted = store.create(settings({ pairs: 1 }), 'unwanted');
+  table.stop(unwanted.id);
+  assert.equal(store.get(unwanted.id), undefined, 'a match taken off the queue leaves nothing behind');
+  assert.deepEqual(new MatchStore(dir).matches.map((m) => m.id), [match.id, queued.id], 'on disk neither');
   const decisions = () => of(match.events, 'decision').length;
   table.wake();
   await until(() => decisions() >= 5, 'a few decisions are in');
