@@ -1,7 +1,7 @@
 import type { Card } from '../../../shared/cards.ts';
 import {
-  CAUGHT_SECONDS, FINALE_SECONDS, OPENING_SECONDS, readingSeconds, type EventOf, type Leg, type Level, type MatchEvent, type Seat, type ShownHand, type Side,
-  type Street,
+  CAUGHT_SECONDS, FINALE_SECONDS, OPENING_SECONDS, readingSeconds, USUAL_STACK, type EventOf, type Leg, type Level, type MatchEvent, type Seat, type ShownHand,
+  type Side, type Street,
 } from '../../../shared/protocol.ts';
 
 export type DecisionEvent = EventOf<'decision'>;
@@ -46,8 +46,9 @@ export interface Table {
   winner: Side | null;
 }
 
-export const emptyTable = (): Table => ({
-  hand: -1, deal: 0, leg: 0, button: 0, level: null, seats: ['A', 'B'], stacks: [200, 200], bets: [0, 0], pot: 0, street: 'preflop',
+/** The table before the first hand, with the chips already on it. */
+export const emptyTable = (stack: number = USUAL_STACK.paired): Table => ({
+  hand: -1, deal: 0, leg: 0, button: 0, level: null, seats: ['A', 'B'], stacks: [stack, stack], bets: [0, 0], pot: 0, street: 'preflop',
   board: [], dealt: false, hole: [[], []], folded: [false, false], turn: null, toCall: 0, menu: [], acts: [null, null], last: null,
   showdown: false, shown: null, award: null, net: null, score: { A: 0, B: 0 }, pairs: 0, over: null, winner: null,
 });
@@ -158,7 +159,10 @@ export class Timeline {
   readonly beats: Beat[] = [];
   readonly hands: HandSpan[] = [];
 
-  constructor(events: Iterable<MatchEvent> = []) {
+  private readonly stack?: number;
+
+  constructor(events: Iterable<MatchEvent> = [], stack?: number) {
+    this.stack = stack;
     for (const e of events) this.append(e);
   }
 
@@ -169,7 +173,7 @@ export class Timeline {
 
   /** The table as it stands after everything so far. */
   get latest(): Table {
-    return this.beats.at(-1)?.after ?? emptyTable();
+    return this.beats.at(-1)?.after ?? emptyTable(this.stack);
   }
 
   append(event: MatchEvent): void {

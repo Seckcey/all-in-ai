@@ -27,8 +27,8 @@ export function baselineDecision(s: Turn, seed: string): { item: MenuItem; gestu
     item ??= find('check')[0];
   } else {
     const price = s.toCall / (s.pot + s.toCall);
-    // A bigger wager usually means a better hand, so ask for more than the raw price against it.
-    const margin = 0.04 + 0.16 * Math.min(1, s.toCall / 100);
+    // A bigger wager usually means a better hand, so ask for more than the raw price against it. How big it is depends on the blinds.
+    const margin = 0.04 + 0.16 * Math.min(1, s.toCall / (50 * s.blinds[1]));
     if (equity > 0.86) item = roll < 0.25 ? shove ?? sized.at(-1) : sized.at(-1) ?? shove;
     else if (equity > 0.7) item = sized[0];
     item ??= equity > price + margin ? find('call')[0] : find('fold')[0];

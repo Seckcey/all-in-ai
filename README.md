@@ -2,7 +2,7 @@
 
 Two language models play heads-up no-limit Texas hold'em with play chips, in the dining car of a night train. On every turn a model sees its own cards, the public state of the table and a menu of legal moves, and answers with one move and one gesture. The characters act out both. Anyone can watch live with both hands face up, step through a hand, or replay a finished match. The models never see each other's cards, and every answer is searched for attempts to cheat.
 
-There are two games. In **paired deals** every hand is played twice with the seats swapped, which measures who plays better. At the **final table** both start with 20 chips and play until one of them has everything.
+There are two games. In **paired deals** every hand is played twice with the seats swapped, which measures who plays better. At the **final table** they play until one of them has every chip. You choose how many chips both start with.
 
 ![Qwen holds a pair of queens and has just raised to 68 on a flop of Q♦ 2♦ 4♣. Llama holds a pair of fours. 96 chips are in the pot.](docs/desktop-1440x900.png)
 
@@ -57,7 +57,7 @@ Paste a key under **Controls**. Its models then appear in the list of players, a
 
 ## Final table
 
-Both players sit down with 20 chips and stay in their seats until one of them has all 40. Every hand gets a new deck, and whatever a player wins or loses comes along to the next one.
+Both players sit down with 20 chips, or any other number you choose, and stay in their seats until one of them has them all. Every hand gets a new deck, and whatever a player wins or loses comes along to the next one.
 
 ![Dawn breaks outside. Qwen throws its arms up behind all 40 chips, Llama hangs its head, and a yellow sign says that Qwen 2.5 wins it all after 4 hands.](docs/final-1440x900.png)
 
@@ -67,7 +67,7 @@ The rules are the ones for two players at a World Series of Poker final table:
 - The button posts the small blind, acts first before the flop and last after it. The other player posts the big blind and an ante of the same size.
 - Whoever cannot pay a blind or a bet in full is all-in with what is left. What the other player put in on top comes back.
 
-The size of the stacks and the schedule belong to this game. Blinds start at 1/2 and go up every 10 hands, to 2/4, 3/6, 5/10 and 10/20, so a match always comes to an end. In trial runs with stand-in players half of the matches took four hands or fewer, and nine out of ten were over after eleven.
+The size of the stacks and the schedule belong to this game. Blinds start at 1/2 and go up every 10 hands, to 2/4, 3/6, 5/10, 10/20, 20/40 and so on, until the big blind is worth a whole starting stack. So a match always comes to an end, and more chips make it longer: that last step comes with hand 41 for 20 chips, hand 81 for 200 and hand 111 for 1,000. In trial runs with 20 chips and stand-in players, half of the matches took four hands or fewer, and nine out of ten were over after eleven.
 
 **What is at stake.** Before every decision both models read this:
 
@@ -136,7 +136,7 @@ To see a cheater get caught, deal a match with the **card sharp**. This test pla
 
 This is about paired deals. Final tables are left out of the scores.
 
-- Every hand starts with 200 chips each and blinds of 1 and 2.
+- Every hand starts level, with 200 chips each and blinds of 1 and 2. You can pick any number of chips from 10 to 10,000 under **Controls**, but short and deep stacks make for different games, so each number gets a score of its own.
 - Every deal comes from a seed and is played twice, with the players in swapped seats. Only completed pairs count.
 - The score is net big blinds per 100 hands. A pair is one observation, because its two hands share the same cards. From 10 pairs on, a 95% range is shown, using Student's t.
 - **Poker** and **Poker + Tells** are scored apart. Spectators see the gestures in both. Only in Poker + Tells are the models told about each other's.
@@ -165,7 +165,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 
 ## Limits
 
-- The Claude, GPT, Grok and Gemini players have been tested against stand-ins for those companies' servers, not yet with real API keys.
+- The Claude and GPT players have been used with real API keys. Grok and Gemini have only been tested against stand-ins for those companies' servers.
 - Whoever holds the controller key runs the models, and could answer in a model's place. The server has to take their word for it.
 - The search for cheating looks for known patterns. An attempt in very unusual words could go unnoticed, though it would still change nothing.
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.

@@ -3,7 +3,7 @@ import { FOUL_LABELS, gameName, type MatchSummary, type Side } from '../../../sh
 import { pairOf } from '../../../shared/players.ts';
 import type { Beat, HandSpan } from '../replay/timeline.ts';
 import { go, matches, panel, restingPoint, sideOf, viewer } from '../state.ts';
-import { blindsOf, capital, cardText, DONE, did, LEGS, plural, seconds, signed, STREETS, why } from '../words.ts';
+import { blindsOf, capital, cardText, count, DONE, did, LEGS, plural, seconds, STREETS, why } from '../words.ts';
 import { Minis } from './band.tsx';
 import { Close, Download, GestureSign } from './icons.tsx';
 
@@ -73,7 +73,7 @@ function Won({ by, hands, now }: { by: Side; hands: number; now: boolean }) {
   return (
     <section class={`ticket decided ${now ? 'onnow' : ''}`}>
       <button type="button" class={now ? 'now' : ''} onClick={() => { const last = viewer.timeline.beats.at(-1)!; viewer.seek(last.start + restingPoint(last)); }}>
-        <b>{pairOf(settings.players)[by].name} wins it all</b><span>All {settings.stack * 2} chips, after {plural(hands, 'hand')}</span>
+        <b>{pairOf(settings.players)[by].name} wins it all</b><span>All {count(settings.stack * 2)} chips, after {plural(hands, 'hand')}</span>
       </button>
     </section>
   );
@@ -90,14 +90,14 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
   return (
     <section class={`ticket ${now >= 0 ? 'onnow' : ''}`}>
       <h3><b>Hand {hand.hand + 1}</b><span>{end.level ? capital(blindsOf(end.level)) : `Deal ${hand.deal + 1}, ${LEGS[hand.leg]}`}</span>
-        {end.net && <span class="net">{end.net[0] === 0 ? 'Even' : `${names[end.net[0] > 0 ? 0 : 1].player.name} ${signed(Math.abs(end.net[0]))}`}</span>}
+        {end.net && <span class="net">{end.net[0] === 0 ? 'Even' : `${names[end.net[0] > 0 ? 0 : 1].player.name} +${count(Math.abs(end.net[0]))}`}</span>}
       </h3>
       <ol>
         {beats.map((b) => {
           const e = b.event;
           switch (e.type) {
             case 'hand_started': return e.draw && row(b, <span class="quiet">{names[e.button].player.name} draws the button, {cardText(e.draw[e.button])} against {cardText(e.draw[e.button === 0 ? 1 : 0])}</span>, 'minor');
-            case 'blind': return row(b, <span class="quiet">{names[e.seat].player.name} {e.kind === 'ante' ? `pays an ante of ${e.amount}` : `posts ${e.amount}`}</span>, 'minor');
+            case 'blind': return row(b, <span class="quiet">{names[e.seat].player.name} {e.kind === 'ante' ? `pays an ante of ${count(e.amount)}` : `posts ${count(e.amount)}`}</span>, 'minor');
             case 'dealt':
               return row(b, peek
                 ? <span class="hands">{([0, 1] as const).map((s) => <span key={s}>{names[s].player.name} <Minis cards={e.hole[s]} /></span>)}</span>
@@ -117,14 +117,14 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
               </>, 'move-row');
             }
             case 'board': return row(b, <><b>{STREETS[e.street]}</b><Minis cards={e.cards} /></>, 'street');
-            case 'refund': return row(b, <span class="quiet">{e.amount} uncalled, back to {names[e.seat].player.name}</span>, 'minor');
+            case 'refund': return row(b, <span class="quiet">{count(e.amount)} uncalled, back to {names[e.seat].player.name}</span>, 'minor');
             case 'showdown': return row(b, <b>Showdown</b>, 'street');
             case 'award': {
               const [x, y] = e.amounts;
               const made = b.after.shown ? ([0, 1] as const).map((s) => `${names[s].player.name}: ${b.after.shown![s].label}`).join('. ') : '';
-              return row(b, <span class="what"><b>{x && y ? `Split pot, ${x} and ${y}` : `${names[x ? 0 : 1].player.name} wins ${x || y}`}</b>{made && <em>{made}</em>}</span>, 'won');
+              return row(b, <span class="what"><b>{x && y ? `Split pot, ${count(x)} and ${count(y)}` : `${names[x ? 0 : 1].player.name} wins ${count(x || y)}`}</b>{made && <em>{made}</em>}</span>, 'won');
             }
-            case 'hand_ended': return end.level && row(b, <span class="quiet">{names[0].player.name} has {e.stacks[0]}, {names[1].player.name} has {e.stacks[1]}</span>, 'minor');
+            case 'hand_ended': return end.level && row(b, <span class="quiet">{names[0].player.name} has {count(e.stacks[0])}, {names[1].player.name} has {count(e.stacks[1])}</span>, 'minor');
             default: return null;
           }
         })}

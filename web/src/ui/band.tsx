@@ -1,19 +1,20 @@
 import { computed, signal } from '@preact/signals';
+import { useRef } from 'preact/hooks';
 import type { Card } from '../../../shared/cards.ts';
 import { soFar } from '../../../shared/evaluate.ts';
 import type { Seat } from '../../../shared/protocol.ts';
-import { emptyTable, type Table } from '../replay/timeline.ts';
+import type { Table } from '../replay/timeline.ts';
 import { sideOf, status, viewer } from '../state.ts';
-import { board, brief, capital, cardText, DONE, did, NOW, seconds, why } from '../words.ts';
+import { board, brief, capital, cardText, count, DONE, did, NOW, seconds, why } from '../words.ts';
 import { fit, Flaps } from './flaps.tsx';
 import { Cards, Check, GestureSign, Left, Link, Next, Pause, Play, Previous, Right } from './icons.tsx';
 import { Journey, LineMap } from './linemap.tsx';
-import { narrow } from './size.ts';
+import { narrow, useWidth } from './size.ts';
 
 /** The table as the audience sees it: chips have not moved while a player is still making their gesture. */
 export const seen = computed<Table>(() => {
   const beat = viewer.beat.value;
-  if (!beat) return emptyTable();
+  if (!beat) return viewer.table.value;
   if (viewer.acting.value) return beat.after;
   // Everybody has chips by the time the button is drawn, but no hand has begun.
   return beat.event.type === 'hand_started' ? { ...beat.after, hand: -1 } : beat.before;
@@ -38,6 +39,8 @@ function Departures() {
 }
 
 function Plate({ seat }: { seat: Seat }) {
+  const plate = useRef<HTMLElement>(null);
+  const tight = useWidth(plate, narrow.peek() ? 186 : 366) < 345;
   const beat = viewer.beat.value;
   const table = seen.value;
   const { side, player, colour } = sideOf(seat, beat?.after.seats ?? table.seats);
@@ -53,31 +56,31 @@ function Plate({ seat }: { seat: Seat }) {
   const last = act && !gesturing ? did(act) : null;
   let line = table.hand < 0 ? 'Ready to play' : table.button === seat ? 'On the button' : 'In the big blind';
   let manner = '';
-  if (act && !gesturing) manner = act.source === 'fallback' ? why(act) : `${capital(DONE[act.gesture])}${act.source === 'model' ? `${narrow.value ? ',' : ' in'} ${seconds(act.latencyMs)}` : ''}`;
+  if (act && !gesturing) manner = act.source === 'fallback' ? why(act) : `${capital(DONE[act.gesture])}${act.source === 'model' ? `${tight ? ',' : ' in'} ${seconds(act.latencyMs)}` : ''}`;
   if (turn) { line = 'Thinking'; if (last) manner = `Last: ${last.toLowerCase()}`; }
   else if (gesturing) { line = capital(NOW[e.gesture]); manner = 'About to act'; }
   else if (table.winner) line = beaten ? 'Out of chips' : 'Wins it all';
-  else if (table.award) line = won ? `Won ${table.award.amounts[seat]}` : table.award.amounts[seat] ? `Split, took ${table.award.amounts[seat]}` : table.folded[seat] ? 'Folded' : 'Lost the pot';
+  else if (table.award) line = won ? `Won ${count(table.award.amounts[seat])}` : table.award.amounts[seat] ? `Split, took ${count(table.award.amounts[seat])}` : table.folded[seat] ? 'Folded' : 'Lost the pot';
   else if (last) line = last;
 
   return (
-    <section class={`plate seat${seat} ${turn || gesturing || (table.winner && !beaten) ? 'on' : ''} ${table.folded[seat] || beaten ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
+    <section ref={plate} class={`plate seat${seat} ${turn || gesturing || (table.winner && !beaten) ? 'on' : ''} ${table.folded[seat] || beaten ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
       <div class="sign" title={act ? capital(DONE[act.gesture]) : undefined}>{act ? <GestureSign gesture={act.gesture} key={act.seq} /> : <span class="dot" />}</div>
       <div class="who">
         <h2 class={player.name.length > 9 ? 'long' : ''}><span class="called"><span>{narrow.value && player.kind === 'baseline' ? 'Baseline' : player.name}</span>{player.kind === 'model' && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
         <div class="words">
         <p class="deed">{act && !gesturing && !turn && !table.award && (act.foul ? <b class="stamp">Caught</b> : act.source === 'fallback' && <b class="stamp">Fallback</b>)}{line}</p>
-        <p class="manner">{cards ? <CardsLine cards={cards} label={table.shown?.[seat].label ?? soFar(cards, table.board)} /> : manner}</p>
+        <p class={`manner ${cards ? 'cards' : ''}`}>{cards ? <CardsLine cards={cards} tight={tight} label={table.shown?.[seat].label ?? soFar(cards, table.board)} /> : manner}</p>
         </div>
       </div>
-      <p class="stack"><b>{table.stacks[seat]}</b> <span>chips</span></p>
+      <p class="stack"><b class={table.stacks[seat] > 9999 ? 'huge' : table.stacks[seat] > 999 ? 'big' : ''}>{count(table.stacks[seat])}</b> <span>chips</span></p>
     </section>
   );
 }
 
 /** A player's own two cards and what they are worth by now. The details of a big hand are left to the log. */
-function CardsLine({ cards, label }: { cards: Card[]; label: string }) {
-  return <><Minis cards={cards} /><span class="made">{narrow.value ? brief(label) : label.split(',')[0]}</span></>;
+function CardsLine({ cards, label, tight }: { cards: Card[]; label: string; tight: boolean }) {
+  return <><Minis cards={cards} /><span class="made">{tight ? brief(label) : label.split(',')[0]}</span></>;
 }
 
 export const Minis = ({ cards }: { cards: readonly Card[] }) => <span class="minis">{cards.map((c) => <span key={c} class={`mini ${/[dh]$/.test(c) ? 'red' : ''}`}>{cardText(c)}</span>)}</span>;

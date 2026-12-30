@@ -1,5 +1,5 @@
 import {
-  BIG_BLIND, type Benchmark, type BenchmarkRow, type Format, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
+  BIG_BLIND, USUAL_STACK, type Benchmark, type BenchmarkRow, type Format, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
 } from '../../shared/protocol.ts';
 import { isTest, seating } from '../../shared/players.ts';
 
@@ -112,23 +112,25 @@ export interface MatchForBenchmark {
   mode: 'poker' | 'tells';
   format: Format;
   players: Record<Side, PlayerId>;
+  stack: number;
   events: MatchEvent[];
 }
 
 /**
- * One row per matchup and mode. A matchup always reads the same way round, whoever took which side.
+ * One row per matchup, mode and size of the stacks, because short stacks make for another game than deep ones.
+ * A matchup always reads the same way round, whoever took which side.
  * Matches against the card sharp are there to test the table and do not count. Final tables have a winner
  * instead of a score: their hands are not played twice, so luck would weigh too much.
  */
 export function benchmark(matches: MatchForBenchmark[]): Benchmark {
-  const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players'>; ledger: Ledger; matches: number }>();
+  const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players' | 'stack'>; ledger: Ledger; matches: number }>();
   for (const match of matches) {
     if (isTest(match.players) || match.format === 'final') continue;
     const flip = seating(match.players.A, match.players.B) > 0;
     const players = flip ? { A: match.players.B, B: match.players.A } : match.players;
-    const key = `${match.mode}|${players.A}|${players.B}`;
+    const { mode, stack } = match, key = `${mode}|${players.A}|${players.B}|${stack}`;
     let group = groups.get(key);
-    if (!group) groups.set(key, (group = { row: { mode: match.mode, players }, ledger: emptyLedger(), matches: 0 }));
+    if (!group) groups.set(key, (group = { row: { mode, players, stack }, ledger: emptyLedger(), matches: 0 }));
     const ledger = readLedger(completedPairs(match.events));
     if (!ledger.pairs.length) continue;
     group.matches++;
@@ -149,7 +151,9 @@ export function benchmark(matches: MatchForBenchmark[]): Benchmark {
         netBbPer100: net ?? 0, range, pairResults: ledger.pairs, tally: closeLedger(ledger),
       };
     });
-  rows.sort((x, y) => (x.mode === y.mode ? 0 : x.mode === 'poker' ? -1 : 1) || seating(x.players.A, y.players.A) || seating(x.players.B, y.players.B));
+  // The standard number of chips comes first, then the others by size.
+  const place = ({ stack }: BenchmarkRow) => (stack === USUAL_STACK.paired ? 0 : stack);
+  rows.sort((x, y) => (x.mode === y.mode ? 0 : x.mode === 'poker' ? -1 : 1) || place(x) - place(y) || seating(x.players.A, y.players.A) || seating(x.players.B, y.players.B));
   return { minPairsForRange: MIN_PAIRS_FOR_RANGE, rows };
 }
 

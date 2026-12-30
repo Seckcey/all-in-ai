@@ -26,6 +26,8 @@ export interface Layout {
   stack: { x: number; z: number };
   bet: { x: number; z: number };
   pot: { z: number };
+  /** The dealer button, clear of a stack two columns wide. */
+  button: { x: number; z: number };
   /** Undealt cards and, beside them, folded ones. */
   deck: { x: number; z: number };
   near: { x: number; z: number };
@@ -43,7 +45,7 @@ export const WIDE: Layout = {
   lamp: [0, -0.27],
   window: { w: 1.62, h: 0.86, y: 1.4 },
   camera: { at: [0, 2.02, 4.5], look: [0, 1.17, 0], width: 3.02, height: 1.42 },
-  cards: { x: 0.6, z: 0.05 }, stack: { x: 0.53, z: 0.33 }, bet: { x: 0.285, z: 0.31 }, pot: { z: 0.33 }, deck: { x: 0.47, z: -0.16 },
+  cards: { x: 0.6, z: 0.05 }, stack: { x: 0.53, z: 0.33 }, bet: { x: 0.285, z: 0.31 }, pot: { z: 0.33 }, button: { x: 0.4075, z: 0.385 }, deck: { x: 0.47, z: -0.16 },
   near: { x: 0.745, z: 0.21 }, far: { x: 0.7, z: -0.13 }, shown: { x: 0.572, z: 0.05, card: 0.94, raise: 0.09, turn: 0.12 },
   mind: { x: 0.62, y: 1.49, z: -0.1 },
 };
@@ -55,7 +57,7 @@ export const TALL: Layout = {
   lamp: [0, -0.16],
   window: { w: 1.02, h: 0.86, y: 1.5 },
   camera: { at: [0, 2.35, 4.4], look: [0, 1.12, 0], width: 1.78, height: 2.12 },
-  cards: { x: 0.36, z: 0.04 }, stack: { x: 0.31, z: 0.34 }, bet: { x: 0.155, z: 0.17 }, pot: { z: 0.27 }, deck: { x: 0.2, z: -0.1 },
+  cards: { x: 0.36, z: 0.04 }, stack: { x: 0.31, z: 0.34 }, bet: { x: 0.155, z: 0.17 }, pot: { z: 0.27 }, button: { x: 0.2, z: 0.395 }, deck: { x: 0.2, z: -0.1 },
   near: { x: 0.49, z: 0.21 }, far: { x: 0.46, z: -0.1 }, shown: { x: 0.292, z: 0.04, card: 1.18, raise: 0.066, turn: 0.06 },
   mind: { x: 0.6, y: 1.6, z: -0.1 },
 };

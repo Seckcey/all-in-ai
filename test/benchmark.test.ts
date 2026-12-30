@@ -4,14 +4,14 @@ import type { MatchEvent, Mode, Side } from '../shared/protocol.ts';
 import { benchmark, MIN_PAIRS_FOR_RANGE, quantile, score, tCritical } from '../server/match/benchmark.ts';
 
 /** A match reduced to its pair results, in chips won by side A over both legs. */
-function pairsOnly(mode: Mode, players: Record<Side, string>, nets: number[], unfinished = false) {
+function pairsOnly(mode: Mode, players: Record<Side, string>, nets: number[], unfinished = false, stack = 200) {
   const events: MatchEvent[] = [];
   const add = (e: object) => events.push({ seq: events.length, t: 0, ...e } as MatchEvent);
   nets.forEach((net, deal) => {
     for (const leg of [0, 1] as const) {
-      add({ type: 'hand_started', hand: deal * 2 + leg, deal, leg, button: 0, seats: leg ? ['B', 'A'] : ['A', 'B'], stacks: [200, 200], commitment: '' });
+      add({ type: 'hand_started', hand: deal * 2 + leg, deal, leg, button: 0, seats: leg ? ['B', 'A'] : ['A', 'B'], stacks: [stack, stack], commitment: '' });
       add({ type: 'decision', seat: leg, action: 'check', amount: 0, to: 0, allIn: false, gesture: 'tap_felt', source: 'model', latencyMs: 100 + deal });
-      add({ type: 'hand_ended', net: [0, 0], stacks: [200, 200] });
+      add({ type: 'hand_ended', net: [0, 0], stacks: [stack, stack] });
     }
     add({ type: 'pair_ended', deal, net: { A: net, B: -net } });
   });
@@ -20,9 +20,8 @@ function pairsOnly(mode: Mode, players: Record<Side, string>, nets: number[], un
     add({ type: 'decision', seat: 0, action: 'check', amount: 0, to: 0, allIn: false, gesture: 'tap_felt', source: 'model', latencyMs: 9999 });
     add({ type: 'hand_ended', net: [200, -200], stacks: [400, 0] });
   }
-  return { mode, format: 'paired' as const, players, events };
+  return { mode, format: 'paired' as const, players, stack, events };
 }
-
 
 test('net big blinds per 100 hands', () => {
   // +8 chips over a pair is 4 big blinds in 2 hands, or 200 bb/100.
@@ -66,6 +65,21 @@ test('modes are never mixed, sides are lined up, and unfinished pairs do not cou
   assert.deepEqual(rows[0].pairResults, [1, 2, 3]);
   assert.deepEqual([rows[0].tally.A.decisions, rows[0].tally.B.decisions], [4, 2], 'only decisions from completed pairs');
   assert.equal(rows[0].tally.B.medianMs, 100);
+});
+
+test('deep and short stacks are scored apart, with the standard number of chips first', () => {
+  const { rows } = benchmark([
+    pairsOnly('poker', { A: Q, B: L }, [40], false, 1000),
+    pairsOnly('poker', { A: Q, B: 'baseline' }, [4]),
+    pairsOnly('poker', { A: Q, B: L }, [-2, 6], false, 50),
+    pairsOnly('poker', { A: L, B: Q }, [16], false, 50),
+    pairsOnly('poker', { A: Q, B: L }, [12]),
+    pairsOnly('tells', { A: Q, B: L }, [4], false, 50),
+  ]);
+  assert.deepEqual(rows.map((r) => [r.mode, r.stack, r.players.B, r.matches, r.pairs, r.netBbPer100]), [
+    ['poker', 200, L, 1, 1, 300], ['poker', 200, 'baseline', 1, 1, 100],
+    ['poker', 50, L, 2, 3, -100], ['poker', 1000, L, 1, 1, 1000], ['tells', 50, L, 1, 1, 100],
+  ]);
 });
 
 test('quantiles interpolate', () => {

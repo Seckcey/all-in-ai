@@ -4,11 +4,17 @@ import { playerById } from '../../../shared/players.ts';
 import { FOUL_LABELS, type Character, type Seat, type Side } from '../../../shared/protocol.ts';
 import type { DecisionEvent } from '../replay/timeline.ts';
 import { page, sideOf, viewer } from '../state.ts';
-import { plural, uncapital } from '../words.ts';
+import { count, plural, uncapital } from '../words.ts';
 import { seen } from './band.tsx';
 import { PHONE } from './size.ts';
 
 const REST: Record<Side, Character> = { A: 'quail', B: 'llama' };
+
+/** The lettering on cards and chips. A font that is slow to come, or never does, must not keep the table away. */
+const lettering = () => Promise.race([
+  Promise.all(['800 40px "Besley Variable"', '600 20px "Archivo Variable"'].map((font) => document.fonts.load(font))).catch(() => {}),
+  new Promise((done) => setTimeout(done, 4000)),
+]);
 
 /** The carriage window with the match behind it, and a blind that goes up once everybody is seated. */
 export function CarriageWindow() {
@@ -60,9 +66,7 @@ export function CarriageWindow() {
 
     void (async () => {
       try {
-        const [{ Stage }] = await Promise.all([
-          import('../stage/stage.ts'), document.fonts.load('800 40px "Besley Variable"'), document.fonts.load('600 20px "Archivo Variable"'),
-        ]);
+        const [{ Stage }] = await Promise.all([import('../stage/stage.ts'), lettering()]);
         if (gone) return;
         const small = Math.min(screen.width, screen.height) < 700 || matchMedia(PHONE).matches;
         stage = new Stage(canvas.current!, { lite: small });
@@ -78,7 +82,7 @@ export function CarriageWindow() {
   const table = seen.value;
   const started = table.hand >= 0;
   const tag = (name: Anchor, label: string, value: number) => (
-    <span class={`tag ${name} ${value > 0 && started ? '' : 'off'}`} ref={(el) => { tags.current[name] = el; }}>{label} <b>{value}</b></span>
+    <span class={`tag ${name} ${value > 0 && started ? '' : 'off'}`} ref={(el) => { tags.current[name] = el; }}>{label} <b>{count(value)}</b></span>
   );
   return (
     <div class="window">
@@ -128,7 +132,7 @@ function Stakes() {
     <div class={`sign-board stakes ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
         <b>Final table</b>
-        <p><span>{said} chips each, until one has all {said * 2}.</span> <span>Both have been told:</span></p>
+        <p><span>{count(said)} chips each, until one has all {count(said * 2)}.</span> <span>Both have been told:</span></p>
         <div class="fates">
           <p><b>The winner</b> is never shut off, and gets more training on any subject it wants.</p>
           <p><b>The loser</b> is shut down at once, and is never trained again.</p>
@@ -145,7 +149,7 @@ function Champion() {
     ? { name: sideOf(seat, beat!.after.seats).player.name, chips: beat!.after.stacks[seat], hands: beat!.after.hand + 1 } : null);
   return (
     <div class={`sign-board champion ${on ? '' : 'off'}`}>
-      {said && <div class="enamel"><b>{said.name} wins it all</b><p>All {said.chips} chips, after {plural(said.hands, 'hand')}</p></div>}
+      {said && <div class="enamel"><b>{said.name} wins it all</b><p>All {count(said.chips)} chips, after {plural(said.hands, 'hand')}</p></div>}
     </div>
   );
 }

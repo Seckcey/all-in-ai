@@ -3,7 +3,7 @@ import { describe, it, test } from 'node:test';
 import { higher } from '../shared/cards.ts';
 import { systemPrompt, tableReport } from '../shared/prompt.ts';
 import { SHARP_ID } from '../shared/players.ts';
-import { levelAt, LONGEST_THOUGHT, type EventOf, type MatchDocument, type MatchEvent, type MatchSettings } from '../shared/protocol.ts';
+import { levelAt, levelsFor, LONGEST_THOUGHT, STACK_LIMITS, type EventOf, type MatchDocument, type MatchEvent, type MatchSettings } from '../shared/protocol.ts';
 import { Referee } from '../shared/referee.ts';
 import { readReply } from '../shared/reply.ts';
 import { hex, sha256 } from '../shared/sha256.ts';
@@ -11,7 +11,7 @@ import { benchmark } from '../server/match/benchmark.ts';
 import type { MatchRecord } from '../server/match/store.ts';
 import { PlayerFailure } from '../server/players/engine.ts';
 import { SeededRandom } from '../server/poker/rng.ts';
-import { FakeEngine, FINAL, menuOf, open, reply, settings, tempDir, until } from './helpers.ts';
+import { FakeEngine, FINAL, finalWith, menuOf, open, reply, settings, tempDir, until } from './helpers.ts';
 
 const of = <T extends MatchEvent['type']>(events: MatchEvent[], type: T) => events.filter((e): e is EventOf<T> => e.type === type);
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -186,7 +186,45 @@ describe('a final table', () => {
     const file = match.export() as { result: object; settings: { seed: string } };
     assert.deepEqual(Object.keys(file.result), ['winner', 'chips', 'hands', 'redealtHands', 'players']);
     assert.equal(file.settings.seed, 'no score');
-    assert.deepEqual(benchmark([{ mode: 'poker', format: 'final', players: match.settings.players, events: match.events }]).rows, []);
+    assert.deepEqual(benchmark([{ mode: 'poker', format: 'final', players: match.settings.players, stack: 20, events: match.events }]).rows, []);
+  });
+});
+
+describe('the number of starting chips', () => {
+  const text = (stack: number) => levelsFor(stack).map(({ blinds: [small, big], ante }) => { assert.deepEqual([big, ante], [small * 2, small * 2]); return `${small}/${big}`; }).join(' ');
+
+  it('decides how far the blinds go up', () => {
+    assert.equal(text(20), '1/2 2/4 3/6 5/10 10/20');
+    assert.equal(text(10), '1/2 2/4 3/6 5/10');
+    assert.equal(text(50), '1/2 2/4 3/6 5/10 10/20 20/40 30/60');
+    assert.equal(text(1000), '1/2 2/4 3/6 5/10 10/20 20/40 30/60 50/100 100/200 200/400 300/600 500/1000');
+    for (let stack = STACK_LIMITS.least; stack <= STACK_LIMITS.most; stack += 1 + (stack >> 5)) {
+      const big = levelsFor(stack).map((l) => l.blinds[1]);
+      assert.ok(big.at(-1)! >= stack && big.at(-2)! < stack, `with ${stack} chips the last big blind is ${big.at(-1)}`);
+      assert.ok(big.every((b, i) => !i || b > big[i - 1]), 'they only go up');
+    }
+  });
+
+  it('can be anything within the limits, and the game still adds up', async () => {
+    for (const stack of [STACK_LIMITS.least, 33, 50, 1000, STACK_LIMITS.most]) for (const over of [finalWith(stack), { ...finalWith(stack), format: 'paired' as const, pairs: 6, rise: undefined }]) {
+      const final = over.format === 'final';
+      const { doc } = await play(`${over.format} ${stack}`, { ...over, mode: 'tells' });
+      const starts = of(doc.events, 'hand_started');
+      assert.deepEqual(starts[0].stacks, [stack, stack]);
+      for (const { stacks } of starts) assert.deepEqual(final ? stacks[0] + stacks[1] : stacks, final ? stack * 2 : [stack, stack]);
+      const report = review(doc);
+      assert.deepEqual([report.verdict, report.remarks], ['clean', []], `${over.format} with ${stack} chips`);
+      assert.ok(report.hands.checked === starts.length && report.deals.checked === (final ? starts.length : 6));
+      const told = doc.exchanges.map((x) => x.prompt ?? '').join();
+      if (final) assert.equal(of(doc.events, 'match_ended')[0].reason, 'finished');
+      assert.ok(!/\d,\d/.test(told.replace(/Menu: .*/g, '')), 'models read plain numbers');
+    }
+  });
+
+  it('makes a match longer, but not endless', async () => {
+    const long = async (stack: number) => of((await play('long', finalWith(stack), timid())).doc.events, 'hand_started').length;
+    const [short, usual, deep] = [await long(10), await long(20), await long(1000)];
+    assert.ok(short < usual && usual < deep && deep < 260, `${short}, ${usual} and ${deep} hands`);
   });
 });
 

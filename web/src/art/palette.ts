@@ -37,10 +37,13 @@ export const TWIN = { plate: '#434951', cloth: '#4b525c', trim: '#22262c' } as c
 
 export const coloursOf = (a: Character, b: Character): [string, string] => [PLAYER_COLOURS[a], a === b ? TWIN.plate : PLAYER_COLOURS[b]];
 
-export const CHIP_VALUES = [100, 25, 5, 1] as const;
+export const CHIP_VALUES = [5000, 1000, 500, 100, 25, 5, 1] as const;
 export const CHIP_COLOURS: Record<number, { body: string; spot: string; ink: string }> = {
   1: { body: '#e9dcbd', spot: '#23468c', ink: '#23468c' },
   5: { body: '#b3200e', spot: '#f6ecd6', ink: '#b5321e' },
   25: { body: '#0f5a66', spot: '#f0dfb8', ink: '#124c55' },
   100: { body: '#4b2146', spot: '#e0ac44', ink: '#4b2146' },
+  500: { body: '#c5801a', spot: '#fbf0d2', ink: '#8c530c' },
+  1000: { body: '#20272a', spot: '#d9674a', ink: '#20272a' },
+  5000: { body: '#47702f', spot: '#f4e6b4', ink: '#365722' },
 };

@@ -133,6 +133,7 @@ test('settings are checked', async () => {
     [{ ...MATCH, pairs: 0 }, /pairs/], [{ ...MATCH, pairs: 'lots' }, /pairs/], [{ ...MATCH, mode: 'bridge' }, /mode/],
     [{ ...MATCH, players: { A: 'gpt', B: 'llama3.2:1b' } }, /Player A/], [{ ...MATCH, players: { A: 'baseline', B: 'baseline' } }, /different/],
     [{ ...MATCH, seed: '<script>' }, /seed/], [{ ...MATCH, timeoutMs: -4 }, /timeoutMs/], [{ ...MATCH, format: 'cash game' }, /format/],
+    [{ ...MATCH, stack: 9 }, /stack must be between 10 and 10000/], [{ ...MATCH, stack: 10_001 }, /stack/], [{ ...MATCH, stack: 'all of them', format: 'final' }, /stack/],
   ];
   for (const [body, message] of bad) {
     const response = await post('/api/control/matches', body);
@@ -249,6 +250,19 @@ test('a final table is dealt without a number of pairs, and ends with a winner i
   assert.ok(file.events.some((e) => e.thought === 'Everything on this one.'));
   assert.ok(file.decisions.length === jobs.length && file.decisions.every((d) => d.outside === ''), 'the record says that somebody looked');
   assert.deepEqual(await (await fetch(`${base}/api/benchmark`)).json(), scores, 'a final has no score');
+  pc.close(); await pc.done;
+});
+
+test('either game can start with another number of chips', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const pc = await connectPc(['qwen2.5:1.5b', 'llama3.2:1b'], () => null);
+  const { pairs, ...final } = { ...MATCH, format: 'final' };
+  for (const [body, stack, last] of [[MATCH, 200], [{ ...MATCH, stack: 50 }, 50], [{ ...MATCH, stack: '32.6' }, 33], [final, 20, 20], [{ ...final, stack: 500 }, 500, 600]] as const) {
+    const { id, settings } = (await (await post('/api/control/matches', body)).json()) as MatchSummary;
+    assert.deepEqual([settings.stack, settings.blinds, settings.rise?.levels.at(-1)!.blinds[1]], [stack, [1, 2], last]);
+    assert.equal((await post(`/api/control/matches/${id}/stop`)).status, 200);
+    await until(() => store.get(id)!.isOver, 'the match stops');
+  }
   pc.close(); await pc.done;
 });
 

@@ -17,37 +17,39 @@ export const capital = (s: string): string => s[0].toUpperCase() + s.slice(1);
 export const uncapital = (s: string): string => s[0].toLowerCase() + s.slice(1);
 export const cardText = (c: Card): string => rankLabel(c) + SUIT_GLYPHS[c[1]];
 
-/** A hand's worth in a few letters, with ranks written the way the cards show them: "Pair of Qs", "A high". */
+/** A hand's worth in a few letters, with ranks written the way the cards show them: "Pair of Qs", "Three 5s", "A high". */
 export function brief(label: string): string {
   let text = label.split(',')[0];
-  for (const r of RANKS) text = text.replace(new RegExp(`\\b${RANK_PLURALS[r]}\\b`, 'i'), `${rankLabel(r)}s`).replace(new RegExp(`\\b${RANK_NAMES[r]}\\b`, 'i'), rankLabel(r));
+  for (const r of RANKS) text = text.replace(new RegExp(`\\b${RANK_PLURALS[r]}\\b`, 'i'), `${rankLabel(r)}s`).replace(new RegExp(`\\b${RANK_NAMES[r]} high\\b`, 'i'), `${rankLabel(r)} high`);
   return text;
 }
 
+/** A number of chips: "188", "12,500". */
+export const count = (n: number): string => n.toLocaleString('en-US');
+
 /** "raises to 12", "goes all-in for 188" */
 export function doing(e: DecisionEvent): string {
-  if (e.allIn) return e.action === 'call' ? `calls all-in, ${e.amount}` : `all-in, ${e.to}`;
+  if (e.allIn) return e.action === 'call' ? `calls all-in, ${count(e.amount)}` : `all-in, ${count(e.to)}`;
   switch (e.action) {
     case 'fold': return 'folds';
     case 'check': return 'checks';
-    case 'call': return `calls ${e.amount}`;
-    case 'bet': return `bets ${e.to}`;
-    case 'raise': return `raises to ${e.to}`;
+    case 'call': return `calls ${count(e.amount)}`;
+    case 'bet': return `bets ${count(e.to)}`;
+    case 'raise': return `raises to ${count(e.to)}`;
   }
 }
 export function did(e: DecisionEvent): string {
-  if (e.allIn) return e.action === 'call' ? `Called all-in, ${e.amount}` : `All-in, ${e.to}`;
+  if (e.allIn) return e.action === 'call' ? `Called all-in, ${count(e.amount)}` : `All-in, ${count(e.to)}`;
   switch (e.action) {
     case 'fold': return 'Folded';
     case 'check': return 'Checked';
-    case 'call': return `Called ${e.amount}`;
-    case 'bet': return `Bet ${e.to}`;
-    case 'raise': return `Raised to ${e.to}`;
+    case 'call': return `Called ${count(e.amount)}`;
+    case 'bet': return `Bet ${count(e.to)}`;
+    case 'raise': return `Raised to ${count(e.to)}`;
   }
 }
 
 export const seconds = (ms: number): string => (ms < 950 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
-export const signed = (n: number, digits = 0): string => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(digits);
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 export const why = (e: DecisionEvent): string => (e.cause ? CAUSE_LABELS[e.cause] : '');
@@ -68,53 +70,53 @@ const CAUGHT: Record<FoulKind, string[]> = {
 export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t: Table) => string): { now: string[]; last: string[] } {
   if (!beat) return { now: ['No match yet'], last: ['Waiting for the conductor', 'Waiting for a match'] };
   const { event: e, before, after } = beat;
-  // Without room for the amount, an all-in still says that it is one.
-  const says = (d: DecisionEvent, t: Table): string[] => [`${name(d.seat, t)} ${doing(d)}`, ...(d.allIn ? [`${name(d.seat, t)} ${doing(d).split(',')[0]}`] : [])];
+  // Without room for the amount, a player still says what it does.
+  const says = (d: DecisionEvent, t: Table): string[] => [`${name(d.seat, t)} ${doing(d)}`, `${name(d.seat, t)} ${doing(d).split(d.allIn ? ', ' : / to | \d/)[0]}`];
   const spoken = (t: Table, otherwise = ''): string[] => {
     const both = t.acts.filter((a): a is DecisionEvent => a !== null).sort((x, y) => y.seq - x.seq);
     return both.length ? says(both[0], t) : [otherwise];
   };
   const dealt = (t: Table) => `Hand ${t.hand + 1}, ${t.level ? blindsOf(t.level) : `deal ${t.deal + 1} ${LEGS[t.leg]}`}`;
-  const chips = (t: Table) => `${name(0, t)} ${t.stacks[0]}, ${name(1, t)} ${t.stacks[1]}`;
+  const chips = (t: Table) => `${name(0, t)} ${count(t.stacks[0])}, ${name(1, t)} ${count(t.stacks[1])}`;
   switch (e.type) {
     case 'hand_started': {
       if (e.draw) {
         const [a, b] = e.draw.map(cardText);
         return acting
           ? { now: [`${name(e.button, after)} gets the button`, `Button for ${name(e.button, after)}`, 'The button is drawn'], last: [`${name(0, after)} ${a}, ${name(1, after)} ${b}`, `${a} against ${b}`] }
-          : { now: [`Final table, ${after.stacks[0]} chips each`, 'Final table'], last: ['High card gets the button', 'High card is first'] };
+          : { now: [`Final table, ${count(after.stacks[0])} chips each`, `${count(after.stacks[0])} chips each`], last: ['High card gets the button', 'High card is first'] };
       }
       if (after.level) {
         const up = after.level.number > (before.level?.number ?? 1);
-        return { now: [dealt(after)], last: up ? ['The blinds have gone up'] : [chips(after), after.stacks.join(' against ')] };
+        return { now: [dealt(after)], last: up ? ['The blinds have gone up'] : [chips(after), after.stacks.map(count).join(' against ')] };
       }
       return { now: [dealt(after)], last: after.leg === 1 ? ['Same cards, seats swapped', 'Seats swapped'] : ['New deal'] };
     }
-    case 'blind': return { now: e.kind === 'ante' ? [`${name(e.seat, after)} pays the ante, ${e.amount}`, `${name(e.seat, after)} antes ${e.amount}`] : [`${name(e.seat, after)} posts ${e.amount}`], last: [dealt(after)] };
+    case 'blind': return { now: e.kind === 'ante' ? [`${name(e.seat, after)} pays the ante, ${count(e.amount)}`, `${name(e.seat, after)} antes ${count(e.amount)}`] : [`${name(e.seat, after)} posts ${count(e.amount)}`], last: [dealt(after)] };
     case 'dealt': return { now: ['Cards are dealt'], last: [dealt(after)] };
     case 'turn': {
       const who = name(e.seat, after);
-      return { now: e.toCall ? [`${who} to act, ${e.toCall} to call`, `${who}, ${e.toCall} to call`, `${who} to act`] : [`${who} to act`], last: spoken(after, 'Blinds are in') };
+      return { now: e.toCall ? [`${who} to act, ${count(e.toCall)} to call`, `${who}, ${count(e.toCall)} to call`, `${who} to act`] : [`${who} to act`], last: spoken(after, 'Blinds are in') };
     }
     case 'decision': {
-      const who = name(e.seat, after);
-      if (!acting) return { now: [`${who} ${NOW[e.gesture]}`], last: spoken(before, 'Blinds are in') };
-      return { now: says(e, after), last: e.foul ? CAUGHT[e.foul.kind] : e.cause ? [`Fallback, ${SHORT_CAUSES[e.cause]}`, 'Fallback'] : [`${who} ${NOW[e.gesture]}`] };
+      const gesture = [`${name(e.seat, after)} ${NOW[e.gesture]}`, capital(NOW[e.gesture])];
+      if (!acting) return { now: gesture, last: spoken(before, 'Blinds are in') };
+      return { now: says(e, after), last: e.foul ? CAUGHT[e.foul.kind] : e.cause ? [`Fallback, ${SHORT_CAUSES[e.cause]}`, 'Fallback'] : gesture };
     }
     case 'board': return { now: [`${STREETS[e.street]} ${e.cards.map(cardText).join(' ')}`], last: spoken(before) };
-    case 'refund': return { now: [`${e.amount} back to ${name(e.seat, after)}`], last: spoken(before) };
+    case 'refund': return { now: [`${count(e.amount)} back to ${name(e.seat, after)}`, `${count(e.amount)} chips go back`], last: spoken(before) };
     case 'showdown': return { now: ['Showdown'], last: spoken(before) };
     case 'award': case 'hand_ended': case 'pair_ended': {
       const won = e.type === 'award' ? e : after.award;
       if (!won) return { now: [dealt(after)], last: [''] };
       const [a, b] = won.amounts;
-      return { now: [a && b ? `Split pot, ${a} and ${b}` : `${name(a ? 0 : 1, after)} wins ${a || b}`], last: won.by === 'fold' ? spoken(after) : ['At showdown'] };
+      return { now: a && b ? [`Split pot, ${count(a)} and ${count(b)}`, 'Split pot'] : [`${name(a ? 0 : 1, after)} wins ${count(a || b)}`], last: won.by === 'fold' ? spoken(after) : ['At showdown'] };
     }
     case 'match_ended': {
       const played = after.level ? `${plural(after.hand + 1, 'hand')} played` : `${plural(after.pairs, 'pair')} played`;
       if (!e.winner) return { now: [e.reason === 'finished' ? 'Match complete' : 'Match stopped early'], last: [played] };
       const seat = after.seats[0] === e.winner ? 0 : 1;
-      return { now: [`${name(seat, after)} wins it all`, `${name(seat, after)} wins`], last: [`All ${after.stacks[seat]} chips, ${plural(after.hand + 1, 'hand')}`, played] };
+      return { now: [`${name(seat, after)} wins it all`, `${name(seat, after)} wins`], last: [`All ${count(after.stacks[seat])} chips, ${plural(after.hand + 1, 'hand')}`, played] };
     }
   }
 }

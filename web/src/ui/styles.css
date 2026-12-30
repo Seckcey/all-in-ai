@@ -161,11 +161,11 @@ a { color: inherit; }
 .button { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 800 13px/1 var(--slab); text-decoration: none; color: var(--bottle); background: var(--ivory); box-shadow: inset 0 0 0 2px var(--bottle), 0 1px 3px rgb(0 0 0 / .3); }
 .who h2 small { font: 560 14px/1 var(--grot); letter-spacing: 0; color: var(--soft); }
 .who .deed { font-size: 15.5px; font-weight: 680; line-height: 1.3; white-space: nowrap; }
-.who .manner { font-size: 13.5px; font-weight: 500; line-height: 1.35; min-height: 1.35em; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.who .manner { font-size: 13.5px; font-weight: 500; line-height: 1.35; min-height: 1.35em; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .plate.out .who, .plate.out .stack { opacity: .5; }
 .stack { display: grid; justify-items: center; line-height: 1; }
 /* Besley's tabular figures do not all come in bold, so its numerals keep their natural widths. */
-.stack b { font: 800 40px/1 var(--slab); letter-spacing: -.03em; }
+.stack b { font: 800 40px/1 var(--slab); letter-spacing: -.03em; } .stack b.big { font-size: 30px; line-height: 38px; } .stack b.huge { font-size: 25px; line-height: 38px; }
 .stack span { font-size: 13px; font-weight: 560; color: var(--soft); margin-top: 3px; }
 .stamp { color: var(--ivory); background: var(--vermilion); border-radius: 4px; padding: 1px 7px 2px; font-size: 12.5px; font-weight: 680; margin-right: 6px; }
 .mini { display: inline-block; min-width: 26px; padding: 0 5px; margin-right: 4px; border-radius: 4px; background: #fff; color: var(--ink); font: 750 14px/20px var(--slab); text-align: center; box-shadow: 0 0 0 1px rgb(0 0 0 / .18); }
@@ -173,7 +173,7 @@ a { color: inherit; }
 .mini:last-child { margin-right: 0; }
 .manner .minis { margin-right: 8px; }
 .made { font-weight: 600; color: var(--ink); }
-.plate.seat1 .manner { display: flex; justify-content: flex-end; }
+.plate.seat1 .manner.cards { display: flex; justify-content: flex-end; }
 .plate.seat1 .minis { order: 2; margin: 0 0 0 8px; }
 
 .departures {
@@ -271,7 +271,11 @@ a { color: inherit; }
 
 /* ------------------------------------------------ small screens */
 .tabbar { display: none; }
-@container car (max-width: 1240px) and (min-width: 761px) {
+/* On a laptop the board gives up some width, so that names and chips have theirs. */
+@container car (max-width: 1380px) and (min-width: 1265.02px) {
+  .flap-row i { width: calc((100cqw - 806px) / 28 - 2px); font-size: 18.5px; font-stretch: 77%; }
+}
+@container car (max-width: 1265px) and (min-width: 761px) {
   .scoreline { grid-template-columns: 1fr 1fr; gap: 12px 14px; }
   .departures { grid-column: 1 / -1; order: -1; justify-content: center; padding-block: 9px; }
   .flap-row i { width: clamp(17px, 2.5cqw, 23px); height: 28px; }
@@ -310,7 +314,8 @@ a { color: inherit; }
   .sign-art { width: 31px; height: 31px; }
   .who h2 { font-size: 14.5px; } .who h2.long { font-size: 12.6px; letter-spacing: -.022em; }
   .who h2 small, .who .button, .stack span { display: none; }
-  .stack b { font-size: 21px; }
+  .stack b { font-size: 21px; } .stack b.big { font-size: 17px; line-height: 21px; } .stack b.huge { font-size: 15px; line-height: 21px; }
+  .plate:has(.big, .huge) { column-gap: 4px; }
   .who .deed { font-size: 13px; line-height: 1.25; }
   .who .manner { font-size: 12px; line-height: 1.3; }
   .manner .minis { margin-right: 6px; } .plate.seat1 .minis { margin-left: 6px; }
@@ -380,7 +385,6 @@ a { color: inherit; }
   .plate { height: 52px; grid-template: 'sign who stack' 24px 'sign words words' 1fr / 46px minmax(0, 1fr) auto; }
   .plate.seat1 { grid-template: 'stack who sign' 24px 'words words sign' 1fr / auto minmax(0, 1fr) 46px; }
   .words { display: flex; gap: 9px; align-items: baseline; max-width: 100%; } .plate.seat1 .words { justify-content: flex-end; }
-  .who .manner { overflow: hidden; text-overflow: ellipsis; }
   .band > .line { margin-top: 8px; gap: 0 8px; }
   .transport, .extras { gap: 3px; }
   .transport button, .extras button { height: 36px; min-width: 36px; } .transport .play { width: 40px; height: 40px; }
@@ -632,7 +636,10 @@ q { quotes: '“' '”'; }
 .choice label { flex: 1; min-height: 38px; display: grid; place-items: center; padding: 0 6px; border-radius: 8px; font-weight: 620; font-size: 14.5px; text-align: center; cursor: pointer; position: relative; }
 .choice label:hover { background: #f1e7ce; }
 .choice label.on { background: var(--bottle); color: var(--ivory); }
-.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choice label input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.drawer .choice > div > input { flex: 1.35; width: 0; min-width: 0; height: 38px; padding: 0 4px; border-radius: 8px; text-align: center; font-weight: 620; font-size: 14.5px; -moz-appearance: textfield; }
+.choice > div > input::-webkit-inner-spin-button, .choice > div > input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.drawer .choice > div > input.on { background: var(--bottle); color: var(--ivory); }
 .choice label:focus-within { outline: 3px solid var(--vermilion); outline-offset: 1px; }
 .block details { margin-top: 4px; }
 .block summary { cursor: pointer; font-weight: 620; font-size: 14.5px; padding: 6px 0; }

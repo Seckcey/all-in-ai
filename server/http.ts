@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import {
-  BIG_BLIND, EDITION, FINAL_STACK, FORMATS, HANDS_PER_LEVEL, LEVELS, MODES, SMALL_BLIND, STACK,
+  BIG_BLIND, EDITION, FORMATS, HANDS_PER_LEVEL, levelsFor, MODES, SMALL_BLIND, STACK_LIMITS, USUAL_STACK,
   type Benchmark, type EngineHello, type EngineReply, type MatchSettings, type ServerStatus, type StreamMessage,
 } from '../shared/protocol.ts';
 import { ControllerAuth } from './auth.ts';
@@ -197,7 +197,7 @@ export function createApp(app: AppContext): Server {
 
 function readBenchmark(app: AppContext): Benchmark {
   return benchmark(
-    app.store.matches.map((m) => ({ mode: m.settings.mode, format: m.settings.format, players: m.settings.players, events: m.events })),
+    app.store.matches.map(({ settings: { mode, format, players, stack }, events }) => ({ mode, format, players, stack, events })),
   );
 }
 
@@ -216,7 +216,7 @@ export function readSettings(body: unknown, defaultTimeoutMs: number): { setting
   if (players.A === players.B) fail('Choose two different players');
   const mode = MODES.find((m) => m === input.mode) ?? fail('mode must be "poker" or "tells"');
   const format = input.format === undefined ? 'paired' : FORMATS.find((f) => f === input.format) ?? fail('format must be "paired" or "final"');
-  const final = format === 'final';
+  const stack = Math.round(within('stack', input.stack, STACK_LIMITS.least, STACK_LIMITS.most, USUAL_STACK[format]));
   const seed = input.seed === undefined || input.seed === '' ? newSeed() : input.seed;
   if (typeof seed !== 'string' || !/^[\w .:-]{1,64}$/.test(seed)) fail('seed must be 1 to 64 letters, digits, spaces or . : - _');
   return {
@@ -225,16 +225,10 @@ export function readSettings(body: unknown, defaultTimeoutMs: number): { setting
       players: { A: players.A as string, B: players.B as string },
       mode,
       format,
-      ...(final ? {
-        pairs: 0,
-        stack: FINAL_STACK,
-        blinds: LEVELS[0].blinds,
-        rise: { hands: HANDS_PER_LEVEL, levels: [...LEVELS] },
-      } : {
-        pairs: Math.round(within('pairs', input.pairs, 1, 500, 10)),
-        stack: STACK,
-        blinds: [SMALL_BLIND, BIG_BLIND],
-      }),
+      pairs: format === 'final' ? 0 : Math.round(within('pairs', input.pairs, 1, 500, 10)),
+      stack,
+      blinds: [SMALL_BLIND, BIG_BLIND],
+      ...(format === 'final' && { rise: { hands: HANDS_PER_LEVEL, levels: levelsFor(stack) } }),
       timeoutMs: Math.round(within('timeoutMs', input.timeoutMs, 100, 300_000, defaultTimeoutMs)),
       temperature: within('temperature', input.temperature, 0, 2, 0.8),
       pace: input.pace === 'express' ? 'express' : 'broadcast',

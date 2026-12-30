@@ -49,19 +49,32 @@ export interface MenuItem {
   action: Action;
 }
 
-export const STACK = 200;
+/**
+ * Chips each player starts with, unless whoever deals the match picks another number. Scores only compare when
+ * the stacks are equally deep, so 200 is the standard for paired deals.
+ */
+export const USUAL_STACK: Record<Format, number> = { paired: 200, final: 20 };
+/** With fewer chips the blinds decide everything, and with more a final table could go on all night. */
+export const STACK_LIMITS = { least: 10, most: 10_000 } as const;
 export const SMALL_BLIND = 1;
 export const BIG_BLIND = 2;
 
 /** What a hand costs before anybody has looked at a card. The big blind pays the ante for the whole table. */
 export interface Level { blinds: [number, number]; ante: number }
 
-/** Chips each player brings to a final table. */
-export const FINAL_STACK = 20;
 export const HANDS_PER_LEVEL = 10;
-export const LEVELS: readonly Level[] = [
-  { blinds: [1, 2], ante: 2 }, { blinds: [2, 4], ante: 4 }, { blinds: [3, 6], ante: 6 }, { blinds: [5, 10], ante: 10 }, { blinds: [10, 20], ante: 20 },
-];
+/**
+ * The blinds of a final table: 1/2, 2/4, 3/6, 5/10, 10/20, 20/40 and so on, until the big blind is worth a whole
+ * starting stack. So a match comes to an end with any number of chips, and more of them make it longer.
+ */
+export function levelsFor(stack: number): Level[] {
+  const levels: Level[] = [];
+  for (let scale = 1; ; scale *= 10) for (const step of [1, 2, 3, 5]) {
+    const small = step * scale, big = small * 2;
+    levels.push({ blinds: [small, big], ante: big });
+    if (big >= stack) return levels;
+  }
+}
 
 /** How a decision was arrived at. "fallback" always carries a cause. */
 export type DecisionSource = 'model' | 'baseline' | 'fallback';
@@ -306,6 +319,8 @@ export interface MatchDocument {
 export interface BenchmarkRow {
   mode: Mode;
   players: Record<Side, PlayerId>;
+  /** Chips each player had at the start of every hand. */
+  stack: number;
   matches: number;
   pairs: number;
   hands: number;

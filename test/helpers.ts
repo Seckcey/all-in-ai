@@ -1,18 +1,19 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FINAL_STACK, GESTURES, HANDS_PER_LEVEL, LEVELS, type MatchSettings } from '../shared/protocol.ts';
+import { GESTURES, HANDS_PER_LEVEL, levelsFor, USUAL_STACK, type MatchSettings } from '../shared/protocol.ts';
 import { MatchStore } from '../server/match/store.ts';
 import { Table, type TableHooks } from '../server/match/table.ts';
 import type { Engine, ModelReply, ModelRequest } from '../server/players/engine.ts';
 import { SeededRandom } from '../server/poker/rng.ts';
 
 export const settings = (over: Partial<MatchSettings> = {}): MatchSettings => ({
-  players: { A: 'qwen2.5:1.5b', B: 'llama3.2:1b' }, mode: 'poker', format: 'paired', pairs: 4, stack: 200, blinds: [1, 2],
+  players: { A: 'qwen2.5:1.5b', B: 'llama3.2:1b' }, mode: 'poker', format: 'paired', pairs: 4, stack: USUAL_STACK.paired, blinds: [1, 2],
   timeoutMs: 1000, temperature: 0.8, pace: 'express', ...over,
 });
-/** What a match needs on top of that to be a final table. */
-export const FINAL: Partial<MatchSettings> = { format: 'final', pairs: 0, stack: FINAL_STACK, rise: { hands: HANDS_PER_LEVEL, levels: [...LEVELS] } };
+/** What a match needs on top of that to be a final table, with the usual chips or another number of them. */
+export const finalWith = (stack: number): Partial<MatchSettings> => ({ format: 'final', pairs: 0, stack, rise: { hands: HANDS_PER_LEVEL, levels: levelsFor(stack) } });
+export const FINAL = finalWith(USUAL_STACK.final);
 
 export function tempDir(): { dir: string; clean: () => void } {
   const dir = mkdtempSync(join(tmpdir(), 'model-poker-test-'));

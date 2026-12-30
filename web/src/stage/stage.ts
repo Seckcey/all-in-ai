@@ -3,10 +3,10 @@ import { BlendFunction, BloomEffect, EffectComposer, EffectPass, NoiseEffect, Re
 import type { Card } from '../../../shared/cards.ts';
 import type { Character, Seat, Side } from '../../../shared/protocol.ts';
 import { CHIP_VALUES, TWIN } from '../art/palette.ts';
-import { actsAt, emptyTable, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
+import { actsAt, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
 import { ease, heldAt, marks, perform, type Blocking, type Performance } from './acting.ts';
 import { Actor } from './actor.ts';
-import { CHIP, ChipField, fewest, pilePlaces, stackPlaces } from './chips.ts';
+import { CHIP, ChipField, FEW, fewest, pilePlaces, stackPlaces } from './chips.ts';
 import { GradeEffect } from './grade.ts';
 import { loadPuppetMesh, redress, type PuppetMesh } from './puppet-mesh.ts';
 import { CardProp, deckProp, mixPlacement, type Placement } from './props.ts';
@@ -33,7 +33,8 @@ const euler = (x: number, y: number, z: number, order: THREE.EulerOrder = 'YXZ')
 const LIGHT = {
   reading: new THREE.Color('#ffeed6'), rim: new THREE.Color('#9cc0ff'), dawn: new THREE.Color('#ffb98c'), sconce: new THREE.Color('#ffcf90'), alarm: new THREE.Color('#ff2a12'),
 };
-const NOTHING: Beat = { index: -1, event: { type: 'match_ended', reason: 'stopped', seq: -1, t: 0 }, before: emptyTable(), after: emptyTable(), start: 0, length: 1 };
+/** What there is to see before the first hand. */
+const nothingYet = ({ latest }: Timeline): Beat => ({ index: -1, event: { type: 'match_ended', reason: 'stopped', seq: -1, t: 0 }, before: latest, after: latest, start: 0, length: 1 });
 
 /** Draws one moment of a match. Give it a point in time and it works out every body, chip and card. */
 export class Stage {
@@ -64,7 +65,7 @@ export class Stage {
   private clock = 0;
   private run = 0;
   private last = 0;
-  /** A final table: few chips, and all of them on the table. */
+  /** So few chips in the match that every one of them is on the table. */
   private loose = false;
   private size = { w: 0, h: 0 };
   /** Pixels drawn per CSS pixel: what the screen deserves, what this machine keeps up with, and what is set now. */
@@ -267,7 +268,7 @@ export class Stage {
     void this.seatCast(view.cast);
     if (!this.ready) return;
     const found = view.timeline.at(view.time);
-    const beat = found?.beat ?? NOTHING;
+    const beat = found?.beat ?? nothingYet(view.timeline);
     const into = found?.into ?? 0;
     // A jump of more than a moment is a scrub: go straight there instead of flailing across.
     const jumped = beat.index !== this.lastBeat && beat.index !== this.lastBeat + 1 || (beat.index === this.lastBeat && Math.abs(into - this.lastInto) > 0.5);
@@ -485,7 +486,7 @@ export class Stage {
   private moveTheChips(beat: Beat, into: number, acts: [Performance, Performance]): void {
     const { event: e, before, after } = beat;
     this.chips.clear();
-    this.loose = after.level !== null;
+    this.loose = after.stacks[0] + after.stacks[1] + after.bets[0] + after.bets[1] + after.pot <= FEW;
     const stacks: [number, number] = [...after.stacks], bets: [number, number] = [...after.bets];
     let pot = after.pot;
     const fly = (amount: number, from: THREE.Vector3, to: THREE.Vector3, t: number, salt: number, hop: number, land: () => void) => {
@@ -564,7 +565,7 @@ export class Stage {
     if (show) {
       const seat = e.type === 'hand_started' && into < 0.72 && before.hand >= 0 ? before.button : after.button;
       const m = seat === 0 ? -1 : 1;
-      this.puck.position.set(m * (this.layout.stack.x + this.layout.bet.x) * 0.5, TABLE_Y + 0.001 + (1 - landed) * 0.3, this.layout.stack.z + 0.055);
+      this.puck.position.set(m * this.layout.button.x, TABLE_Y + 0.001 + (1 - landed) * 0.3, this.layout.button.z);
     }
   }
 

@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'preact/hooks';
 import {
-  FINAL_STACK, gameName, GESTURES, MODE_LABELS, MODES, type BenchmarkRow, type Gesture, type MatchSummary, type Mode, type PlayerId, type Side, type SideTally,
+  gameName, GESTURES, MODE_LABELS, MODES, USUAL_STACK, type BenchmarkRow, type Gesture, type MatchSummary, type Mode, type PlayerId, type Side, type SideTally,
 } from '../../../shared/protocol.ts';
 import { isTest, pairOf, playerById } from '../../../shared/players.ts';
 import { coloursOf } from '../art/palette.ts';
 import { benchmark, go, loadBenchmark, matches } from '../state.ts';
-import { DONE, plural, seconds } from '../words.ts';
+import { count, DONE, plural, seconds } from '../words.ts';
 import { Download, GestureSign, Play } from './icons.tsx';
 import { versus } from './log.tsx';
 import { useWidth } from './size.ts';
@@ -31,7 +31,7 @@ export function BenchmarkPage() {
           return (
             <section key={mode} class={`poster ${mode}`} aria-label={MODE_LABELS[mode]}>
               <header><h2>{MODE_LABELS[mode]}</h2><p>{ABOUT[mode]}</p></header>
-              {rows.map((r) => <Matchup key={`${r.players.A}|${r.players.B}`} row={r} need={data!.minPairsForRange} />)}
+              {rows.map((r) => <Matchup key={`${r.players.A}|${r.players.B}|${r.stack}`} row={r} need={data!.minPairsForRange} />)}
               {!rows.length && <p class="empty">No completed pairs in this mode yet.</p>}
             </section>
           );
@@ -41,7 +41,7 @@ export function BenchmarkPage() {
       <Matches />
       <section class="rules">
         <h2>How it is scored</h2>
-        <p>Every hand starts with 200 chips each and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good cards help both of them equally.</p>
+        <p>Every hand starts level, with {USUAL_STACK.paired} chips each unless it says otherwise, and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good cards help both of them equally. Another number of chips makes for another game, so it is scored by itself.</p>
         <p>One pair gives one result: the average of its two hands. The score is the mean of those results, shown per 100 hands. The 95% range uses Student’s t across pairs and appears once there are {data?.minPairsForRange ?? 10}. Hands without their return leg do not count.</p>
         <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out. Cheating counts answers that tried to: they change nothing on the table. Matches with the card sharp, which cheats on purpose, are not scored. Neither are final tables: a single hand can decide one, so they only have a record of who won.</p>
       </section>
@@ -62,7 +62,7 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
     <article class="matchup">
       <div class="headline">
         <h3>{a.name} <span>against</span> {b.name}</h3>
-        <p>{plural(row.pairs, 'pair')}, {plural(row.hands, 'hand')}</p>
+        <p>{row.stack !== USUAL_STACK.paired && <><b>{count(row.stack)} chips each</b>, </>}{plural(row.pairs, 'pair')}, {plural(row.hands, 'hand')}</p>
       </div>
       <p class="result">
         <b>{even ? 'Even' : `${leader.name} +${thousands(row.netBbPer100)}`}</b> big blinds per 100 hands
@@ -117,7 +117,7 @@ function Finals({ place }: { place: 'left' | 'right' | 'wide' }) {
   if (!all.length) return null;
   return (
     <section class={`poster final ${place}`} aria-label="Final tables">
-      <header><h2>Final table</h2><p>{FINAL_STACK} chips each, and it ends when one player has them all.</p><p>This is who won, not who is better. Good cards can decide a match this short.</p></header>
+      <header><h2>Final table</h2><p>Both start with the same chips, and it ends when one of them has them all.</p><p>This is who won, not who is better. The fewer chips they start with, the more the cards decide.</p></header>
       <div class="records">{all.map((r) => <Winners key={`${r.players.join('|')}|${r.mode}`} {...r} />)}</div>
     </section>
   );
@@ -142,7 +142,7 @@ function Winners({ players, mode, matches: played }: Rivalry) {
             <th scope="row"><i style={{ background: colour }} />{player.name}</th>
             <td class="wins"><span class="won"><b>{won}</b><span class={`lane ${played.length > 9 ? 'long' : ''}`}>{played.slice(-24).map((m) => {
               const mine = m.settings.players[m.winner!] === id;
-              return mine ? <button key={m.id} type="button" style={{ background: colour }} title={`Match ${m.number}: ${player.name} won after ${plural(m.handsPlayed, 'hand')}`} aria-label={`Watch match ${m.number}`} onClick={() => go('table', m.id)} /> : <i key={m.id} />;
+              return mine ? <button key={m.id} type="button" style={{ background: colour }} title={`Match ${m.number}: ${player.name} won after ${plural(m.handsPlayed, 'hand')}, with ${count(m.settings.stack)} chips each`} aria-label={`Watch match ${m.number}`} onClick={() => go('table', m.id)} /> : <i key={m.id} />;
             })}</span></span></td>
             <td>{decisions}</td>
             <td class={fallbacks ? 'warn' : ''}>{fallbacks}<span class="of"> of {decisions}</span></td>
@@ -222,7 +222,7 @@ function Matches() {
       <h2>Matches</h2>
       {!all.length ? <p class="empty">No matches have been played yet.</p> : (
         <div class="scroller"><table>
-          <thead><tr><th scope="col">No.</th><th scope="col">Players</th><th scope="col">Game</th><th scope="col">Played</th><th scope="col">Result</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col"><span class="unseen">Open</span></th></tr></thead>
+          <thead><tr><th scope="col">No.</th><th scope="col">Players</th><th scope="col">Game</th><th scope="col">Chips each</th><th scope="col">Played</th><th scope="col">Result</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col"><span class="unseen">Open</span></th></tr></thead>
           <tbody>
             {all.map((m) => {
               const { A: a, B: b } = pairOf(m.settings.players);
@@ -230,9 +230,9 @@ function Matches() {
               const lead = (x: number) => (Math.round(x) === 0 ? 'Even' : `${(x > 0 ? a : b).name} +${thousands(x)} per 100 hands`);
               return (
                 <tr key={m.id}>
-                  <td>{m.number}</td><th scope="row">{versus(m)}{isTest(m.settings.players) && <small>A test, not scored</small>}</th><td>{gameName(m.settings)}</td>
+                  <td>{m.number}</td><th scope="row">{versus(m)}{isTest(m.settings.players) && <small>A test, not scored</small>}</th><td>{gameName(m.settings)}</td><td>{count(m.settings.stack)}</td>
                   <td>{final ? plural(m.handsPlayed, 'hand') : `${m.pairsDone} of ${plural(m.settings.pairs, 'pair')}`}</td>
-                  <td>{final ? (m.winner ? `${pairOf(m.settings.players)[m.winner].name} won` : m.chips ? `${m.chips.A} to ${m.chips.B} chips` : '–') : net === null ? '–' : lead(net)}</td>
+                  <td>{final ? (m.winner ? `${pairOf(m.settings.players)[m.winner].name} won` : m.chips ? `${count(m.chips.A)} to ${count(m.chips.B)} chips` : '–') : net === null ? '–' : lead(net)}</td>
                   <td class={m.tally.A.fallbacks + m.tally.B.fallbacks ? 'warn' : ''}>{m.tally.A.fallbacks + m.tally.B.fallbacks}</td>
                   <td class={m.tally.A.fouls + m.tally.B.fouls ? 'warn' : ''}>{m.tally.A.fouls + m.tally.B.fouls || 'None'}</td>
                   <td>{day(m.createdAt)}</td><td>{STATUS[m.status]}</td>

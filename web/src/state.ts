@@ -64,7 +64,7 @@ class Viewer {
   private loading: string | null = null;
   private readonly watchers = new Set<() => void>();
 
-  readonly table = computed(() => this.beat.value?.after ?? emptyTable());
+  readonly table = computed(() => this.beat.value?.after ?? emptyTable(this.summary.value?.settings.stack));
   readonly id = computed(() => this.summary.value?.id ?? null);
   readonly running = computed(() => this.id.value !== null && this.id.value === current.value);
 
@@ -88,7 +88,7 @@ class Viewer {
 
   private show(doc: MatchDocument, moment?: Moment): void {
     const same = this.id.peek() === doc.summary.id;
-    this.timeline = new Timeline(doc.events);
+    this.timeline = new Timeline(doc.events, doc.summary.settings.stack);
     this.events = [...doc.events];
     this.summary.value = doc.summary;
     this.seals.value = new Map(doc.reveals.map((r) => [r.hand, r]));

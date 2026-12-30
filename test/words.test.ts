@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Timeline, type DecisionEvent } from '../web/src/replay/timeline.ts';
+import { FEW, pilePlaces, stackPlaces } from '../web/src/stage/chips.ts';
+import { board, count, did, doing } from '../web/src/words.ts';
+import { finalWith, open, settings, tempDir, until } from './helpers.ts';
+
+test('chips are written the way people write them', () => {
+  const move = (over: Partial<DecisionEvent>) => ({ type: 'decision', action: 'raise', amount: 1200, to: 12_500, allIn: false, ...over }) as DecisionEvent;
+  assert.deepEqual([0, 188, 1000, 12_500].map(count), ['0', '188', '1,000', '12,500']);
+  assert.deepEqual([doing(move({})), did(move({ action: 'bet', to: 40 })), did(move({ action: 'call' }))], ['raises to 12,500', 'Bet 40', 'Called 1,200']);
+  assert.deepEqual([doing(move({ allIn: true, to: 9999 })), did(move({ allIn: true, action: 'call' }))], ['all-in, 9,999', 'Called all-in, 1,200']);
+});
+
+test('the departure board has room for any number of chips, on phones too', async () => {
+  const { dir, clean } = tempDir();
+  const { store, table } = open(dir);
+  const matches = [10, 1000, 10_000].flatMap((stack) => [finalWith(stack), { pairs: 8, stack }]).map((over, i) => store.create(settings({ ...over, mode: 'tells' }), `board ${i}`));
+  table.wake();
+  await until(() => matches.every((m) => m.isOver), 'all of them end', 30_000);
+  for (const match of matches) {
+    const line = new Timeline(match.events, match.settings.stack);
+    assert.deepEqual(new Timeline([], match.settings.stack).latest.stacks, line.beats[0].after.stacks, 'the chips are out before the first hand');
+    for (const beat of line.beats) for (const acting of [false, true]) {
+      const { now, last } = board(beat, acting, (seat, t) => (t.seats[seat] === 'A' ? 'Gemini 3.8' : 'Llama 3.2'));
+      for (const choices of [now, last]) assert.ok(choices.some((c) => c.length <= 24), choices.at(-1));
+    }
+  }
+  clean();
+});
+
+test('the chips on the table always add up, in a handful of columns', () => {
+  const radius = 0.036, height = 0.0118;
+  for (let amount = 0; amount <= 20_000; amount += amount < 1200 ? 1 : 37) for (const loose of amount <= FEW ? [false, true] : [false]) {
+    for (const places of [stackPlaces(amount, 1, loose), pilePlaces(amount, 3, loose)]) {
+      assert.equal(places.reduce((sum, c) => sum + c.value, 0), amount);
+      if (loose) assert.equal(places.length, amount, 'every single chip can be counted');
+      const wide = Math.max(0, ...places.map((c) => Math.abs(c.x))), high = Math.max(0, ...places.map((c) => c.y));
+      assert.ok(places.length <= 60 && wide < radius * 5.5 && high < height * 17, `${amount}: ${places.length} chips, ${wide.toFixed(3)} wide, ${high.toFixed(3)} high`);
+    }
+  }
+});

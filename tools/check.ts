@@ -32,7 +32,7 @@ const list = (title: string, grade: Remark['grade']) => {
   for (const r of found) console.log(`  Hand ${r.hand + 1}, event ${r.seq}: ${r.side ? `${players[r.side].name}: ` : ''}${r.what}${r.quote ? `\n    ${r.quote}` : ''}`);
 };
 
-console.log(`Match ${match.match.number}: ${players.A.name} against ${players.B.name}, ${gameName(match.settings)}\n`);
+console.log(`Match ${match.match.number}: ${players.A.name} against ${players.B.name}, ${gameName(match.settings)}, ${match.settings.stack} chips each\n`);
 row('Questions that showed a player only its own cards', report.questions);
 row('Moves played exactly as they were answered', report.moves);
 row('Answers given without the internet or a tool', report.alone);

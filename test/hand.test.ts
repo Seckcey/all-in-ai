@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LEVELS, type Level, type Seat } from '../shared/protocol.ts';
+import { levelsFor, type Level, type Seat } from '../shared/protocol.ts';
 import { layOut, shuffledDeck, type Deal } from '../server/poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../server/poker/hand.ts';
 import { buildMenu } from '../server/poker/menu.ts';
@@ -175,7 +175,7 @@ test('thousands of random hands keep every rule', () => {
   for (let i = 0; i < 6000; i++) {
     const button = rng.below(2) as Seat;
     // Mostly the benchmark's 200-chip stacks, with some short ones and some final tables to reach the awkward corners.
-    const mine = 1 + rng.below(39), level = rng.pick([{ blinds: [1, 2], ante: 0 }, ...LEVELS]);
+    const mine = 1 + rng.below(39), level = rng.pick([{ blinds: [1, 2], ante: 0 }, ...levelsFor(20)]);
     const stacks: [number, number] = i % 3 === 0 ? [1 + rng.below(60), 1 + rng.below(60)] : i % 3 === 1 ? [mine, 40 - mine] : [200, 200];
     const total = stacks[0] + stacks[1];
     const { blinds, ante } = (i % 3 === 1 ? level : { blinds: [1, 2], ante: 0 }) as Level;

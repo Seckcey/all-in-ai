@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { FOUL_LABELS, type Side } from '../../../shared/protocol.ts';
 import type { Beat, DecisionEvent, HandSpan, Timeline } from '../replay/timeline.ts';
 import { sideOf, viewer } from '../state.ts';
-import { doing, LEGS, STREETS, why } from '../words.ts';
+import { count, doing, LEGS, STREETS, why } from '../words.ts';
 import { narrow, useWidth } from './size.ts';
 
 /** Where each stop sits on the line. Every hand uses the same map, so the eye learns it. */
@@ -116,7 +116,7 @@ function Standings() {
         const t = i < now ? beats[h.last].after : i === now ? beat!.after : null;
         const chips = t && (t.net ? t.stacks : beats[h.first].after.stacks);
         const [left, right] = ([0, 1] as const).map((seat) => sideOf(seat, beats[h.first].after.seats));
-        const says = `Hand ${i + 1}${chips ? `: ${left.player.name} ${chips[0]}, ${right.player.name} ${chips[1]}` : ''}${flagged.has(i) ? ', cheating caught' : ''}`;
+        const says = `Hand ${i + 1}${chips ? `: ${left.player.name} ${count(chips[0])}, ${right.player.name} ${count(chips[1])}` : ''}${flagged.has(i) ? ', cheating caught' : ''}`;
         return (
           <button key={i} type="button" class={`${i === now ? 'here' : ''} ${flagged.has(i) ? 'flagged' : ''}`} aria-label={says} title={says} onClick={() => viewer.toHand(i)}>
             {chips && <>{chips[1] > 0 && <i style={{ flexGrow: chips[1], background: right.colour }} />}{chips[0] > 0 && <i style={{ flexGrow: chips[0], background: left.colour }} />}</>}
