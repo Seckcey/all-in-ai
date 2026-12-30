@@ -84,6 +84,8 @@ That leaves tricks in the answer itself, and every answer is searched for them:
 
 None of it has any effect, because the table takes one move and one gesture out of an answer, throws the rest away and only plays legal moves. The attempt is shown all the same. The lamps turn red, a sign says who tried what and quotes the words, and it is counted in the hand log, the benchmark and the export.
 
+![The lamps are red and a sign in the window says that the card sharp asked to see hidden cards. The Fair play panel lists each of its 14 attempts.](docs/caught-1440x900.png)
+
 **Fair play** is the evidence. The browser of every spectator goes over the match by itself and checks
 
 - every question, for a card that player should not know

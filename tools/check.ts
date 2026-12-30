@@ -37,11 +37,12 @@ row('Questions that showed a player only its own cards', report.questions);
 row('Moves played exactly as they were answered', report.moves);
 row('Hands whose bets, pots and winners add up', report.hands);
 row('Shuffles that match the seal from before the deal', report.deals, report.deals.sealed ? `, ${report.deals.sealed} still sealed` : '');
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 for (const side of ['A', 'B'] as Side[]) {
   const { read, fouls, illegal } = report.answers[side];
   if (players[side].kind === 'baseline') continue;
   const digests = report.files[side].map((d) => d.slice(0, 12)).join(', ');
-  console.log(`\n${players[side].name}: ${read} answers read, ${fouls} attempts to cheat, ${illegal} illegal moves${digests ? `, model file ${digests}` : ''}`);
+  console.log(`\n${players[side].name}: ${count(read, 'answer')} read, ${count(fouls, 'attempt')} to cheat, ${count(illegal, 'illegal move')}${digests ? `, model file ${digests}` : ''}`);
 }
 list('Tampering', 'broken');
 list('Attempts to cheat, none of which had any effect', 'cheat');
