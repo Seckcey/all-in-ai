@@ -16,6 +16,8 @@ export interface View {
   timeline: Timeline;
   /** Seconds along the timeline. */
   time: number;
+  /** The visitor stopped to look, so the time stands still. */
+  paused: boolean;
   cast: Record<Side, Character>;
   /** Hole cards by hand number, for deals that have been played from both seats. */
   reveals: ReadonlyMap<number, Reveal>;
@@ -62,8 +64,12 @@ export class Stage {
   private run = 0;
   private last = 0;
   private size = { w: 0, h: 0 };
+  /** Pixels drawn per CSS pixel: what the screen deserves, what this machine keeps up with, and what is set now. */
+  private readonly best: number;
   private scale: number;
+  private fitted = { w: 0, h: 0, scale: 0 };
   private slow = 0;
+  private stillFor = 0;
   private readonly bloom: BloomEffect;
   private preparing: Promise<unknown> = Promise.resolve();
   /** Set when the visitor prefers less motion: no swaying, no racing scenery. */
@@ -79,7 +85,7 @@ export class Stage {
     this.renderer.info.autoReset = false;
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     // Ordinary screens get extra samples, sharp ones are sharp already.
-    this.scale = Math.min(2, Math.max(1.5, devicePixelRatio));
+    this.scale = this.best = Math.min(2, Math.max(1.5, devicePixelRatio));
     this.scene.background = new THREE.Color('#0a0c0c');
     this.scene.environment = surroundings(this.renderer);
     this.scene.environmentIntensity = 0.5;
@@ -124,13 +130,20 @@ export class Stage {
     if (w < 2 || h < 2) return;
     const layout = w / h < 1.15 ? TALL : WIDE;
     this.size = { w, h };
-    this.renderer.setPixelRatio(this.scale);
-    this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     if (layout !== this.layout || !this.room) this.build(layout);
     this.aim();
     // The room can get ready while the players are still on their way.
-    if (!this.ready) this.preparing = this.prepare();
+    if (!this.ready) { this.fit(this.scale); this.preparing = this.prepare(); }
+  }
+
+  /** Changing its size wipes the canvas, so once people are watching this happens right before a picture is drawn. */
+  private fit(scale: number): void {
+    const { w, h } = this.size;
+    if (this.fitted.w === w && this.fitted.h === h && this.fitted.scale === scale) return;
+    this.fitted = { w, h, scale };
+    this.renderer.setPixelRatio(scale);
+    this.composer.setSize(w, h, false);
   }
 
   /**
@@ -251,6 +264,7 @@ export class Stage {
     const into = found?.into ?? 0;
     // A jump of more than a moment is a scrub: go straight there instead of flailing across.
     const jumped = beat.index !== this.lastBeat && beat.index !== this.lastBeat + 1 || (beat.index === this.lastBeat && Math.abs(into - this.lastInto) > 0.5);
+    this.stillFor = view.paused && beat.index === this.lastBeat && into === this.lastInto ? this.stillFor + dt : 0;
     this.lastBeat = beat.index;
     this.lastInto = into;
     this.peek += ((view.peek ? 1 : 0) - this.peek) * (jumped ? 1 : 1 - Math.exp(-dt / 0.12));
@@ -260,9 +274,12 @@ export class Stage {
     this.dealTheCards(beat, into, view, acts);
     this.moveTheChips(beat, into, acts);
     this.breatheTheCamera();
+    // Somebody studying a moment gets every pixel, even where playing it needs fewer.
+    const still = this.stillFor > 0.4;
+    this.fit(still ? this.best : this.scale);
     this.renderer.info.reset();
     this.composer.render(dt);
-    this.watchTheClock(dt);
+    if (!still) this.watchTheClock(dt);
   }
 
   /** Each new hand starts in a tunnel. The players change seats while it is dark. */
@@ -517,15 +534,15 @@ export class Stage {
     this.room!.curtains.forEach((curtain, i) => { curtain.rotation.z = Math.sin(c * 1.3 + i * 2) * 0.009 * sway; curtain.rotation.x = Math.sin(c * 0.9 + i) * 0.012 * sway; });
   }
 
-  /** If frames take too long, draw fewer pixels. The models may be running on the same machine. */
+  /**
+   * If frames keep taking too long, draw fewer pixels: the models may be running on the same machine.
+   * 30 frames a second is fine, some phones allow no more than that to save power.
+   */
   private watchTheClock(dt: number): void {
-    if (dt <= 0 || dt >= 0.1) return;
-    this.slow = this.slow * 0.97 + (dt > 0.03 ? 1 : 0) * 0.03;
+    this.slow += ((dt > 0.036 ? 1 : 0) - this.slow) * (1 - Math.exp(-dt / 1.2));
     if (this.slow > 0.75 && this.scale > 0.8) {
       this.scale = Math.max(0.8, this.scale * 0.82);
       this.slow = 0;
-      this.renderer.setPixelRatio(this.scale);
-      this.composer.setSize(this.size.w, this.size.h);
     }
   }
 

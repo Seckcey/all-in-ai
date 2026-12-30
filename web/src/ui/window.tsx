@@ -39,7 +39,7 @@ export function CarriageWindow() {
       stage.calm = calm.matches;
       const players = viewer.summary.peek()?.settings.players;
       stage.render({
-        timeline: viewer.timeline, time: viewer.time, reveals: viewer.reveals.peek(), peek: viewer.peek.peek(), progress: viewer.progress(),
+        timeline: viewer.timeline, time: viewer.time, paused: !viewer.playing.peek(), reveals: viewer.reveals.peek(), peek: viewer.peek.peek(), progress: viewer.progress(),
         cast: players ? { A: playerById(players.A).character, B: playerById(players.B).character } : REST,
       }, now);
       if (stage.ready && !document.documentElement.dataset.ready) { document.documentElement.dataset.ready = '1'; place(); setUp(true); }
