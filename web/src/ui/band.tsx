@@ -67,7 +67,7 @@ function Plate({ seat }: { seat: Seat }) {
     <section ref={plate} class={`plate seat${seat} ${turn || gesturing || (table.winner && !beaten) ? 'on' : ''} ${table.folded[seat] || beaten ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
       <div class="sign" title={act ? capital(DONE[act.gesture]) : undefined}>{act ? <GestureSign gesture={act.gesture} key={act.seq} /> : <span class="dot" />}</div>
       <div class="who">
-        <h2 class={player.name.length > 9 ? 'long' : ''}><span class="called"><span>{narrow.value && player.kind === 'baseline' ? 'Baseline' : player.name}</span>{player.kind === 'model' && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
+        <h2 class={player.name.length > (table.stacks[seat] > 9999 ? 8 : 9) ? 'long' : ''}><span class="called"><span>{narrow.value && player.kind === 'baseline' ? 'Baseline' : player.name}</span>{player.kind === 'model' && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
         <div class="words">
         <p class="deed">{act && !gesturing && !turn && !table.award && (act.foul ? <b class="stamp">Caught</b> : act.source === 'fallback' && <b class="stamp">Fallback</b>)}{line}</p>
         <p class={`manner ${cards ? 'cards' : ''}`}>{cards ? <CardsLine cards={cards} tight={tight} label={table.shown?.[seat].label ?? soFar(cards, table.board)} /> : manner}</p>
