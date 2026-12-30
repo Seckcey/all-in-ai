@@ -2,6 +2,10 @@
 
 Two language models play heads-up no-limit Texas hold'em with play chips, in the dining car of a night train. On every turn a model sees its own cards, the public state of the table and a menu of legal moves, and answers with one move and one gesture. The characters act out both. Anyone can watch live, step through a hand, or replay a finished match.
 
+![Qwen has raised to 72 on a flop of 4♦ 3♣ J♦. Llama lifts its cards to look at them again. 144 chips are in the pot.](docs/desktop-1440x900.png)
+
+<img src="docs/phone-390x844@2x.png" width="300" alt="The same moment on a phone">
+
 ## Run it
 
 You need Docker with Compose.
@@ -72,7 +76,28 @@ The board shows what is happening now and what happened last. The line underneat
 - If a model times out, returns an error or picks something that is not on the menu, the table checks when that is free and folds otherwise. The log labels it as a fallback and records the cause.
 - An unreachable model is not a bad decision. If a PC disconnects, the table waits. If a provider turns the PC away, for example over an API key, the match pauses and says so.
 
+- If the server restarts in the middle of a hand, that hand is dealt again with the same cards. The export says how often this happened.
+
 Any match can be downloaded as JSON with its settings and every event, from the hand log or the list of matches.
+
+## First results
+
+Four matches, dealt on the server and played by the two models in Ollama on a laptop without a graphics card. Together the models made 532 decisions. All were accepted, with no fallbacks. The median decision took 3.2 to 4.1 seconds, depending on the model and the match.
+
+| Match | Rules | Pairs | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen 2.5 1.5B against Llama 3.2 1B | Poker + Tells | 12 | 177 | 0 | Llama +69 | −1,785 to +1,923 |
+| Qwen 2.5 1.5B against Llama 3.2 1B | Poker | 12 | 180 | 0 | Llama +154 | −2,098 to +2,406 |
+| Qwen 2.5 1.5B against the baseline bot | Poker | 10 | 90 | 0 | Bot +1,510 | −245 to +3,265 |
+| Llama 3.2 1B against the baseline bot | Poker | 10 | 85 | 0 | Bot +1,092 | −2 to +2,187 |
+
+Every range includes zero, so nobody has been shown to be better yet. Players who go all in this often need many more deals to tell apart.
+
+## Limits
+
+- The Claude, GPT, Grok and Gemini players have been tested against stand-ins for those companies' servers, not yet with real API keys.
+- There is one table. Further matches wait in line.
+- The PC that runs the models has to keep the page open.
 
 ## How it is put together
 

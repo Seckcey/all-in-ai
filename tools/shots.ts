@@ -15,6 +15,8 @@ try {
       const page = await browser.newPage();
       page.on('pageerror', (error) => { throw error; });
       await page.setViewport({ width, height, deviceScaleFactor: sharp, isMobile: phone, hasTouch: phone });
+      // Without idle movements and passing scenery, a moment gives the same picture every time.
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
       await page.goto(url, { waitUntil: 'load' });
       await page.waitForFunction(() => document.documentElement.dataset.ready === '1', { timeout: 30_000 });
       // Let the blind roll up and the letters on the board settle.

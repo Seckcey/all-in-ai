@@ -29,8 +29,13 @@ export function HandLog() {
 
   useEffect(() => {
     // Follow the action, unless somebody is reading further up or down.
-    if (Date.now() - touched.current < 4000) return;
-    list.current?.querySelector('.now')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    const box = list.current, row = box?.querySelector('.now') ?? box?.querySelector('.ticket.onnow h3');
+    if (!box || !row || Date.now() - touched.current < 4000) return;
+    const seen = box.getBoundingClientRect(), line = row.getBoundingClientRect();
+    const by = line.top + line.height / 2 - seen.top - seen.height / 2;
+    // The next line is a short glide away. Anything further is a jump.
+    const glide = Math.abs(by) < seen.height && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.scrollBy({ top: by, behavior: glide ? 'smooth' : 'instant' });
   }, [here?.index]);
 
   const hands = viewer.timeline.hands;
@@ -70,7 +75,7 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
       onClick={() => viewer.seek(b.start + (b.event.type === 'decision' ? 0.85 : 0.3))}>{body}</button></li>
   );
   return (
-    <section class="ticket">
+    <section class={`ticket ${now >= 0 ? 'onnow' : ''}`}>
       <h3><b>Hand {hand.hand + 1}</b><span>Deal {hand.deal + 1}, {LEGS[hand.leg]}</span>
         {end.net && <span class="net">{end.net[0] === 0 ? 'Even' : `${names[end.net[0] > 0 ? 0 : 1].player.name} ${signed(Math.abs(end.net[0]))}`}</span>}
       </h3>
