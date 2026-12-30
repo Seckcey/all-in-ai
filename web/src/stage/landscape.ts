@@ -52,11 +52,14 @@ const FRAGMENT = /* glsl */ `
 
   /** One sheet of paper: its colour, a lit edge along the cut and the shadow it drops on what is behind. */
   float px;
+  vec3 moonlight;
   void sheet(inout vec3 c, float d, vec3 paper, float lift, float grain) {
     c *= mix(1.0, 0.55, smoothstep(lift, 0.0, d) * step(0.0, d) * 0.85);
     float a = smoothstep(px, -px, d);
     vec3 p = paper * (0.93 + 0.14 * grain);
-    p += paper * 0.5 * smoothstep(-0.012, 0.0, d);
+    vec2 slope = vec2(dFdx(d), dFdy(d));
+    float up = clamp(slope.y / (length(slope) + 1e-6), 0.0, 1.0);
+    p += (paper * 0.5 + moonlight * up) * smoothstep(-0.012, 0.0, d);
     c = mix(c, p, a);
   }
 
@@ -89,6 +92,7 @@ const FRAGMENT = /* glsl */ `
     // The sky is torn into bands instead of blended smoothly.
     float bands = 9.0, kb = k * bands + (n1(p.x * 3.0 + floor(k * bands) * 7.0) - 0.5) * 0.7;
     float kq = (floor(kb) + smoothstep(0.82, 1.0, fract(kb))) / bands;
+    moonlight = vec3(0.0);
     vec3 c = kq < 0.36 ? mix(low, mid, smoothstep(0.0, 0.36, kq)) : mix(mid, top, smoothstep(0.36, 0.86, kq));
     c *= 0.94 + 0.12 * grain;
 
@@ -103,6 +107,7 @@ const FRAGMENT = /* glsl */ `
     float md = length(p - moon) - 0.072;
     float showMoon = smoothstep(0.1, 0.24, uHour) * smoothstep(0.94, 0.8, uHour);
     c += srgb(0.75, 0.82, 0.95) * 0.35 * exp(-max(md, 0.0) * 9.0) * showMoon;
+    moonlight = srgb(0.46, 0.60, 0.78) * showMoon * (0.35 + 0.65 * exp(-pow((p.x - moon.x) * 1.5, 2.0)));
     vec3 m = c; sheet(m, md, srgb(1.0, 0.96, 0.82) * 1.7, 0.03, grain); c = mix(c, m, showMoon);
     vec2 sunAt = uHour < 0.5 ? vec2(-0.3, sea + 0.045 - uHour * 1.1) : vec2(0.34, sea - 0.13 + (uHour - 0.86) * 1.9);
     float sd = length(p - sunAt) - 0.115;
@@ -113,7 +118,7 @@ const FRAGMENT = /* glsl */ `
     // Far islands, then the sea with light lying on it.
     float x0 = p.x + uRun * 0.012;
     float isle = p.y - (sea - 0.02 + 0.19 * max(0.0, ridge(x0 * 1.1, 4.0) - 0.42) * 1.9);
-    sheet(c, isle, hour(srgb(0.60, 0.42, 0.50), srgb(0.10, 0.18, 0.32), srgb(0.66, 0.58, 0.66)), 0.02, grain);
+    sheet(c, isle, hour(srgb(0.60, 0.42, 0.50), srgb(0.13, 0.22, 0.37), srgb(0.66, 0.58, 0.66)), 0.02, grain);
     if (p.y < sea) {
       float depth = (sea - p.y) / 0.45;
       vec3 water = mix(hour(srgb(0.80, 0.50, 0.44), srgb(0.09, 0.19, 0.33), srgb(0.78, 0.68, 0.66)), hour(srgb(0.14, 0.32, 0.42), srgb(0.03, 0.08, 0.17), srgb(0.28, 0.48, 0.54)), smoothstep(0.0, 0.75, depth));
@@ -135,7 +140,7 @@ const FRAGMENT = /* glsl */ `
       float id = floor(x1 / 0.052) + float(i), at = (id + 0.5) * 0.052;
       if (hash(id) > 0.62) d1 = min(d1, cypress(vec2(x1 - at, p.y - hillAt(at)), 0.05 + 0.05 * hash(id + 5.0)));
     }
-    sheet(c, d1, hour(srgb(0.34, 0.30, 0.42), srgb(0.055, 0.12, 0.22), srgb(0.44, 0.50, 0.52)), 0.035, grain);
+    sheet(c, d1, hour(srgb(0.34, 0.30, 0.42), srgb(0.10, 0.19, 0.32), srgb(0.44, 0.50, 0.52)), 0.035, grain);
     for (int i = -1; i <= 1; i++) {
       float id = floor(x1 / 0.075) + float(i), at = (id + 0.5) * 0.075, base = hillAt(at);
       if (hash(id + 9.0) < 0.6 || base < -0.23) continue;
@@ -144,7 +149,7 @@ const FRAGMENT = /* glsl */ `
       float house = min(box(q, vec2(wide, hh * 0.6)), max(abs(q.x) * 0.55 + (q.y - hh * 0.6 - wide * 0.66) * 0.84, -(q.y - hh * 0.55)));
       if (hash(id + 21.0) > 0.9) house = min(house, min(box(q - vec2(0.012, 0.045), vec2(0.0085, 0.055)), max(abs(q.x - 0.012) * 0.85 + (q.y - 0.118) * 0.53, -(q.y - 0.098))));
       vec3 wall = mix(srgb(0.93, 0.70, 0.54), mix(srgb(0.86, 0.52, 0.42), srgb(0.95, 0.84, 0.70), step(0.5, hash(id + 17.0))), step(0.4, hash(id + 12.0)));
-      sheet(c, house, hour(wall, srgb(0.17, 0.24, 0.36), wall * 1.05), 0.012, grain);
+      sheet(c, house, hour(wall, srgb(0.24, 0.32, 0.46), wall * 1.05), 0.012, grain);
       float pane = box(vec2(abs(q.x) - 0.0095, q.y), vec2(0.0035, 0.0055));
       float lit = smoothstep(px, -px, pane) * step(0.35, hash(id * 3.0 + step(0.0, q.x)));
       c = mix(c, srgb(1.0, 0.78, 0.38) * 2.6, lit * (0.35 + 0.65 * max(night, 1.0 - smoothstep(0.0, 0.3, uHour))));
@@ -153,7 +158,7 @@ const FRAGMENT = /* glsl */ `
     // Terraces, then umbrella pines close to the line.
     float x2 = p.x + uRun * 0.2;
     float d2 = p.y - (sea - 0.235 + 0.14 * ridge(x2 * 1.3, 23.0));
-    vec3 terrace = hour(srgb(0.16, 0.25, 0.30), srgb(0.03, 0.085, 0.13), srgb(0.32, 0.44, 0.38));
+    vec3 terrace = hour(srgb(0.16, 0.25, 0.30), srgb(0.06, 0.145, 0.22), srgb(0.32, 0.44, 0.38));
     terrace *= 1.0 + 0.16 * step(0.5, fract((p.y - 0.14 * ridge(x2 * 1.3, 23.0)) * 34.0));
     sheet(c, d2, terrace, 0.045, grain);
     float x3 = p.x + uRun * 0.42;
@@ -164,19 +169,19 @@ const FRAGMENT = /* glsl */ `
       float px = x3 - (pid + 0.5 + (hash(pid + 40.0) - 0.5) * 0.4) * 0.62;
       grove = min(grove, pine(vec2(px, p.y + 0.52), 0.42 + 0.2 * hash(pid + 3.0)));
     }
-    sheet(c, grove, hour(srgb(0.09, 0.17, 0.19), srgb(0.018, 0.05, 0.08), srgb(0.17, 0.29, 0.25)), 0.05, grain);
-    // Hedge and telegraph poles, smeared by speed.
+    sheet(c, grove, hour(srgb(0.09, 0.17, 0.19), srgb(0.03, 0.08, 0.13), srgb(0.17, 0.29, 0.25)), 0.05, grain);
+    vec3 near = hour(srgb(0.055, 0.09, 0.10), srgb(0.018, 0.045, 0.075), srgb(0.10, 0.17, 0.14));
+    // Telegraph poles, and wires that dip and rise as the train goes by.
+    float span = 1.7, tx = abs(fract((p.x + uRun * 0.85 + 0.5) / span) - 0.5) * span;
+    float pole = min(box(vec2(tx, p.y + 0.3), vec2(0.006, 0.5)), min(box(vec2(tx, p.y - 0.165), vec2(0.052, 0.0045)), box(vec2(tx, p.y - 0.13), vec2(0.036, 0.0045))));
+    pole = min(pole, min(box(vec2(tx - 0.046, p.y - 0.175), vec2(0.0035, 0.008)), box(vec2(tx - 0.031, p.y - 0.14), vec2(0.0035, 0.008))));
+    float reach = 1.0 - tx / (span * 0.5), dip = 0.12 * (1.0 - reach * reach);
+    float wire = min(abs(p.y - 0.183 + dip), abs(p.y - 0.148 + dip * 1.04));
+    c = mix(c, near, max(smoothstep(0.004, -0.004, pole), 0.7 * smoothstep(0.0035, 0.001, wire)));
+    // A hedge along the line, smeared by speed.
     float x4 = p.x + uRun * 1.35;
     float d4 = p.y - (-0.47 + 0.05 * n1(x4 * 2.0) + 0.02 * n1(x4 * 9.0));
-    vec3 near = hour(srgb(0.055, 0.09, 0.10), srgb(0.012, 0.025, 0.04), srgb(0.10, 0.17, 0.14));
     sheet(c, d4, near, 0.05, grain);
-    float gap = 2.6, tx = (fract(x4 / gap) - 0.5) * gap;
-    float smear = 0.022;
-    float pole = smoothstep(0.014 + smear, 0.014, abs(tx)) * step(p.y, 0.62) * 0.92;
-    float bar = smoothstep(0.085 + smear, 0.085, abs(tx)) * smoothstep(0.012, 0.006, abs(p.y - 0.52)) * 0.9;
-    c = mix(c, near, max(pole, bar));
-    float sag = 0.505 - 0.10 * (1.0 - pow(abs(tx) / (gap * 0.5), 2.0)) * -1.0 - 0.10;
-    for (int i = 0; i < 2; i++) c = mix(c, near, 0.6 * smoothstep(0.0055, 0.002, abs(p.y - sag - float(i) * 0.028)));
 
     // Tunnels: dark walls and lamps going by.
     float lamp = exp(-pow((fract(p.x * 0.32 + uRun * 0.75) - 0.5) * 9.0, 2.0)) * smoothstep(0.5, 0.0, abs(p.y - 0.16));
