@@ -280,6 +280,19 @@ export async function loadBenchmark(): Promise<void> {
   } catch { /* The page keeps showing the last results and tries again with the next status. */ }
 }
 
+/** Turns true when the site has been updated while this page was open. */
+export const outdated = signal(false);
+
+/** A server that was away may be back with a newer page. This one keeps working, but offers to reload. */
+async function lookForUpdate(): Promise<void> {
+  const mine = document.querySelector('script[type=module][src^="/assets/"]')?.getAttribute('src');
+  if (!mine) return;
+  try {
+    const now = await (await fetch('/', { cache: 'no-cache' })).text();
+    outdated.value = now.includes('/assets/') && !now.includes(mine);
+  } catch { /* The next reconnection looks again. */ }
+}
+
 let source: EventSource | null = null;
 
 /** Listen to the server. The browser reconnects by itself; what was missed is fetched afterwards. */
@@ -289,7 +302,7 @@ export function connect(): void {
   let dropped = false;
   source.onopen = () => {
     link.value = 'open';
-    if (dropped) viewer.refresh();
+    if (dropped) { viewer.refresh(); void lookForUpdate(); }
     dropped = false;
   };
   source.onerror = () => { link.value = 'lost'; dropped = true; };

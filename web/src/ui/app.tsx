@@ -1,6 +1,6 @@
 import { useEffect } from 'preact/hooks';
 import { MODE_LABELS } from '../../../shared/protocol.ts';
-import { go, link, page, panel, status, viewer, type Panel } from '../state.ts';
+import { go, link, outdated, page, panel, status, viewer, type Panel } from '../state.ts';
 import { LEGS } from '../words.ts';
 import { Band } from './band.tsx';
 import { BenchmarkPage } from './benchmark.tsx';
@@ -26,6 +26,7 @@ function Service() {
       {link.value === 'lost' && <span class="warned"><i class="lamp bad" />Reconnecting</span>}
       {trouble && link.value !== 'lost' && <span class="warned"><i class="lamp bad" />{trouble}</span>}
       {viewer.report.value?.verdict === 'broken' && <button type="button" class="warned" onClick={() => { panel.value = 'fair'; }}><i class="lamp bad" />This match does not add up</button>}
+      {outdated.value && link.value !== 'lost' && <button type="button" class="warned fresh" onClick={() => location.reload()}><i class="lamp ok" />Reload for the new version</button>}
       {viewer.failed.value && <span>{viewer.failed.value}</span>}
       {summary && <><b>Match {summary.number}</b><span>{MODE_LABELS[summary.settings.mode]}</span></>}
       {summary && table.hand >= 0 && <span>Deal {table.deal + 1} of {summary.settings.pairs}, {LEGS[table.leg]}</span>}

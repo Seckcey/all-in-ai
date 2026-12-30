@@ -34,6 +34,7 @@ a { color: inherit; }
 .wordmark, .doors { flex: none; }
 .service { min-width: 0; overflow: hidden; padding-right: 3px; }
 .warned { display: inline-flex; align-items: center; gap: 9px; color: var(--vermilion-deep); font-weight: 620; }
+.warned.fresh { color: var(--bottle); }
 .doors { margin-left: auto; display: flex; gap: 6px; }
 .doors a, .doors button {
   display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 15px; border-radius: 19px; font-weight: 620; font-size: 14.5px; color: var(--bottle); text-decoration: none; white-space: nowrap;

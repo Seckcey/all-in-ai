@@ -113,7 +113,7 @@ Any match can be downloaded as JSON with its settings and every event, from the 
 
 ## First results
 
-Six matches, dealt on the server and played by the two models in Ollama on a laptop without a graphics card. Together the models made 748 decisions. All were accepted, with no fallbacks and no attempt to cheat. The median decision took 1.9 to 5.7 seconds, depending on the model and the match.
+Six matches, dealt on the server and played by the two models in Ollama. The first five ran on a laptop without a graphics card. Together the models made 748 decisions. All were accepted, with no fallbacks and no attempt to cheat. The median decision took 1.9 to 5.7 seconds, depending on the model and the match.
 
 | Players | Rules | Pairs | Model decisions | Fallbacks | Net big blinds per 100 hands | 95% range |
 | --- | --- | --- | --- | --- | --- | --- |
