@@ -34,7 +34,7 @@ export interface View {
   speed: number;
 }
 
-export type Anchor = 'pot' | 'bet0' | 'bet1' | 'stack0' | 'stack1' | 'mind0' | 'mind1' | 'hole0' | 'hole1' | 'window';
+export type Anchor = 'pot' | 'bet0' | 'bet1' | 'stack0' | 'stack1' | 'mind0' | 'mind1' | 'line0' | 'line1' | 'hole0' | 'hole1' | 'window';
 
 const QUARTER = Math.PI / 2;
 const SEATS: Seat[] = [0, 1];
@@ -345,7 +345,7 @@ export class Stage {
     // The end of a final table: one lamp goes up, and the other goes out.
     const champion = event.type === 'match_ended' && event.winner ? after.seats.indexOf(event.winner) : null;
     const out = champion === null ? 0 : ease((into - 0.6) / 1.6);
-    const turn = event.type === 'turn' ? event.seat : event.type === 'decision' ? event.seat : out > 0 ? champion : null;
+    const turn = event.type === 'turn' || event.type === 'decision' || event.type === 'speech' ? event.seat : out > 0 ? champion : null;
     const quiet = before.hand < 0 && after.hand < 0;
     SEATS.forEach((seat) => {
       const goal = out > 0 ? (seat === champion ? 2.1 : 0) : quiet ? 0.7 : turn === null ? 0.6 : turn === seat ? 1.4 : 0.16;

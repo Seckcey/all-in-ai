@@ -1,6 +1,6 @@
 import { RANK_NAMES, RANK_PLURALS, SUIT_NAMES } from '../../../shared/cards.ts';
-import type { PlayerInfo, Seat } from '../../../shared/protocol.ts';
-import { actsAt, type Beat } from '../replay/timeline.ts';
+import { LONGEST_SPEECH, type PlayerInfo, type Seat } from '../../../shared/protocol.ts';
+import { uttered, type Beat } from '../replay/timeline.ts';
 
 type Character = PlayerInfo['character'];
 export interface VoiceLike { name: string; lang: string; localService: boolean }
@@ -65,7 +65,7 @@ export function spoken(thought: string): string {
     .replace(/\b([KQJT])s\b/g, (_, r: string) => ranks(r)).replace(/\b(of|two|pocket|with|and|have) As\b/g, '$1 aces')
     .replace(/(\d)\s?bbs?\b/gi, '$1 big blinds').replace(/\bBB\b/g, 'big blind').replace(/\bSB\b/g, 'small blind')
     .replace(/(\d)\s?:\s?(\d)/g, '$1 to $2').replace(/\bvs\b\.?/gi, 'against').replace(/\bw\//g, 'with ').replace(/\+EV\b/g, 'good value').replace(/~\s?(?=\d)/g, 'about ')
-    .replace(/&/g, ' and ').replace(/[*_#`|~^\[\]"“”]/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 220);
+    .replace(/&/g, ' and ').replace(/[*_#`|~^\[\]"“”]/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/\s+/g, ' ').trim().slice(0, LONGEST_SPEECH);
 }
 
 /** What a speaker needs to know about the moment that is on screen. */
@@ -87,7 +87,7 @@ export interface Moment {
   next: number | null;
 }
 
-/** Lets the characters say what they think and the commentator what it has to tell, one after the other, with the voices of this device. The match waits for them. */
+/** Lets the characters say what they think and what they tell each other, and the commentator what it has to tell, one after the other, with the voices of this device. The match waits for them. */
 export class Speaker {
   /** Who can be heard right now. */
   talking: Seat | null = null;
@@ -106,7 +106,7 @@ export class Speaker {
 
   /** Called once for every picture. Returns the time in the match that playback may not pass yet, if somebody is speaking. */
   follow(m: Moment, clock = performance.now()): number | null {
-    const e = m.beat?.event, thought = e?.type === 'decision' && m.peek ? e.thought : undefined, key = thought ? `${m.match}:${e!.seq}` : '', note = m.remark ? `${m.match}:${m.remark.seq}:${m.remark.text}` : '';
+    const words = m.beat && uttered(m.beat, m.into), part = words && (m.peek || words.kind !== 'thought') ? words : null, key = part ? `${m.match}:${m.beat!.event.seq}:${part.kind}` : '', note = m.remark ? `${m.match}:${m.remark.seq}:${m.remark.text}` : '';
     const awake = m.playing && m.speed <= 2, due = key !== '' && awake, tells = note !== '' && awake;
     if (key !== this.said || m.time < this.last - 0.2) this.said = '';
     if (m.time < this.last - 0.2) this.told = '';
@@ -115,16 +115,16 @@ export class Speaker {
     const { now } = this;
     // A voice that never starts, or never says that it has finished, must not hold up the table.
     if (now && clock - now.asked > (now.begun ? now.most : 1800)) { this.stop(clock); this.done(now); }
-    const thinks = due && this.said !== key && !m.hurried && e?.type === 'decision' && m.into < actsAt(e) - 0.1;
+    const speaks = due && this.said !== key && !m.hurried && m.into < part!.until - 0.1;
     if (!this.now && clock - this.quiet > 90) {
-      if (thinks && m.into >= 0.2) this.say(key, spoken(thought!), e.seat, m, clock);
+      if (speaks && m.into >= part!.from) this.say(key, spoken(part!.text), part!.seat, m, clock);
       // What happened a while ago is not worth interrupting anything for.
       else if (tells && this.told !== note && !m.hurried && m.time - m.remark!.at < 3.5) this.say(note, m.remark!.text, null, m, clock);
     }
-    if (!this.now || !m.beat || !e) return null;
-    if (this.now.seat !== null) return m.beat.start + actsAt(e) - 0.02;
+    if (!this.now || !m.beat) return null;
+    if (this.now.seat !== null) return part && m.beat.start + part.until - 0.02;
     // The commentator is let finish before a player begins to speak or something new has to be told.
-    return thinks ? m.beat.start + 0.2 : m.next === null ? null : m.next - 0.01;
+    return speaks ? m.beat.start + part!.from : m.next === null ? null : m.next - 0.01;
   }
 
   stop(clock = performance.now()): void {

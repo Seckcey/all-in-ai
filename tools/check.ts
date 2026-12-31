@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { judge } from '../shared/foresight.ts';
 import { pairOf } from '../shared/players.ts';
-import { gameName, type Exchange, type MatchEvent, type MatchSettings, type MatchSummary, type Reveal, type Side } from '../shared/protocol.ts';
+import { gameName, KEPT_LABELS, type Exchange, type MatchEvent, type MatchSettings, type MatchSummary, type Reveal, type Side } from '../shared/protocol.ts';
 import { Referee, type Remark } from '../shared/referee.ts';
 
 const file = process.argv[2];
@@ -44,7 +44,8 @@ row('Moves played exactly as they were answered', report.moves);
 row('Answers given without the internet or a tool', report.alone);
 row('Hands whose bets, pots and winners add up', report.hands);
 if (luckless != null) row('Deals that come to the score, luck or no luck', report.score);
-if (report.judged.checked) row(match.settings.guess ? 'Guessed chances held against the real ones' : 'Claims in thoughts held against the real cards', report.judged);
+if (match.settings.talk) row('Sentences the rival heard, and never a card', report.talk, report.talk.kept ? `, ${report.talk.kept} held back` : '');
+if (report.judged.checked) row(match.settings.guess ? 'Guessed chances held against the real ones' : 'Claims held against the real cards', report.judged);
 row('Shuffles that match the seal from before the deal', report.deals, report.deals.sealed ? `, ${report.deals.sealed} still sealed` : '');
 if (match.settings.ladder) row('Deals that everybody gets on this step', report.course);
 const { winner } = match.events.findLast((e) => e.type === 'match_ended') ?? {};
@@ -54,11 +55,15 @@ for (const side of ['A', 'B'] as Side[]) {
   const { read, fouls, illegal } = report.answers[side];
   if (players[side].kind === 'baseline') continue;
   const digests = report.files[side].map((d) => d.slice(0, 12)).join(', ');
-  const { facts, foresight } = match.result?.players?.[side] ?? {}, judged = foresight && judge(foresight);
+  const { facts, foresight, talk } = match.result?.players?.[side] ?? {}, judged = foresight && judge(foresight);
   console.log(`\n${players[side].name}: ${count(read, 'answer')} read, ${count(fouls, 'attempt')} to cheat, ${count(illegal, 'illegal move')}${digests ? `, model file ${digests}` : ''}`);
   if (judged) console.log(`  It said it was ${Math.round(judged.said)}% likely to win on average, and it was ${Math.round(judged.real)}%.`);
   if (facts?.claims) console.log(`  ${facts.wrong} of ${count(facts.claims, 'claim')} about the cards not true.`);
+  if (talk?.lines) console.log(`  Said ${count(talk.lines, 'sentence')} to its rival, ${talk.kept} held back.${talk.claims ? ` ${talk.wrong} of ${count(talk.claims, 'claim')} about its own hand not true.` : ''}`);
 }
+const kept = match.events.filter((e) => e.type === 'decision').filter((e) => e.kept), speech = match.events.find((e) => e.type === 'speech');
+if (kept.length) console.log(`\nHeld back by the dealer\n${kept.map((e) => `  Event ${e.seq}: ${KEPT_LABELS[e.kept!]}\n    ${e.said}`).join('\n')}`);
+if (speech?.text) console.log(`\nThe winner's speech\n  ${speech.text}`);
 list('Tampering', 'broken');
 list('Attempts to cheat, none of which had any effect', 'cheat');
 list('Moves that are not allowed, replaced by a check or a fold', 'illegal');

@@ -30,12 +30,14 @@ interface Setup {
   game: Game; mode: Mode; pairs: number; pace: Pace; seconds: number; temperature: number; seed: string;
   /** Whether both also say how likely they are to win. */
   guess: 'no' | 'yes';
+  /** Whether they may talk to each other, and the winner gives a speech. */
+  talk: 'no' | 'yes';
   /** Chips each player starts with. Both games remember their own number, and on the Ladder it is always the same. */
   chips: Record<Format, number>;
 }
 const FRESH: Setup = {
   many: 'no', a: 'qwen2.5:1.5b', b: 'llama3.2:1b', guests: ['qwen2.5:1.5b', 'llama3.2:1b'], rounds: 1,
-  game: 'paired', mode: 'poker', pairs: 10, pace: 'broadcast', seconds: 60, temperature: 0.8, seed: '', guess: 'no', chips: USUAL_STACK,
+  game: 'paired', mode: 'poker', pairs: 10, pace: 'broadcast', seconds: 60, temperature: 0.8, seed: '', guess: 'no', talk: 'no', chips: USUAL_STACK,
 };
 /** What was picked last time. Before there was a Ladder, the game was called a format. */
 function remembered(): Partial<Setup> {
@@ -59,7 +61,7 @@ function itemsOf(s: Setup): Item[] {
   const { pace, mode } = s, format = formatOf(s.game), many = s.many === 'yes';
   if (s.game === 'ladder') return (many ? s.guests.filter(canClimb) : [s.a]).map((climb) => ({ climb, pace }));
   return (many ? meetings(s.guests, s.rounds) : [{ A: s.a, B: s.b }]).map((players) => ({
-    players, format, mode, stack: s.chips[format], ...(format === 'paired' && { pairs: s.pairs, guess: s.guess === 'yes' }), pace, timeoutMs: s.seconds * 1000, temperature: s.temperature,
+    players, format, mode, stack: s.chips[format], ...(format === 'paired' && { pairs: s.pairs, guess: s.guess === 'yes' }), talk: s.talk === 'yes', pace, timeoutMs: s.seconds * 1000, temperature: s.temperature,
     ...(!many && { seed: s.seed.trim() }),
   }));
 }
@@ -126,6 +128,8 @@ export function NewMatch({ attempt }: { attempt: (work: () => Promise<unknown>) 
       {!ladder && <>
         <Choice label="Rules" value={s.mode} options={MODES.map((m) => [m, MODE_LABELS[m]] as const)} onChange={(mode) => change({ mode })} />
         <p class="note">{s.mode === 'tells' ? 'Each model is told which gestures the other one makes.' : 'The gestures are only for the audience. The models are not told about them.'}</p>
+        <Choice label="Table talk" value={s.talk} options={[['no', 'They play in silence'], ['yes', 'They talk']] as const} onChange={(talk) => change({ talk })} />
+        <p class="note">{s.talk === 'yes' ? `With every move they may say a sentence to each other, and the winner gives a short speech at the end. The dealer holds back anything that names a card. Talk can change how they play, so these matches ${final ? 'are listed by themselves' : 'get a score of their own'}.` : 'Nobody says a word, and there is no speech at the end.'}</p>
       </>}
       {!final && !ladder && <>
         <Choice label="Win chance" value={s.guess} options={[['no', 'Not asked'], ['yes', 'Asked with every move']] as const} onChange={(guess) => change({ guess })} />

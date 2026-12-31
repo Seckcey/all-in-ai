@@ -1,23 +1,27 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { inspect } from '../../shared/inspect.ts';
+import { helped, inspect } from '../../shared/inspect.ts';
 import { inWords, type PastAction } from '../../shared/prompt.ts';
+import { objectIn } from '../../shared/reply.ts';
+import { keptBack, speechIn } from '../../shared/talk.ts';
 import { higher, type Card } from '../../shared/cards.ts';
 import {
-  CAUGHT_SECONDS, FINALE_SECONDS, levelAt, OPENING_SECONDS, PACE, readingSeconds, STEP_SECONDS, type EventOf, type Exchange, type Leg, type Level, type MatchEvent, type Seat, type Side, type Street,
+  CAUGHT_SECONDS, FINALE_SECONDS, levelAt, OPENING_SECONDS, PACE, readingSeconds, speakingSeconds, speechSeconds, STEP_SECONDS, type EventOf, type Exchange, type Leg, type Level, type MatchEvent, type Kept, type Seat, type Side, type Street,
 } from '../../shared/protocol.ts';
 import { drawForButton, layOut, shuffledDeck } from '../poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../poker/hand.ts';
 import { buildMenu } from '../poker/menu.ts';
 import { commitTo, deriveSeed } from '../poker/rng.ts';
 import type { Turn } from '../players/baseline.ts';
-import { decide, fallbackItem, questionFor, type Decision } from '../players/decide.ts';
-import { ModelUnavailable, type Engine } from '../players/engine.ts';
+import { askForSpeech, decide, fallbackItem, questionFor, type Decision } from '../players/decide.ts';
+import { ModelUnavailable, PlayerFailure, type Engine } from '../players/engine.ts';
 import { playerById } from '../players/registry.ts';
 import type { MatchRecord, MatchStore } from './store.ts';
 
 /** The ending of a final table, and the all-in before it, which takes longer to watch than to deal. */
 const FINALE_MS = FINALE_SECONDS * 1000 + PACE.finale;
 const STEP_MS = STEP_SECONDS * 1000 + PACE.step;
+/** How much longer than for a move the table waits for a speech, in case the PC with the models is gone. */
+const SPEECH_GRACE_MS = 5000;
 
 type Unsequenced<T> = T extends unknown ? Omit<T, 'seq' | 't'> : never;
 
@@ -80,7 +84,9 @@ export class Table {
     if (!next) return;
     this.running = this.play(next)
       .catch((error) => {
-        if (!(error instanceof Stopped) && !this.closing) { this.failed.add(next.id); console.error(`Match ${next.id} failed:`, error); }
+        // Stopped in the middle of a wait, the wait is what complains.
+        const stopped = error instanceof Stopped || error?.cause instanceof Stopped;
+        if (!stopped && !this.closing) { this.failed.add(next.id); console.error(`Match ${next.id} failed:`, error); }
         if (!this.closing && !next.isOver) this.end(next, 'stopped');
       })
       .finally(() => {
@@ -219,11 +225,34 @@ export class Table {
     const { format, pairs } = match.settings;
     const goesOn = (hand: number) => (format === 'final' ? !match.winner : hand < pairs * 2);
     for (let hand = firstHand; goesOn(hand); hand++) await this.playHand(match, hand, signal);
+    if (match.settings.talk) await this.hearTheWinner(match, signal);
     this.end(match, 'finished');
     // Everybody watching gets to see how it ended before the next match takes the table.
-    if (match.settings.pace !== 'broadcast') return;
+    if (match.settings.pace !== 'broadcast' || signal.aborted) return;
     if (match.winner) await sleep(FINALE_MS, undefined, { signal });
     if (match.settings.ladder) await sleep(STEP_MS, undefined, { signal });
+  }
+
+  /** Whoever won has the last word. The match has been decided by now, so nothing waits for it for long, and it can do without. */
+  private async hearTheWinner(match: MatchRecord, signal: AbortSignal): Promise<void> {
+    if (match.events.at(-1)?.type === 'speech') return;
+    const side = match.ahead, { settings } = match, player = side && playerById(settings.players[side]);
+    if (!player || player.kind === 'baseline') return;
+    try {
+      await this.passGateWithoutPermit(signal);
+      const hands = match.summary().handsPlayed, patience = AbortSignal.any([signal, AbortSignal.timeout(settings.timeoutMs + SPEECH_GRACE_MS)]);
+      const { latencyMs, ...answer } = await askForSpeech(player, hands, { engine: this.engine, settings, seed: deriveSeed(match.seed, 'speech'), signal: patience });
+      const foul = helped(answer), text = foul ? '' : speechIn(answer.reply, objectIn(answer.reply.trim())) ?? '';
+      const { seats } = match.events.findLast((e) => e.type === 'hand_started')!, seat = seats.indexOf(side) as Seat;
+      this.publish(match, { seq: match.events.at(-1)!.seq + 1, hand: hands - 1, player: player.id, ...answer }, true);
+      this.emit(match, { type: 'speech', seat, text, ...(foul && { foul }), latencyMs });
+      if (settings.pace === 'broadcast') await sleep(speechSeconds(text) * 1000 + (foul ? CAUGHT_SECONDS * 1000 : 0), undefined, { signal });
+    } catch (error) {
+      if (this.closing) throw error;
+      // Somebody who stops a match that has been played only cuts the speech short.
+      const quiet = signal.aborted || error instanceof ModelUnavailable || error instanceof PlayerFailure || (error as Error).name === 'TimeoutError';
+      if (!quiet) console.error(`Match ${match.id} ended without a speech:`, error);
+    }
   }
 
   private sitDown(match: MatchRecord, index: number): Sitting {
@@ -246,7 +275,7 @@ export class Table {
     const dealSeed = deriveSeed(match.seed, `deal:${deal}`);
     const cards = layOut(shuffledDeck(dealSeed), button);
     const hand = new Hand({ deal: cards, button, stacks, blinds, ante });
-    const past: { seat: Seat; street: Street; text: string; decision: Decision }[] = [];
+    const past: { seat: Seat; street: Street; text: string; decision: Decision; kept?: Kept }[] = [];
     const broadcast = settings.pace === 'broadcast';
     /** How long the audience still needs for what it was shown last. A model that takes its time covers that by itself. */
     let reading = 0;
@@ -275,13 +304,15 @@ export class Table {
 
       // One player's side of the table. The rival's cards are not in here, so no question can mention them.
       const turn: Turn = {
-        mode: settings.mode, format: settings.format, ...(settings.guess && { guess: true }), hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
+        mode: settings.mode, format: settings.format, ...(settings.guess && { guess: true }), ...(settings.talk && { talk: true }), hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
         blinds, ante, pot: hand.pot, toCall: legal.call,
         myStack: hand.stacks[seat], myBet: hand.bets[seat], rivalStack: hand.stacks[rival], rivalBet: hand.bets[rival],
         history: past.map((p): PastAction => ({
           street: p.street, who: p.seat === seat ? 'you' : 'opponent', text: p.text,
           // Only a gesture the player actually chose counts as a tell.
           gesture: p.decision.source === 'fallback' || p.decision.gestureDefaulted ? null : p.decision.gesture,
+          // What the dealer kept to himself was never said.
+          ...(p.decision.said && !p.kept && { said: p.decision.said }),
         })),
         menu,
       };
@@ -295,8 +326,9 @@ export class Table {
       signal.throwIfAborted();
       const foul = question.prompt === null ? null
         : inspect(decision.answer, { ...turn, menu: menu.map((m) => m.id), rival: cards.hole[rival], stack: turn.myStack }).foul;
+      const kept = decision.said ? keptBack(decision.said, foul) : undefined;
       if (broadcast) await sleep(Math.max(0, PACE.decision + reading - (Date.now() - started)), undefined, { signal });
-      reading = readingSeconds(decision.thought) * 1000;
+      reading = (readingSeconds(decision.thought) + speakingSeconds(decision.said)) * 1000;
 
       const street = hand.street;
       let steps: HandStep[];
@@ -315,7 +347,7 @@ export class Table {
       this.publish(match, { ...question, ...decision.answer }, true);
       for (const step of steps) {
         if (step.type !== 'acted') { this.emitStep(match, step); continue; }
-        past.push({ seat, street, text: inWords(step), decision });
+        past.push({ seat, street, text: inWords(step), decision, kept });
         this.emit(match, {
           type: 'decision', seat, action: step.action, amount: step.amount, to: step.to, allIn: step.allIn,
           gesture: decision.gesture, source: decision.source,
@@ -324,6 +356,8 @@ export class Table {
           ...(foul && { foul }),
           ...(decision.thought && { thought: decision.thought }),
           ...(decision.guess !== undefined && { guess: decision.guess }),
+          ...(decision.said && { said: decision.said }),
+          ...(kept && { kept }),
           latencyMs: decision.latencyMs,
         });
       }

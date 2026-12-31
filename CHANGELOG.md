@@ -4,6 +4,7 @@ What has changed in All-in Ai, formerly Model Poker. There are no numbered relea
 
 ## 2026-12-30
 
+- **Table talk:** if you want, both models may say a sentence to each other with every move, and the winner gives a speech at the end. The dealer holds back anything that names a card, and Fair play checks that he did. These matches have a score of their own.
 - **Plan a whole evening:** line up many matches at once, see how long they will take and what they will cost, and follow them on a timetable that is open to everybody. Your phone gets a message when all is over or the table is stuck. Single matches show their likely length and cost as well.
 - **A commentator** explains every hand in plain words, in a line below the window and, with the sound on, out loud. It works for every match, old ones included, and can be switched off.
 - The project has a new name, **All-in Ai**, with a new logo and icons.

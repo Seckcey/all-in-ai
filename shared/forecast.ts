@@ -20,9 +20,13 @@ function times(a: Span, b: Span): Span {
 /** Whatever makes one match longer than expected often makes the others longer too, so the ends are simply added up. */
 export const plus = (a: Span, b: Span): Span => ({ low: a.low + b.low, mid: a.mid + b.mid, high: a.high + b.high });
 
-export type Kind = 'battle' | 'guess' | 'final';
-export const KINDS: readonly Kind[] = ['battle', 'guess', 'final'];
-export const kindOf = ({ format, guess }: Pick<MatchSettings, 'format' | 'guess'>): Kind => (format === 'final' ? 'final' : guess ? 'guess' : 'battle');
+type Quiet = 'battle' | 'guess' | 'final';
+/** Every kind of game can be played with table talk, which means more to read and more to write. */
+export type Kind = Quiet | `${Quiet}+talk`;
+const QUIET: readonly Quiet[] = ['battle', 'guess', 'final'];
+export const KINDS: readonly Kind[] = [...QUIET, ...QUIET.map((k) => `${k}+talk` as const)];
+export const kindOf = ({ format, guess, talk }: Pick<MatchSettings, 'format' | 'guess' | 'talk'>): Kind => { const k = format === 'final' ? 'final' : guess ? 'guess' : 'battle'; return talk ? `${k}+talk` : k; };
+const withTalk = (quiet: Record<Quiet, number>, more: number) => Object.fromEntries(QUIET.flatMap((k) => [[k, quiet[k]], [`${k}+talk`, quiet[k] + more]])) as Record<Kind, number>;
 
 /** What a player has needed so far in one kind of game. Everything is a sum, so matches can be added up. */
 export interface Habit {
@@ -43,7 +47,7 @@ export function addHabit(to: Habit, more: Habit): Habit {
 }
 
 /** A match that has yet to be played, or a whole climb. */
-export type Planned = { climb: PlayerId; pace: MatchSettings['pace'] } | Pick<MatchSettings, 'players' | 'format' | 'pairs' | 'stack' | 'pace' | 'guess'>;
+export type Planned = { climb: PlayerId; pace: MatchSettings['pace'] } | Pick<MatchSettings, 'players' | 'format' | 'pairs' | 'stack' | 'pace' | 'guess' | 'talk'>;
 
 export interface Forecast {
   minutes: Span;
@@ -62,12 +66,12 @@ export function handsOfFinal(stack: number): Span {
 }
 
 /** Moves a player makes in a hand, as long as nothing is known about it. */
-const MOVES: Record<Kind, number> = { battle: 3.7, guess: 3.7, final: 2.6 };
+const MOVES = withTalk({ battle: 3.7, guess: 3.7, final: 2.6 }, 0);
 /** Words in a question, which grow with the game. Every company counts them in its own way, and some add the form of the answer. */
-const READ: Record<Kind, number> = { battle: 320, guess: 400, final: 450 };
+const READ = withTalk({ battle: 320, guess: 400, final: 450 }, 165);
 const COMPANY: Record<string, number> = { ollama: 1, openai: 1.1, anthropic: 1.9, xai: 1.4, google: 1.2 };
 /** An answer is short, but some models think first, and thinking is paid for like writing. */
-const WRITTEN: Record<Kind, number> = { battle: 17, guess: 24, final: 40 };
+const WRITTEN = withTalk({ battle: 17, guess: 24, final: 40 }, 20);
 const THINKING: Span = { low: 0, mid: 120, high: 700 };
 /** Enough of anything to go by it. */
 const ENOUGH = 10;
@@ -96,14 +100,14 @@ export function forecast(planned: Planned, habits: Habits): Forecast {
     const extra = planned.pace === 'broadcast' ? (steps.length * (STEP_SECONDS + PACE.step / 1000)) / 60 : 0;
     return total(steps, extra);
   }
-  const { players, format, pairs, stack, pace } = planned, kind = kindOf(planned), final = format === 'final', calm = pace === 'broadcast';
+  const { players, format, pairs, stack, pace, talk } = planned, kind = kindOf(planned), final = format === 'final', calm = pace === 'broadcast';
   const hands = final ? handsOfFinal(stack) : flat(pairs * 2);
   const [a, b] = [side(habits, players.A, kind), side(habits, players.B, kind)];
   // At an easy pace a move is shown for a while, and a model that thinks for longer than that sets the pace itself.
-  const shown = calm ? PACE.decision + (final ? PACE.thought : 0) : 0, slow = (s: Span): Span => ({ low: Math.max(shown, s.low), mid: Math.max(shown, s.mid), high: Math.max(shown, s.high) });
+  const shown = calm ? PACE.decision + (final ? PACE.thought : 0) + (talk ? PACE.line : 0) : 0, slow = (s: Span): Span => ({ low: Math.max(shown, s.low), mid: Math.max(shown, s.mid), high: Math.max(shown, s.high) });
   const between = calm ? PACE.hand + (final ? 0 : PACE.pair / 2) : 0, around = calm && final ? OPENING_SECONDS * 1000 + FINALE_SECONDS * 1000 + PACE.finale : 0;
   const hand = plus(plus(times(a.moves, slow(a.ms)), times(b.moves, slow(b.ms))), flat(between));
-  const ms = plus(times(hands, hand), flat(around));
+  const ms = plus(times(hands, hand), flat(around + (calm && talk ? PACE.speech : 0)));
   const tokens: Forecast['tokens'] = {};
   for (const [id, s] of [[players.A, a], [players.B, b]] as const) {
     if (playerById(id).kind === 'model') tokens[id] = { read: times(times(hands, s.moves), s.read), written: times(times(hands, s.moves), s.written) };

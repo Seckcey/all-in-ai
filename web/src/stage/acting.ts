@@ -212,6 +212,15 @@ function cheering(k: Marks, clock: number): Pose {
   };
 }
 
+/** The winner speaks to the audience: one hand on the table, the other underlines every other word. */
+function orating(k: Marks, clock: number): Pose {
+  const { near } = k.l, beat = Math.sin(clock * 2.6), turn = Math.sin(clock * 0.55);
+  return {
+    ...atRest(k, clock), lean: 0.04 + 0.03 * Math.sin(clock * 0.8), look: new THREE.Vector3(-k.m * (0.3 - 0.35 * turn), TABLE_Y + 0.5, 2.6), follow: 0.8, nod: -0.04 + 0.03 * Math.sin(clock * 2.6 + 0.6), tilt: 0.05 * turn, lids: -0.05, ears: 0.8,
+    near: hand(k.at(near.x + 0.2, 0.3 + 0.06 * beat, near.z + 0.06), k.dir(0.55, 0.72 + 0.12 * beat, 0.35), k.dir(-0.5, 0.35, -0.8), 0.14, 0.05),
+  };
+}
+
 /** Like a puppet nobody is holding any more: eyes shut, head down, not a breath. */
 function switchedOff(k: Marks, clock: number): Pose {
   const { near, far } = k.l;
@@ -291,6 +300,12 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
       return plain(mixPose(p, { ...lay, ...(into > 1.0 && { look: k.rival }) }, bump(into, 0, 0.25, 1.5, 1.9)));
     }
     case 'award': return plain(settling(k, e, into, clock));
+    case 'speech': {
+      const p = settling(k, after.award, 9, clock);
+      if (!e.text) return plain(p);
+      const listening: Pose = { ...p, look: k.rival, follow: 0.85, lids: 0.2, ears: -0.5 };
+      return plain(mixPose(p, e.seat === seat ? orating(k, clock) : listening, ease(into / 0.6)));
+    }
     case 'hand_ended':
     case 'pair_ended':
     case 'match_ended': {

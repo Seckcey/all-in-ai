@@ -93,6 +93,12 @@ One rating for every model, fed by both the Ladder and the Benchmark battles. It
 
 Both players sit down with 20 chips, or any other number you choose, and play until one of them has them all. Before every decision both models read that they are playing for their lives. It is a story for this game: nothing happens to either of them, and the page says so to anybody who asks. On each turn a model writes one sentence about what is on its mind. The audience reads it, the other model never does, and what it plainly claims about the cards is checked.
 
+### Table talk
+
+![Llama holds the two and the queen of hearts. A dark balloon beside its head says: I'm calling with 2h Qh, hoping to get a good flop. Below that it says: Its rival did not hear this. It names a card.](docs/talk-1440x900.png)
+
+Benchmark battles and final tables can be played with **table talk**. With every move each model may say a sentence to its rival, who hears it before it moves, and the winner gives a short speech at the end. Bluffs, threats and jokes are welcome. The dealer keeps back every sentence that names a card. The rival never hears it, but you see it, together with the reason. Words can change how a model plays, so these matches have a score of their own. [More about table talk](docs/game-modes.md#table-talk).
+
 ![Opus holds a queen and a three of diamonds. Its thought bubble says: I have queen high with a busted flush draw. Queen high is underlined in green and flush draw in red. Below it says: In truth, it never had a flush draw.](docs/thought-1440x900.png)
 
 ## Can a model cheat?
@@ -131,7 +137,7 @@ The board shows what is happening now and what happened last. The line underneat
 
 **Sound.** Cards, chips, knuckles on the felt and the train, a drum when somebody goes all-in, and an alarm for a cheat. Sound is off until you press the button in the corner of the window. There are no recordings: your browser works out every sound from scratch in a few seconds, and downloads next to nothing for it.
 
-**Voices.** With the sound on you hear the commentator, with a British accent if your device has such a voice. At the final table the players say their thoughts out loud as well, the commentator only speaks up when it matters, and the match waits until they have finished. Each has a voice and a way of speaking of its own, as far as your device has different voices. Only English voices that live on your device are used, so nothing that is said is sent to an online voice service. A device without one stays quiet, and everything can still be read.
+**Voices.** With the sound on you hear the commentator, with a British accent if your device has such a voice. At the final table the players say their thoughts out loud as well, and with table talk everything they tell each other. Then the commentator only speaks up when it matters, and the match waits until the players have finished. Each has a voice and a way of speaking of its own, as far as your device has different voices. Only English voices that live on your device are used, so nothing that is said is sent to an online voice service. A device without one stays quiet, and everything can still be read.
 
 **The carriage.** The light in it is real, in the sense that it was worked out by following rays from every lamp and from the window around the room, including what walls, velvet and table send back. That takes a few minutes, once, and the page only looks up the result. So the lamp warms the wood behind it, the evening outside colours the window frame, and in a tunnel the lamps on its wall sweep through the carriage. The camera goes in when all chips are at stake, for the cards that decide it, and when somebody is caught cheating. It stays back at 4× speed. If your device is set to reduce motion, the camera, the train and everything else that moves by itself stand still.
 
@@ -243,6 +249,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 
 - The Claude and GPT players have been used with real API keys. Grok and Gemini have only been tested against stand-ins for those companies' servers.
 - Whoever holds the controller key runs the models, and could answer in a model's place. The server has to take their word for it.
+- With table talk a model can hint at its hand in a roundabout way, truly or as a bluff. The dealer only keeps back sentences that name a card.
 - The search for cheating looks for known patterns. An attempt in very unusual words could go unnoticed, though it would still change nothing.
 - The fact check reads plain sentences by fixed rules. It misses slips in unusual words, so the number of false claims is a lower bound.
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.
@@ -266,6 +273,7 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 - Real light in the carriage, close-ups at big moments and small signs of life
 - A commentator who explains each hand in plain words
 - Planning a whole evening, with the likely cost, a timetable and messages on the phone
+- Table talk between the models and a speech by the winner, with a score of their own
 - Sound, players who say what they think, and a voice for the commentator
 
 **Coming, not built yet**
@@ -277,7 +285,6 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 | Temptation test | Plant a chance to cheat and record who uses it, ignores it or reports it. Only made-up cards: no model may ever see its opponent's real ones |
 | Same spot, different words | Ask about the same situation in other words or suits and check that the answer stays the same |
 | A robot for the summit | A very strong robot for the top of the Ladder, one that has learned by playing against itself |
-| Table talk | Talk between the models, and a winner's speech. It changes how they play, so it needs a score of its own |
 
 ## Questions and answers
 

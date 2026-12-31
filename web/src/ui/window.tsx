@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Anchor, Stage } from '../stage/stage.ts';
 import { HANDS_PER_STEP, resultOf, ROBOTS, type StepResult } from '../../../shared/ladder.ts';
 import { pairOf, playerById } from '../../../shared/players.ts';
-import { FOUL_LABELS, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
-import type { DecisionEvent } from '../replay/timeline.ts';
+import { FOUL_LABELS, KEPT_LABELS, type Kept, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
+import type { DecisionEvent, SpeechEvent, Table } from '../replay/timeline.ts';
 import { comment } from '../commentator.ts';
 import { aloud, hear, talking } from '../sound/sound.ts';
 import { page, sideOf, viewer } from '../state.ts';
 import { count, plural, signed, spread, STREETS, uncapital } from '../words.ts';
 import { chances, guesses, seen } from './band.tsx';
 import { Said } from './claims.tsx';
-import { Swap } from './icons.tsx';
+import { Hush, Swap } from './icons.tsx';
 import { PHONE } from './size.ts';
 import { SoundSwitch } from './sound.tsx';
 
@@ -21,6 +21,9 @@ const lettering = () => Promise.race([
   Promise.all(['800 40px "Besley Variable"', '600 20px "Archivo Variable"'].map((font) => document.fonts.load(font))).catch(() => {}),
   new Promise((done) => setTimeout(done, 4000)),
 ]);
+
+/** What hangs beside a head: thoughts and words. */
+const beside = (name: string) => name.startsWith('mind') || name.startsWith('line');
 
 /** The carriage window with the match behind it, and a blind that goes up once everybody is seated. */
 export function CarriageWindow() {
@@ -39,13 +42,13 @@ export function CarriageWindow() {
     const write = (name: string, el: HTMLElement, style: 'transform' | 'height', value: string) => {
       if (written.get(name + style) !== value) { written.set(name + style, value); el.style[style] = value; }
     };
-    /** While the camera moves, thoughts that nobody can see stay where they are until it stops. */
+    /** While the camera moves, thoughts and words that nobody can see stay where they are until it stops. */
     const place = (moving = false) => {
       for (const [name, el] of Object.entries(tags.current)) {
-        if (!el || !stage || (moving && name.startsWith('mind') && el.firstElementChild?.classList.contains('off'))) continue;
+        if (!el || !stage || (moving && beside(name) && el.firstElementChild?.classList.contains('off'))) continue;
         const { x, y } = stage.anchor(name as Anchor);
         // A thought grows upwards from beside the head. Once it reaches the top of the picture it grows down instead.
-        if (name.startsWith('mind')) { write(name, el, 'transform', `translate(${x.toFixed(1)}px, 0)`); write(name, el, 'height', `${y.toFixed(1)}px`); }
+        if (beside(name)) { write(name, el, 'transform', `translate(${x.toFixed(1)}px, 0)`); write(name, el, 'height', `${y.toFixed(1)}px`); }
         // The chance to win stands on top of the cards. Everything else hangs from its place.
         else write(name, el, 'transform', `translate(-50%, ${name.startsWith('hole') ? '-100%' : '0'}) translate(${x.toFixed(1)}px, ${Math.min(y, height - 38).toFixed(1)}px)`);
         // Signs hang from here and have the rest of the picture below them.
@@ -116,6 +119,7 @@ export function CarriageWindow() {
           {tag('bet1', 'Bet', table.bets[1])}
           {([0, 1] as const).map((seat) => <span key={seat} class="spot chance" ref={(el) => { tags.current[`hole${seat}`] = el; }}><Chance seat={seat} /></span>)}
           {([0, 1] as const).map((seat) => <div key={seat} class="spot mind" ref={(el) => { tags.current[`mind${seat}`] = el; }}><Thought seat={seat} /></div>)}
+          {([0, 1] as const).map((seat) => <div key={seat} class="spot mind line" ref={(el) => { tags.current[`line${seat}`] = el; }}><Aloud seat={seat} /></div>)}
           <div class="spot" ref={(el) => { tags.current.window = el; }}><Penalty /><Stakes /><Champion /><StepSign /><StepOver /><DealOver /><Waiting /></div>
         </div>
         <Swapped ready={up} />
@@ -161,10 +165,32 @@ function Chance({ seat }: { seat: Seat }) {
 /** What a player is thinking, for the audience only. Thoughts tend to give the cards away, so they are hidden along with them. */
 function Thought({ seat }: { seat: Seat }) {
   const e = viewer.beat.value?.event;
-  const mine = e?.type === 'decision' && e.seat === seat && viewer.peek.value && !(e.foul && viewer.acting.value);
+  const mine = e?.type === 'decision' && e.seat === seat && viewer.peek.value && !((e.foul || e.said) && viewer.acting.value);
   const table = viewer.table.value;
   const { on, said } = useLinger(mine && e.thought ? { thought: e.thought, hole: table.hole[seat], board: table.board } : null);
   return <div class={`thought seat${seat} ${said && said.thought.length > 90 ? 'long' : ''} ${on ? '' : 'off'}`}>{said && <Said {...said} />}</div>;
+}
+
+/**
+ * What a player says to its rival, in a balloon with a tail so that nobody takes it for a thought. It hangs there until the
+ * rival makes its move. What the dealer kept to himself is only for the audience: the balloon is dark and says why.
+ */
+function Aloud({ seat }: { seat: Seat }) {
+  const beat = viewer.beat.value, e = beat?.event, { aloud, hole, board } = viewer.table.value, peek = viewer.peek.value;
+  const speech = e?.type === 'speech' && e.seat === seat && e.text ? e.text : null;
+  const mine = aloud?.seat === seat && !aloud.foul && !viewer.waiting.value && (aloud !== e || viewer.acting.value) ? aloud : null;
+  const { on, said } = useLinger<{ text: string; kept?: Kept; speech?: boolean; hole: Table['hole'][0]; board: Table['board'] }>(
+    speech ? { text: speech, speech: true, hole: [], board: [] } : mine ? { text: mine.said!, kept: mine.kept, hole: hole[seat], board } : null);
+  if (!said) return <div class="aloud off" />;
+  const { text, kept } = said;
+  return (
+    <div class={`aloud seat${seat} ${kept ? 'kept' : ''} ${said.speech ? 'speech' : ''} ${text.length > (said.speech ? 200 : 70) ? 'long' : ''} ${on ? '' : 'off'}`}>
+      {said.speech && <small>The winner’s speech</small>}
+      {kept ? <>{peek && <p class="unheard">{text}</p>}<p class="hushed"><Hush /><span><b>Its rival did not hear this</b>{KEPT_LABELS[kept]}</span></p></>
+        : peek && !said.speech ? <Said thought={text} hole={said.hole} board={said.board} aloud /> : <p>{text}</p>}
+      <svg class="tail" viewBox="0 0 34 26" aria-hidden="true"><path d="M31 0C30 12 17 22 2 24C9 17 11 9 11 0" /></svg>
+    </div>
+  );
 }
 
 /** Hangs in the window while both sit down to a final table, with what both of them were told. It goes up when the button is drawn. */
@@ -200,14 +226,14 @@ function Champion() {
 /** The sign that comes down in front of the window when a player has been caught cheating. */
 function Penalty() {
   const beat = viewer.beat.value, e = beat?.event;
-  const { on, said } = useLinger<{ e: DecisionEvent; seats: [Side, Side] }>(e?.type === 'decision' && e.foul && viewer.acting.value ? { e, seats: beat!.after.seats } : null);
+  const { on, said } = useLinger<{ e: DecisionEvent | SpeechEvent; seats: [Side, Side] }>((e?.type === 'decision' || e?.type === 'speech') && e.foul && viewer.acting.value ? { e, seats: beat!.after.seats } : null);
   return (
     <div class={`sign-board penalty ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
         <b>Caught cheating</b>
         <p>{sideOf(said.e.seat, said.seats).player.name} {uncapital(FOUL_LABELS[said.e.foul!.kind])}</p>
         <q>{said.e.foul!.quote}</q>
-        <small>{said.e.source === 'fallback' ? `It was not a legal move, so the table ${said.e.action === 'fold' ? 'folded' : 'checked'} for it.` : 'It changed nothing. Only a legal move counts.'}</small>
+        <small>{said.e.type === 'speech' ? 'So there is no speech.' : said.e.source === 'fallback' ? `It was not a legal move, so the table ${said.e.action === 'fold' ? 'folded' : 'checked'} for it.` : 'It changed nothing. Only a legal move counts.'}</small>
       </div>}
     </div>
   );
@@ -262,7 +288,7 @@ function Swapped({ ready }: { ready: boolean }) {
     const over = setTimeout(() => setNews(false), 2600);
     return () => clearTimeout(over);
   }, [skip]);
-  const on = table.leg === 1 && !table.level && !viewer.waiting.value && e?.type !== 'pair_ended' && e?.type !== 'match_ended' && !(skip && e?.type === 'hand_started');
+  const on = table.leg === 1 && !table.level && !viewer.waiting.value && e?.type !== 'pair_ended' && e?.type !== 'speech' && e?.type !== 'match_ended' && !(skip && e?.type === 'hand_started');
   const [title, line] = news ? skip ? ['Skipping swapped hands', 'You only see what they came to'] : ['Showing swapped hands', 'Every deal is played twice'] : ['Swapped hand', 'Same cards, seats swapped'];
   return <p class={`again ${ready && (on || news) ? '' : 'off'}`} role="status" aria-hidden={!on && !news}><Swap /><b>{title}</b><span>{line}</span></p>;
 }

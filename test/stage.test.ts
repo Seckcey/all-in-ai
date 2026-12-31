@@ -76,6 +76,19 @@ test('somebody caught cheating gets a close-up, once the sign comes down', async
   assert.equal(shotOf(caught, caught.length - 0.1, LAYOUTS[0]), null, 'and it is over in time for the next move');
 });
 
+test('the camera is on the winner for its speech, and stays there for the end of a final table', async () => {
+  const { dir, clean } = tempDir(), { store, table } = open(dir), match = store.create(settings({ ...finalWith(20), talk: true }), 'speech');
+  table.wake();
+  await until(() => match.isOver, 'the match ends', 30_000);
+  clean();
+  const line = new Timeline(match.events, 20), [speech, end] = line.beats.slice(-2);
+  assert.equal(speech.event.type, 'speech');
+  for (const layout of LAYOUTS) {
+    const shots = [0, speech.length / 2, speech.length - 0.01].map((into) => shotOf(speech, into, layout)!);
+    assert.ok(shots.every((s) => Math.sign(s.x) === Math.sign(shotOf(end, 0, layout)!.x)));
+  }
+});
+
 test('the camera arrives without swinging past, on slow and fast computers alike', () => {
   const from = restOf(LAYOUTS[0]), to = { x: 0.5, y: 1.2, z: 0, close: 0.64 };
   const ends = [1 / 120, 1 / 20].map((dt) => {

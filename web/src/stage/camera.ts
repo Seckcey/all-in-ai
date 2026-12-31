@@ -44,6 +44,8 @@ export function shotOf({ event: e, before, after, length }: Pick<Beat, 'event' |
     }
     // Whoever has every chip now keeps the camera until the celebration.
     case 'hand_ended': return allIn(before) && before.showdown ? player(before.stacks[0] ? 0 : 1, 0.76) : null;
+    // The winner speaks, and the sign with the words hangs next to it.
+    case 'speech': return e.text || e.foul ? player(e.seat, 0.76, wide ? 0.36 : 0.2) : null;
     case 'match_ended': return e.winner ? player(after.seats[1] === e.winner ? 1 : 0, 0.8, wide ? 0.28 : 0.26) : null;
     default: return null;
   }

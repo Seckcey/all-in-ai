@@ -72,7 +72,7 @@ export async function askOllama(job: EngineJob, signal: AbortSignal): Promise<An
         // Warming up loads the model and reads the rules, so the first decision costs the same as any other.
         messages: [{ role: 'system', content: job.system }, ...(chat ? [{ role: 'user', content: job.user }] : [])],
         ...(chat && { format: job.schema }),
-        options: { num_ctx: 2048, num_predict: chat ? job.room ?? 60 : 1, ...(chat && { temperature: job.temperature, seed: job.seed }) },
+        options: { num_ctx: job.memory ?? 2048, num_predict: chat ? job.room ?? 60 : 1, ...(chat && { temperature: job.temperature, seed: job.seed }) },
       }),
     });
   } catch (error) {

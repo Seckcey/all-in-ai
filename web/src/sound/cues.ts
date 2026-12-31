@@ -99,6 +99,10 @@ export function cuesOf({ event: e, before, after, length }: Pick<Beat, 'event' |
       break;
     }
     case 'pair_ended': cue(0.04, 'sign'); break;
+    case 'speech':
+      // A spoon against a glass, as people do before a speech.
+      if (e.foul) cue(0.04, 'alarm', { side: sideOf(e.seat) * 0.4 }); else if (e.text) { cue(0.04, 'sign'); for (const at of [0.12, 0.34]) cue(at, 'chime', { side: sideOf(e.seat), loud: 0.7, pitch: 1.5 }); }
+      break;
     case 'match_ended':
       if (e.winner) {
         cue(0.55, 'shutdown', { side: sideOf(after.seats[0] === e.winner ? 1 : 0) });

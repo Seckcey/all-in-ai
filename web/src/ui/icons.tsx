@@ -67,6 +67,8 @@ export const Mic = icon(<g {...line} stroke-width="2"><rect x="8.500" y="3" widt
 export const NoMic = icon(<g {...line} stroke-width="2"><path d="M15.500 10V6.500a3.500 3.500 0 0 0-6.600-1.600M8.500 8.500V11a3.500 3.500 0 0 0 5.400 2.900M5 11.500a7 7 0 0 0 11.300 5.500M19 11.500a7 7 0 0 1-.6 2.800M12 18.500V21.500M8.500 21.500h7M3.500 3.500l17 17" /></g>);
 export const Voice = icon(<g {...line} stroke-width="2"><path d="M4 5.500h16v10.500h-8.500L7 20v-4H4z" stroke-linejoin="round" /><path d="M8 9.300h8M8 12.300h5" /></g>);
 export const NoVoice = icon(<g {...line} stroke-width="2"><path d="M8.500 5.500H20v10.500h-1.500M15 16h-3.500L7 20v-4H4V5.500M3.500 3.500l17 17" /></g>);
+/** A finger on the lips would be too small to read, so it is an ear with a line through it. */
+export const Hush = icon(<g {...line} stroke-width="2"><path d="M6.500 9.500a5.500 5.500 0 0 1 9-4.200M17.300 8.500c.6 3.600-1.300 4.900-2.500 6.300-1 1.200-.7 2.400-1.500 3.800-.9 1.600-3.300 1.900-4.700.6M9.700 10a2.500 2.500 0 0 1 2.300-2.300M3.500 3.500l17 17" /></g>);
 export const Check = icon(<path d="M5 12.500 10 17.500 19.500 7" {...line} />);
 export const Log = icon(<path d="M5 4.500h14v15l-2.300-1.600-2.400 1.600-2.300-1.600-2.300 1.600-2.400-1.600L5 19.500zM8.500 9h7M8.500 13h5" {...line} stroke-width="1.900" />);
 export const Chart = icon(<path d="M4.500 19.500h15M7.500 16v-4M12 16V6M16.500 16v-7" {...line} />);

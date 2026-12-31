@@ -1,10 +1,10 @@
 import type { DecisionSource, Exchange, FallbackCause, Gesture, MatchSettings, MenuItem, PlayerInfo } from '../../shared/protocol.ts';
-import { replySchema, systemPrompt, tableReport } from '../../shared/prompt.ts';
+import { replySchema, speechPrompt, speechSchema, systemPrompt, tableReport } from '../../shared/prompt.ts';
 import { DEFAULT_GESTURE, extrasIn, readReply } from '../../shared/reply.ts';
 import type { Turn } from './baseline.ts';
 import { PlayerFailure, type Engine } from './engine.ts';
 import { robotDecision } from './robots.ts';
-import { sharpReply } from './sharp.ts';
+import { sharpReply, sharpSpeech } from './sharp.ts';
 
 export interface Decision {
   item: MenuItem;
@@ -15,6 +15,8 @@ export interface Decision {
   gestureDefaulted?: true;
   thought?: string;
   guess?: number;
+  /** What it says aloud, before the dealer has decided whether to pass that on. */
+  said?: string;
   latencyMs: number;
   /** What came back, word for word. `questionFor` has what was asked. */
   answer: Omit<Exchange, 'seq' | 'hand' | 'player' | 'prompt'>;
@@ -39,11 +41,15 @@ export function fallbackItem(menu: MenuItem[]): MenuItem {
 }
 
 /** Room for an answer, in tokens. A move takes about twenty, a chance to win ten, and a sentence needs some more. */
-const roomFor = ({ format, guess }: Turn): number => (format === 'final' ? 150 : 60) + (guess ? 15 : 0);
+const roomFor = ({ format, guess, talk }: Turn): number => (format === 'final' ? 150 : 60) + (guess ? 15 : 0) + (talk ? 60 : 0);
+const SPEECH_ROOM = 200;
+/** Rules, table and answer fit into 2048 tokens. With everything that has been said in a long hand they might not. */
+const memoryFor = ({ talk }: MatchSettings) => (talk ? { memory: 4096 } : {});
+const seedOf = (seed: string): number => Number.parseInt(seed.slice(0, 8), 16) & 0x7fffffff;
 
 export async function decide(player: PlayerInfo, turn: Turn, options: DecideOptions): Promise<Decision> {
   const started = performance.now();
-  const extras = extrasIn({ format: turn.format, guess: turn.guess || undefined });
+  const extras = extrasIn({ format: turn.format, guess: turn.guess || undefined, talk: turn.talk || undefined });
   if (player.kind === 'baseline') {
     const { item, gesture, equity, note } = robotDecision(player.id, turn, options.seed);
     return {
@@ -55,8 +61,8 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   }
 
   const answer: Decision['answer'] = { reply: null };
-  const fallBack = (cause: FallbackCause, detail: string, latencyMs: number, { thought, guess }: Pick<Decision, 'thought' | 'guess'> = {}): Decision => ({
-    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer, ...(thought && { thought }), ...(guess !== undefined && { guess }),
+  const fallBack = (cause: FallbackCause, detail: string, latencyMs: number, { thought, guess, said }: Pick<Decision, 'thought' | 'guess' | 'said'> = {}): Decision => ({
+    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer, ...(thought && { thought }), ...(guess !== undefined && { guess }), ...(said && { said }),
   });
 
   let latencyMs = 0;
@@ -72,8 +78,9 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
         user: questionFor(player, turn)!,
         schema: replySchema(turn),
         room: roomFor(turn),
+        ...memoryFor(options.settings),
         temperature: options.settings.temperature,
-        seed: Number.parseInt(options.seed.slice(0, 8), 16) & 0x7fffffff,
+        seed: seedOf(options.seed),
         timeoutMs: options.settings.timeoutMs,
         signal: options.signal,
         onAsk: () => { asked++; },
@@ -94,4 +101,15 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   if (!reading.ok) return fallBack(reading.cause, reading.detail, latencyMs, reading);
   const { ok: _, id, ...gesture } = reading;
   return { item: turn.menu.find((m) => m.id === id)!, ...gesture, source: player.kind === 'test' ? 'baseline' : 'model', latencyMs, answer };
+}
+
+/** The winner's last words, as they came back. Unlike a move, a match can do without them. */
+export async function askForSpeech(player: PlayerInfo, hands: number, { engine, settings, seed, signal }: DecideOptions): Promise<Omit<Exchange, 'seq' | 'hand' | 'player'> & { reply: string; latencyMs: number }> {
+  const prompt = speechPrompt({ format: settings.format, hands });
+  if (player.kind === 'test') return { prompt, reply: sharpSpeech(seed), latencyMs: 0 };
+  const { text, ms, promptTokens, replyTokens, digest, outside } = await engine.chat({
+    model: player.id, system: systemPrompt(settings), user: prompt, schema: speechSchema(), room: SPEECH_ROOM, ...memoryFor(settings),
+    temperature: settings.temperature, seed: seedOf(seed), timeoutMs: settings.timeoutMs, signal,
+  });
+  return { prompt, reply: text, promptTokens, replyTokens, ...(digest && { digest }), ...(outside !== undefined && { outside }), latencyMs: ms };
 }

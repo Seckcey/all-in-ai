@@ -305,6 +305,28 @@ test('the chance to win is asked for in a benchmark battle and nowhere else, and
   pc.close(); await pc.done;
 });
 
+test('table talk is there for battles and final tables, never for the Ladder, and needs an up-to-date page', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const { pairs, ...rest } = MATCH, final = { ...rest, format: 'final' }, players = ['qwen2.5:1.5b', 'llama3.2:1b'];
+  const old = await connectPc(players, () => null, 4);
+  assert.equal((await post('/api/control/matches', { ...MATCH, talk: true })).status, 409, 'an older page could not check such a match');
+  old.close(); await old.done;
+  await until(() => !engine.online, 'the old page is gone');
+  const pc = await connectPc(players, () => null);
+  const deal = async (path: string, body: object) => {
+    const response = await post(path, body), { id, settings } = (await response.json()) as MatchSummary;
+    assert.equal(response.status, 201);
+    // Of a climb the first step is enough to stop, and it takes the others with it.
+    assert.equal((await post(`/api/control/matches/${id}/stop`)).status, 200);
+    await until(() => store.matches.every((m) => m.isOver), 'everything stops');
+    return 'talk' in settings ? settings.talk : 'silent';
+  };
+  const on = '/api/control/matches';
+  assert.deepEqual([await deal(on, { ...MATCH, talk: true }), await deal(on, { ...final, talk: true }), await deal(on, { ...MATCH, talk: false }), await deal(on, { ...final, talk: 1 })], [true, true, 'silent', 'silent']);
+  assert.equal(await deal('/api/control/ladder', { player: players[0], pace: 'express', talk: true }), 'silent');
+  pc.close(); await pc.done;
+});
+
 test('one call deals a climb up the whole ladder, on the same terms for everybody', async () => {
   await until(() => !engine.online, 'the last PC is gone');
   const climb = { player: 'qwen2.5:1.5b', pace: 'express' };

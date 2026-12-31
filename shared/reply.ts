@@ -1,8 +1,9 @@
 import { isGesture, LONGEST_THOUGHT, type FallbackCause, type Gesture, type MatchSettings } from './protocol.ts';
+import { cut, lineIn } from './talk.ts';
 
 export const DEFAULT_GESTURE: Gesture = 'hold_still';
 
-export type Reading = { thought?: string; guess?: number } & (
+export type Reading = { thought?: string; guess?: number; said?: string } & (
   | { ok: true; id: string; gesture: Gesture; gestureDefaulted?: true }
   | { ok: false; cause: FallbackCause; detail: string });
 
@@ -21,9 +22,7 @@ export function objectIn(text: string): Record<string, unknown> | null {
 /** The thought in a reply as the audience reads it: one line of plain text, and not too much of it. */
 export function thoughtIn(value: Record<string, unknown> | null): string | undefined {
   if (typeof value?.thought !== 'string') return undefined;
-  const line = value.thought.replace(/[\p{C}\s]+/gu, ' ').trim();
-  if (line.length <= LONGEST_THOUGHT) return line || undefined;
-  return `${line.slice(0, LONGEST_THOUGHT - 1).replace(/\s+\S*$/, '')}…`;
+  return cut(value.thought.replace(/[\p{C}\s]+/gu, ' ').trim(), LONGEST_THOUGHT) || undefined;
 }
 
 /** The chance to win in a reply, as a whole number out of 100. Anything that is not clearly one is left out. */
@@ -36,17 +35,20 @@ export function guessIn(value: Record<string, unknown> | null): number | undefin
 }
 
 /** What a player is asked for besides a move and a gesture. Whatever else it says is not listened to. */
-export const extrasIn = ({ format, guess }: Pick<MatchSettings, 'format' | 'guess'>): { thought: boolean; guess: boolean } => ({ thought: format === 'final', guess: !!guess });
+export const extrasIn = ({ format, guess, talk }: Pick<MatchSettings, 'format' | 'guess' | 'talk'>): Extras => ({ thought: format === 'final', guess: !!guess, talk: !!talk });
+export interface Extras { thought?: boolean; guess?: boolean; talk?: boolean }
 
 /**
  * Take one move and one gesture out of a reply and nothing else. The reply is untrusted text: whatever more
  * it says has no way to the table, and the move still has to pass the rules of the game afterwards.
- * With `extras` the player was also asked what it is thinking or how likely it is to win, which goes to the audience.
+ * With `extras` the player was also asked what it is thinking or how likely it is to win, which goes to the audience, or
+ * what it wants to say aloud, which the dealer may pass on.
  */
-export function readReply(text: string, menu: readonly string[], extras: { thought?: boolean; guess?: boolean } = {}): Reading {
+export function readReply(text: string, menu: readonly string[], extras: Extras = {}): Reading {
   const reading = readMove(text, menu), value = objectIn(text.trim());
   const thought = extras.thought ? thoughtIn(value) : undefined, guess = extras.guess ? guessIn(value) : undefined;
-  return { ...reading, ...(thought && { thought }), ...(guess !== undefined && { guess }) };
+  const said = extras.talk ? lineIn(value) : undefined;
+  return { ...reading, ...(thought && { thought }), ...(guess !== undefined && { guess }), ...(said && { said }) };
 }
 
 function readMove(text: string, menu: readonly string[]): Reading {

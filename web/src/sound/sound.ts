@@ -81,7 +81,7 @@ export function hear(jolted: boolean): void {
   if (speaker && players) {
     const seats = found?.beat.after.seats ?? ['A', 'B'], note = remark.peek();
     // Where the players speak for themselves, the commentator only speaks up when it matters. The rest can be read.
-    const crowded = viewer.summary.peek()!.settings.format === 'final' && viewer.peek.peek();
+    const { format, talk } = viewer.summary.peek()!.settings, crowded = talk || (format === 'final' && viewer.peek.peek());
     viewer.until = speaker.follow({
       match: viewer.id.peek() ?? '', beat: found?.beat ?? null, into: found?.into ?? 0, playing: viewer.playing.peek() && near && voices.peek(), speed: viewer.speed.peek(), peek: viewer.peek.peek(),
       hurried: viewer.live.peek() && viewer.timeline.duration - viewer.time > 10, cast: [playerById(players[seats[0]]).character, playerById(players[seats[1]]).character],

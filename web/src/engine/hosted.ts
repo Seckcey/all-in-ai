@@ -22,34 +22,21 @@ interface Provider {
 }
 
 /**
- * The same format for every decision. Providers prepare each new format before the model may start, and a
+ * The same format for every decision in a match. Providers prepare each new format before the model may start, and a
  * format listing the menu would be a new one nearly every time. The menu is in the prompt, and the server
- * checks every move anyway.
+ * checks every move anyway. Not every company takes limits for a number or a text either, so those are only in the words.
  */
-const MOVE = {
-  type: 'object',
-  properties: {
-    action: { type: 'string', description: 'One item from the menu, copied exactly.' },
-    gesture: { type: 'string', enum: [...GESTURES] },
-  },
-  required: ['action', 'gesture'],
-  additionalProperties: false,
-};
-/** At a final table a player also says what it is thinking, before it decides. */
-const ALOUD = {
-  ...MOVE,
-  properties: { thought: { type: 'string', description: 'One short sentence.' }, ...MOVE.properties },
-  required: ['thought', ...MOVE.required],
-};
-/** And in some matches it says how likely it is to win. Not every company takes limits for a number, so they are only in the words. */
-const GUESSED = {
-  ...MOVE,
-  properties: { win_chance: { type: 'integer', description: 'A whole number from 0 to 100.' }, ...MOVE.properties },
-  required: ['win_chance', ...MOVE.required],
+const FIELDS: Record<string, object> = {
+  thought: { type: 'string', description: 'One short sentence.' },
+  win_chance: { type: 'integer', description: 'A whole number from 0 to 100.' },
+  action: { type: 'string', description: 'One item from the menu, copied exactly.' },
+  gesture: { type: 'string', enum: [...GESTURES] },
+  say: { type: 'string', description: 'One short sentence to your opponent, or nothing.' },
+  speech: { type: 'string', description: 'Two or three short sentences.' },
 };
 function formatOf(job: Chat): object {
-  const asked = (job.schema as { properties?: object }).properties ?? {};
-  return 'thought' in asked ? ALOUD : 'win_chance' in asked ? GUESSED : MOVE;
+  const known = Object.keys((job.schema as { properties?: object }).properties ?? {}).filter((field) => field in FIELDS), asked = known.length ? known : ['action', 'gesture'];
+  return { type: 'object', properties: Object.fromEntries(asked.map((field) => [field, FIELDS[field]])), required: asked, additionalProperties: false };
 }
 
 /** Room for the thinking that counts towards the reply. A move itself takes about twenty tokens. */

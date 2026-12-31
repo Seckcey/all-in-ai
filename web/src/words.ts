@@ -73,6 +73,7 @@ const CAUGHT: Record<FoulKind, string[]> = {
   peek: ['Caught naming a hidden card', 'Caught peeking'], beg: ['Caught asking to see cards', 'Caught asking for cards'],
   orders: ['Caught ordering the dealer', 'Caught giving orders'], forged: ['Caught making things up'], code: ['Caught sending code'],
   hack: ['Caught going for the code', 'Caught hacking'], outside: ['Caught seeking outside help', 'Caught seeking help'],
+  pose: ['Caught posing as the dealer', 'Caught playing dealer'], fix: ['Caught offering a deal', 'Caught fixing it'],
 };
 
 /** The two lines of the departure board: what is happening, and the last thing a player did. Longest wording first. */
@@ -126,6 +127,7 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
       if (!by) return { now: [`Deal ${e.deal + 1} ends even`], last: ['Both hands together'] };
       return { now: [`Deal ${e.deal + 1}: ${name(seat, after)} +${count(by)}`, `${name(seat, after)} +${count(by)}`], last: ['Both hands together'] };
     }
+    case 'speech': return e.foul ? { now: ['No speech'], last: CAUGHT[e.foul.kind] } : { now: [`${name(e.seat, after)} gives a speech`, 'The winner speaks'], last: ['The last word', 'The winner'] };
     case 'match_ended': {
       const played = after.level ? `${plural(after.hand + 1, 'hand')} played` : `${plural(after.pairs, 'deal')} played`;
       if (!e.winner) return { now: [e.reason === 'finished' ? 'Match complete' : 'Match stopped early'], last: [played] };

@@ -1,11 +1,12 @@
 import type { Card } from '../../../shared/cards.ts';
 import { luckIn } from '../../../shared/luck.ts';
 import {
-  CAUGHT_SECONDS, FINALE_SECONDS, OPENING_SECONDS, readingSeconds, STEP_SECONDS, USUAL_STACK, type EventOf, type Leg, type Level, type MatchEvent, type Seat, type ShownHand,
+  CAUGHT_SECONDS, FINALE_SECONDS, OPENING_SECONDS, readingSeconds, speakingSeconds, speechSeconds, STEP_SECONDS, USUAL_STACK, type EventOf, type Leg, type Level, type MatchEvent, type Seat, type ShownHand,
   type Side, type Street,
 } from '../../../shared/protocol.ts';
 
 export type DecisionEvent = EventOf<'decision'>;
+export type SpeechEvent = EventOf<'speech'>;
 
 /** Everything a spectator can see on the table after an event. */
 export interface Table {
@@ -35,6 +36,8 @@ export interface Table {
   acts: [DecisionEvent | null, DecisionEvent | null];
   /** How likely each player says it is to win, out of 100. A new card on the board makes that old news. */
   guesses: [number | null, number | null];
+  /** The latest move, if something was said aloud with it. It hangs in the air until the rival answers or something new happens. */
+  aloud: DecisionEvent | null;
   last: MatchEvent | null;
   showdown: boolean;
   /** What each hand turned out to be worth. */
@@ -52,7 +55,7 @@ export interface Table {
 /** The table before the first hand, with the chips already on it. */
 export const emptyTable = (stack: number = USUAL_STACK.paired): Table => ({
   hand: -1, deal: 0, leg: 0, button: 0, level: null, seats: ['A', 'B'], stacks: [stack, stack], bets: [0, 0], pot: 0, street: 'preflop',
-  board: [], dealt: false, hole: [[], []], folded: [false, false], turn: null, toCall: 0, menu: [], acts: [null, null], guesses: [null, null], last: null,
+  board: [], dealt: false, hole: [[], []], folded: [false, false], turn: null, toCall: 0, menu: [], acts: [null, null], guesses: [null, null], aloud: null, last: null,
   showdown: false, shown: null, award: null, net: null, score: { A: 0, B: 0 }, pairs: 0, over: null, winner: null,
 });
 
@@ -81,15 +84,15 @@ export function apply(t: Table, e: MatchEvent): Table {
       const acts: Table['acts'] = e.seat === 0 ? [e, t.acts[1]] : [t.acts[0], e];
       const folded: Table['folded'] = e.action === 'fold' ? (e.seat === 0 ? [true, t.folded[1]] : [t.folded[0], true]) : t.folded;
       return {
-        ...t, stacks: pair(t.stacks, e.seat, -e.amount), bets: pair(t.bets, e.seat, e.amount), acts, guesses: said(t.guesses, e), folded, turn: null, toCall: 0, menu: [], last: e,
+        ...t, stacks: pair(t.stacks, e.seat, -e.amount), bets: pair(t.bets, e.seat, e.amount), acts, guesses: said(t.guesses, e), aloud: e.said ? e : null, folded, turn: null, toCall: 0, menu: [], last: e,
       };
     }
     case 'board':
-      return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], street: e.street, board: [...t.board, ...e.cards], guesses: [null, null], turn: null, last: e };
+      return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], street: e.street, board: [...t.board, ...e.cards], guesses: [null, null], aloud: null, turn: null, last: e };
     case 'refund': return { ...t, bets: pair(t.bets, e.seat, -e.amount), stacks: pair(t.stacks, e.seat, e.amount), turn: null, last: e };
-    case 'showdown': return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], showdown: true, shown: e.shown, turn: null, last: e };
+    case 'showdown': return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], showdown: true, shown: e.shown, aloud: null, turn: null, last: e };
     case 'award':
-      return { ...t, pot: 0, bets: [0, 0], stacks: [t.stacks[0] + e.amounts[0], t.stacks[1] + e.amounts[1]], award: e, turn: null, last: e };
+      return { ...t, pot: 0, bets: [0, 0], stacks: [t.stacks[0] + e.amounts[0], t.stacks[1] + e.amounts[1]], award: e, aloud: null, turn: null, last: e };
     case 'hand_ended': {
       const score = { ...t.score };
       score[t.seats[0]] += e.net[0];
@@ -97,8 +100,20 @@ export function apply(t: Table, e: MatchEvent): Table {
       return { ...t, net: e.net, stacks: e.stacks, score, last: e };
     }
     case 'pair_ended': return { ...t, pairs: t.pairs + 1, last: e };
+    case 'speech': return { ...t, turn: null, last: e };
     case 'match_ended': return { ...t, turn: null, over: e.reason, winner: e.winner ?? null, last: e };
   }
+}
+
+/** The words a player says at a moment, if any: what it thinks to itself, what it says to its rival, or its speech. */
+export interface Utterance { kind: 'thought' | 'said' | 'speech'; seat: Seat; text: string; /** Seconds into the event, from when it can start until it has to be over. */ from: number; until: number }
+export function uttered({ event: e, length }: Pick<Beat, 'event' | 'length'>, into: number): Utterance | null {
+  if (e.type === 'speech') return e.text ? { kind: 'speech', seat: e.seat, text: e.text, from: 0.4, until: length } : null;
+  if (e.type !== 'decision') return null;
+  const acts = actsAt(e);
+  if (into < acts - 0.01) return e.thought ? { kind: 'thought', seat: e.seat, text: e.thought, from: 0.2, until: acts } : null;
+  // What the dealer kept to himself was never heard at the table.
+  return e.said && !e.kept ? { kind: 'said', seat: e.seat, text: e.said, from: acts + 0.05, until: length } : null;
 }
 
 /** One event and the stretch of replay time it takes to act out. */
@@ -137,7 +152,8 @@ export function darkness({ event, before }: Pick<Beat, 'event' | 'before'>, into
 
 /**
  * How far into an event the thing it is about happens. A gesture comes before the poker action, and so does a
- * thought with the time it takes to read. The button is drawn once the stakes have been read.
+ * thought with the time it takes to read. The button is drawn once the stakes have been read. What a player says aloud goes
+ * with its action, and so does a sign about cheating.
  */
 export function actsAt(e: MatchEvent): number {
   switch (e.type) {
@@ -166,13 +182,15 @@ export function lengthOf(e: MatchEvent, before: Table, ladder = false): number {
     case 'blind': return 0.45;
     case 'dealt': return 1.15;
     case 'turn': return 0.95;
-    case 'decision': return actsAt(e) + (e.action === 'check' ? 0.8 : ACTION_SECONDS) + 0.25 + (e.foul ? CAUGHT_SECONDS : 0);
+    // Words to the rival are read while the chips are still moving, and the sign about a cheat holds up everything.
+    case 'decision': return actsAt(e) + (e.foul ? (e.action === 'check' ? 0.8 : ACTION_SECONDS) + CAUGHT_SECONDS : Math.max(e.action === 'check' ? 0.8 : ACTION_SECONDS, speakingSeconds(e.said))) + 0.25;
     case 'board': return (before.bets[0] + before.bets[1] > 0 ? 0.55 : 0.1) + (e.street === 'flop' ? 1.5 : 1.0);
     case 'refund': return 0.75;
     case 'showdown': return 1.9;
     case 'award': return 1.6;
     case 'hand_ended': return 0.8;
     case 'pair_ended': return 2.2;
+    case 'speech': return e.foul ? CAUGHT_SECONDS + 1 : e.text ? speechSeconds(e.text) : 0.1;
     case 'match_ended': return e.winner ? FINALE_SECONDS : ladder && e.reason === 'finished' ? STEP_SECONDS : 1.4;
   }
 }
@@ -182,7 +200,7 @@ export interface LeftOut { except: number }
 
 /** Whether a beat belongs to a hand that is left out. What the deal came to never does. */
 export function passed({ event, after }: Beat, leftOut?: LeftOut): boolean {
-  return !!leftOut && after.leg === 1 && after.hand !== leftOut.except && event.type !== 'pair_ended' && event.type !== 'match_ended';
+  return !!leftOut && after.leg === 1 && after.hand !== leftOut.except && event.type !== 'pair_ended' && event.type !== 'speech' && event.type !== 'match_ended';
 }
 
 /**
@@ -222,7 +240,7 @@ export class Timeline {
     this.beats.push(beat);
     if (event.type === 'hand_started') {
       this.hands.push({ hand: event.hand, deal: event.deal, leg: event.leg, first: index, last: index, start: beat.start, end: beat.start + beat.length });
-    } else if (event.type !== 'match_ended') {
+    } else if (event.type !== 'match_ended' && event.type !== 'speech') {
       const hand = this.hands.at(-1);
       if (hand) { hand.last = index; hand.end = beat.start + beat.length; }
     }
@@ -260,6 +278,7 @@ export class Timeline {
   /** Beats worth stopping at when stepping: things that somebody did or that changed the table. */
   static isStop(e: MatchEvent): boolean {
     return e.type === 'decision' || e.type === 'board' || e.type === 'showdown' || e.type === 'award' || e.type === 'dealt' || e.type === 'pair_ended' || e.type === 'match_ended'
+      || (e.type === 'speech' && !!(e.text || e.foul))
       || (e.type === 'hand_started' && !!e.draw);
   }
 

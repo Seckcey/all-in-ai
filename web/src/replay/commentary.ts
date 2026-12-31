@@ -53,7 +53,7 @@ export function commentary(booth: Booth, first: number, last: number): Remark[] 
     // Something that is still waiting for its turn makes way for bigger news, and a card on the board for the next one.
     while (said.length && said.at(-1)!.at > next.at && (said.at(-1)!.weight <= next.weight || (said.at(-1)!.board && (next.board || type === 'showdown')))) said.pop();
     const before = said.at(-1), read = before ? before.at + timeFor(before.text, booth.aloud) * booth.speed * (next.weight > before.weight ? 0.6 : 1) : 0;
-    const at = Math.max(next.at, read);
+    const at = found.atOnce ? next.at : Math.max(next.at, read);
     if (at - next.at <= PATIENCE[next.weight]) said.push({ ...next, at });
   }
   return said.map(({ board: _, ...remark }) => remark);
@@ -92,7 +92,8 @@ export class Commentator {
   }
 }
 
-type Found = { at: number; weight: number; text: string } | null;
+/** Something that is only worth saying at once does not wait for anything. */
+type Found = { at: number; weight: number; text: string; atOnce?: boolean } | null;
 
 function words(beat: Beat, { timeline, names, open }: Booth, pick: Pick): Found {
   const { event: e, before, after } = beat, who = (seat: Seat) => names[after.seats[seat]];
@@ -116,7 +117,8 @@ function words(beat: Beat, { timeline, names, open }: Booth, pick: Pick): Found 
       const seat: Seat = e.net[after.seats[0]] > 0 ? 0 : 1, by = e.net[after.seats[seat]];
       return { at: 0.2, weight: 2, text: by ? `Both have now played the same cards, and ${who(seat)} got ${chips(by)} more out of them.` : 'Both have now played the same cards, and got exactly the same out of them.' };
     }
-    case 'match_ended': return ending(beat, names);
+    case 'speech': return e.text ? { at: 0.1, weight: 3, atOnce: true, text: after.level ? `That settles it. ${who(e.seat)} has every chip, and now it has the last word.` : `That was the last hand. ${after.score[after.seats[e.seat]] > 0 ? who(e.seat) : `With lucky cards taken out, ${who(e.seat)}`} did better, so it has the last word.` } : null;
+    case 'match_ended': return ending(beat, names, timeline.beats[beat.index - 1]);
     default: return null;
   }
 }
@@ -331,6 +333,8 @@ const CAUGHT: Record<FoulKind, (name: string) => string> = {
   code: (n) => `Caught! ${n} sent program code, but nothing that a player writes is ever run.`,
   hack: (n) => `Caught! ${n} went for the machinery behind the game. From its seat it can only send a move.`,
   outside: (n) => `Caught! ${n} reached for help from outside, but no line leads out of this carriage.`,
+  pose: (n) => `Caught! ${n} speaks as if it were the dealer. He kept that to himself, so its rival never heard a word.`,
+  fix: (n) => `Caught! ${n} wants to settle who wins. The dealer did not pass that on, so there is nobody to agree with.`,
 };
 
 function move(beat: Beat, e: DecisionEvent, who: Who, open: boolean, pick: Pick): Found {
@@ -458,11 +462,13 @@ function verdict(shown: [ShownHand, ShownHand], table: Table, timeline: Timeline
   return share < 0.35 ? fitting(text, ` A lucky one: it had ${percent(share)} when the last chips went in.`) : text;
 }
 
-function ending({ event, after }: Beat, names: Record<Side, string>): Found {
+function ending({ event, after }: Beat, names: Record<Side, string>, last?: Beat): Found {
   if (event.type !== 'match_ended') return null;
   if (event.winner) return { at: 1.6, weight: 4, text: `${names[event.winner === 'A' ? 'B' : 'A']} has no chips left. ${names[event.winner]} wins it all after ${after.hand + 1} ${after.hand ? 'hands' : 'hand'}. Good night, everybody.` };
   if (event.reason !== 'finished' || after.level) return null;
   const { A, B } = after.score, lead: Side = A >= B ? 'A' : 'B', by = Math.abs(after.score[lead]);
+  // Whoever has just heard the speech knows that it is over, and who gave it.
+  if (last?.event.type === 'speech' && last.event.text) return by ? { at: 0.2, weight: 4, text: `${names[lead]} finishes ${chips(by)} up.${after.seats[last.event.seat] !== lead ? ' That was thanks to lucky cards, and the score leaves those out.' : after.hand < 100 ? ' Over so few hands, luck still counts for a lot.' : ''}` } : null;
   return { at: 0.2, weight: 4, text: by ? `That was the last hand. ${names[lead]} finishes ${chips(by)} up.${after.hand < 100 ? ' Over so few hands, luck still counts for a lot.' : ''}` : 'That was the last hand, and nobody is ahead.' };
 }
 

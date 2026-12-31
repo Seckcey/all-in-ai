@@ -105,7 +105,7 @@ a { color: inherit; }
 /* Enamel signs that drop into the window: what is at stake, who has been caught, and who has won. */
 .spot { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; }
 .sign-board { position: absolute; left: 0; top: 0; transform: translateX(-50%); transition: opacity .18s .12s; }
-.enamel, .thought { zoom: var(--fit, 1); }
+.enamel, .thought, .aloud { zoom: var(--fit, 1); }
 .enamel {
   --face: linear-gradient(180deg, #d8432a, #ab2c18); --rim: #b1311c; --line: rgb(255 245 228 / .8); --edge: #6d1a0d;
   width: 410px; padding: 15px 24px 14px; text-align: center; color: #fff5e4; border-radius: 10px; transition: transform .3s cubic-bezier(.3, 1.5, .5, 1);
@@ -162,7 +162,7 @@ a { color: inherit; }
 .heard { padding: 4px 12px 5px; border-radius: 8px; background: rgb(14 30 26 / .82); color: var(--cream); font-size: 14px; font-weight: 600; white-space: nowrap; transition: opacity .2s; } .heard.off { opacity: 0; }
 
 /* What a player is thinking comes out beside its head, for the audience alone. */
-.spot.mind { display: flex; flex-direction: column; justify-content: safe flex-end; padding-top: 6px; }
+.spot.mind { display: flex; flex-direction: column; justify-content: safe flex-end; padding-top: 6px; } .spot.line { padding-top: 13px; }
 .thought {
   --paper: #fbf3e0; position: relative; flex: none; width: max-content; max-width: 290px; padding: 11px 17px 12px; border-radius: 21px; background: var(--paper); color: var(--ink);
   font: 540 16px/1.35 var(--slab); letter-spacing: -.005em; filter: drop-shadow(0 4px 9px rgb(0 0 0 / .5)); transition: opacity .16s, transform .32s cubic-bezier(.3, 1.6, .5, 1);
@@ -179,6 +179,25 @@ mark { background: none; color: inherit; text-decoration: underline; text-decora
 mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-thickness: 1.5px; text-decoration-skip-ink: none; }
 .truth { font-family: var(--grot); color: var(--vermilion-deep); font-weight: 600; } .truth b { font-weight: 760; }
 .thought .truth { margin: 8px -4px 0; padding: 6px 4px 0; border-top: 1.5px dashed #d9cba6; font-size: 14.5px; line-height: 1.3; }
+
+/* What is said aloud comes in a balloon with a rim and a tail, so nobody takes it for a thought. */
+.aloud {
+  --paper: #fffaf0; --rim: #17211e; position: relative; flex: none; width: max-content; max-width: 285px; padding: 11px 17px 12px; border: 2.5px solid var(--rim); border-radius: 15px; background: var(--paper); color: var(--ink);
+  font: 640 17px/1.32 var(--slab); letter-spacing: -.01em; filter: drop-shadow(0 4px 8px rgb(0 0 0 / .45)); transition: opacity .16s, transform .3s cubic-bezier(.3, 1.6, .5, 1);
+}
+.aloud.seat0 { align-self: flex-start; margin: 0 0 6px 20px; transform-origin: -10px 115%; } .aloud.seat1 { align-self: flex-end; margin: 0 20px 6px 0; transform-origin: calc(100% + 10px) 115%; }
+.aloud.long { max-width: min(345px, 32cqw); } .aloud.off { opacity: 0; transform: scale(.8); }
+.aloud p { overflow-wrap: anywhere; text-wrap: pretty; }
+.aloud .tail { position: absolute; width: 34px; height: 26px; top: calc(100% - 1px); overflow: visible; } .aloud .tail path { fill: var(--paper); stroke: var(--rim); stroke-width: 2.5px; stroke-linejoin: round; }
+.aloud.seat0 .tail { left: 3px; } .aloud.seat1 .tail { right: 3px; transform: scaleX(-1); }
+.aloud .truth { margin: 7px -4px 0; padding: 6px 4px 0; border-top: 1.5px dashed #d9cba6; font-size: 14.5px; line-height: 1.3; letter-spacing: 0; }
+/* What the dealer kept to himself: a dark balloon with the reason. */
+.aloud.kept { --paper: #232b29; --rim: #8b8672; border-style: dashed; color: #b9b5a2; font-weight: 520; } .aloud.kept .tail path { stroke-dasharray: 5 4; }
+.hushed { display: flex; align-items: center; gap: 9px; font: 560 14px/1.3 var(--grot); letter-spacing: 0; color: #ddd5bd; } .hushed b { display: block; font-weight: 720; color: #ff9d85; } .hushed .icon { width: 24px; height: 24px; flex: none; color: #ff9d85; }
+.unheard + .hushed { margin-top: 8px; padding-top: 7px; border-top: 1.5px dashed #57594c; }
+/* The last word belongs to the winner. */
+.aloud.speech { --rim: #a87a12; max-width: min(430px, 38cqw); padding: 13px 21px 15px; border-width: 3px; font: 560 17.5px/1.4 var(--slab); } .aloud.speech.long { max-width: min(520px, 45cqw); font-size: 16.5px; } .aloud.speech .tail path { stroke-width: 3px; }
+.aloud > small { display: block; margin-bottom: 4px; font: 720 13.5px/1.2 var(--grot); letter-spacing: 0; color: #86610b; }
 
 /* ------------------------------------------------ the green band below the window */
 .band {
@@ -425,6 +444,10 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
   .thought.seat0 { margin-left: 0; } .thought.seat1 { margin-right: 0; }
   .thought::before { width: 12px; height: 12px; bottom: -9px; } .thought::after { width: 7px; height: 7px; bottom: -19px; }
   .thought .truth { margin-top: 6px; padding-top: 5px; font-size: 12.5px; }
+  .aloud { max-width: min(222px, 58vw); padding: 7px 12px 8px; border-width: 2px; border-radius: 12px; font-size: 14px; line-height: 1.28; } .aloud.long { max-width: min(250px, 65vw); font-size: 13.5px; }
+  .aloud.seat0 { margin: 0 0 3px; } .aloud.seat1 { margin: 0 0 3px; } .aloud .tail { width: 25px; height: 19px; } .aloud .truth { margin-top: 5px; padding-top: 5px; font-size: 12.5px; }
+  .hushed { font-size: 12.5px; gap: 7px; } .hushed .icon { width: 19px; height: 19px; } .unheard + .hushed { margin-top: 5px; padding-top: 5px; }
+  .aloud.speech, .aloud.speech.long { max-width: min(292px, 74vw); padding: 7px 12px 8px; font-size: 13.5px; line-height: 1.3; } .aloud.speech.long { font-size: 12.5px; line-height: 1.26; } .spot.line { padding-top: 7px; } .aloud > small { margin-bottom: 2px; font-size: 12px; }
   .penalty q { font-size: 13px; margin-top: 7px; padding: 5px 9px 6px; } .penalty small { font-size: 12px; margin-top: 6px; }
   .tabbar [aria-current='page'], .tabbar [aria-expanded='true'] { color: var(--ivory); }
 }
@@ -508,6 +531,9 @@ q { quotes: '“' '”'; }
 .what { flex: 1; min-width: 0; }
 .what em { display: block; font-style: normal; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .what .said { margin: 1px 0 2px; font: 500 13.5px/1.35 var(--slab); color: var(--ink); }
+.what .spoke { margin: 2px 0 3px; padding: 4px 10px 5px; border-radius: 3px 10px 10px 10px; background: #fffdf6; box-shadow: inset 0 0 0 1.5px #cfc3a3; font: 600 14px/1.35 var(--slab); color: var(--ink); } .what .spoke > b:first-child { font: 640 12px/1.2 var(--grot); color: var(--soft); }
+.what .spoke.kept { background: none; box-shadow: none; padding: 0; font: 500 13px/1.45 var(--grot); color: var(--soft); } .stamp.hush { background: #4b524e; font-family: var(--grot); white-space: nowrap; }
+.ticket.spoken { background: #fffdf6; } .spoken button { display: grid; gap: 3px; width: 100%; padding: 12px 20px 14px; text-align: left; } .spoken b { font: 800 17px/1.25 var(--slab); letter-spacing: -.015em; } .spoken button > span { font: 500 15px/1.42 var(--slab); text-wrap: pretty; } .spoken em { font-style: normal; }
 .what .truth { margin: 2px 0 3px; font-size: 13px; } .what .guessed b { font-weight: 660; color: var(--ink); }
 .counts .aside { display: block; color: var(--soft); font-size: 13.5px; }
 .decided button { display: grid; width: 100%; padding: 13px 20px 8px; text-align: left; } .decided b { font: 800 20px/1.2 var(--slab); letter-spacing: -.015em; } .decided span { font-size: 14px; color: #5c4708; }
@@ -586,6 +612,7 @@ q { quotes: '“' '”'; }
 .judged .scale { grid-template-columns: 1fr 1fr 1fr; margin: 2px 40px 0 62px; gap: 0; font-size: 12px; color: var(--soft); } .judged .scale span:nth-child(2) { text-align: center; } .judged .scale span:nth-child(3) { text-align: right; }
 .judged .key { display: flex; align-items: center; margin-top: 7px; font-size: 12.5px; } .judged .key i { position: static; margin: 0 6px 0 0; flex: none; } .judged .key .real { margin-left: 16px; }
 .judged .typical { margin-top: 7px; color: var(--ink); }
+.lies { display: block; height: 9px; margin-top: 9px; border-radius: 3px; background: #ddd2b4; overflow: hidden; } .judged .lies i { position: static; display: block; height: 100%; background: var(--c); }
 /* Final tables have winners instead of scores. */
 .poster.final > header { background: var(--bottle); color: var(--ivory); }
 @container car (min-width: 1000.02px) {
@@ -667,7 +694,7 @@ q { quotes: '“' '”'; }
 .services, .rules { max-width: 1462px; margin: 30px auto 0; padding: 20px 26px 24px; }
 .services { background: var(--bottle); color: var(--cream); border-radius: 12px; }
 .services h2, .rules h2 { font: 800 23px/1.2 var(--slab); letter-spacing: -.02em; margin-bottom: 8px; }
-.services .scroller { overflow-x: auto; }
+.services .scroller { overflow-x: auto; } .services .game { white-space: normal; min-width: 128px; }
 .services tbody tr { border-top-color: rgb(243 234 214 / .17); }
 .services thead th { color: #a9bcb1; }
 .services td, .services th { text-align: left !important; font-size: 14.5px; padding: 9px 20px 9px 0 !important; }

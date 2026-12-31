@@ -25,7 +25,7 @@ export const local = (to: Page) => (e: MouseEvent) => {
 /** What is being played. The longest name only fits on a phone without the word "battle". */
 function Playing({ settings }: { settings: MatchSettings }) {
   const [game, extras] = gameName(settings).split(' battle');
-  return <span>{game}{extras !== undefined && <><span class={settings.guess ? 'roomy' : ''}> battle</span>{extras}</>}</span>;
+  return <span>{game}{extras !== undefined && <><span class={settings.guess || settings.talk ? 'roomy' : ''}> battle</span>{extras}</>}</span>;
 }
 
 function Service() {

@@ -184,7 +184,7 @@ export function createApp(app: AppContext): Server {
     if (parts[1] === 'engine' && parts[2] && parts[3] === 'leave') return json(200, { left: app.engine.leave(parts[2]) });
     if (parts[1] === 'matches' && parts.length === 2) {
       const { settings, seed } = readSettings(await readBody(request), app.config.defaultTimeoutMs);
-      requireModels(settings.format, Object.values(settings.players), settings.guess);
+      requireModels(settings.format, Object.values(settings.players), settings);
       return json(201, deal([{ settings, seed }]));
     }
     // A climb up the Ladder takes a match for every robot. The cards and the conditions are not up to anybody.
@@ -197,7 +197,7 @@ export function createApp(app: AppContext): Server {
     if (parts[1] === 'evening' && parts.length === 2) {
       const matches = readEvening(await readBody(request), app.config.defaultTimeoutMs).flatMap((item) => {
         if ('climb' in item) { requireModels('ladder', [item.climb]); return app.course.climb(item.climb, item.pace, app.config.defaultTimeoutMs); }
-        requireModels(item.settings.format, Object.values(item.settings.players), item.settings.guess);
+        requireModels(item.settings.format, Object.values(item.settings.players), item.settings);
         return [item];
       });
       return json(201, deal(matches));
@@ -230,9 +230,9 @@ export function createApp(app: AppContext): Server {
   }
 
   /** Make sure that the connected PC can play for everybody who has to think. */
-  function requireModels(game: Game, players: PlayerId[], guess?: boolean): void {
+  function requireModels(game: Game, players: PlayerId[], extras?: MatchSettings): void {
     const models = players.map(playerById).filter((p) => p.kind === 'model');
-    if (models.length && app.engine.online && app.engine.hello!.edition < editionFor(game, guess)) {
+    if (models.length && app.engine.online && app.engine.hello!.edition < editionFor(game, extras)) {
       throw new RequestError(409, 'The page on the PC that runs the models is from before the last update. Reload it there, then deal again.');
     }
     for (const { id, provider, name } of models) {
@@ -291,7 +291,7 @@ export function readClimb(body: unknown): { player: PlayerId; pace: Pace } {
 
 function readBenchmark(app: AppContext): Benchmark {
   return benchmark(
-    app.store.matches.map(({ settings: { mode, format, players, stack, guess, ladder }, events }) => ({ mode, format, players, stack, guess, ladder, events })),
+    app.store.matches.map(({ settings: { mode, format, players, stack, guess, talk, ladder }, events }) => ({ mode, format, players, stack, guess, talk, ladder, events })),
   );
 }
 
@@ -328,6 +328,7 @@ export function readSettings(body: unknown, defaultTimeoutMs: number): { setting
       pace: input.pace === 'express' ? 'express' : 'broadcast',
       // At a final table they say what they are thinking instead, and nothing about that game changes.
       ...(format === 'paired' && input.guess === true && { guess: true as const }),
+      ...(input.talk === true && { talk: true as const }),
     },
   };
 }

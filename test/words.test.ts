@@ -15,7 +15,7 @@ test('chips are written the way people write them', () => {
 test('the departure board has room for any number of chips, on phones too', async () => {
   const { dir, clean } = tempDir();
   const { store, table } = open(dir);
-  const matches = [10, 1000, 10_000].flatMap((stack) => [finalWith(stack), { pairs: 8, stack }]).map((over, i) => store.create(settings({ ...over, mode: 'tells' }), `board ${i}`));
+  const matches = [10, 1000, 10_000].flatMap((stack) => [finalWith(stack), { pairs: 8, stack }, { pairs: 2, stack, talk: true as const }]).map((over, i) => store.create(settings({ ...over, mode: 'tells' }), `board ${i}`));
   table.wake();
   await until(() => matches.every((m) => m.isOver), 'all of them end', 30_000);
   for (const match of matches) {

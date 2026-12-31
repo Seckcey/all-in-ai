@@ -6,6 +6,8 @@
 - [Ladder](#ladder): one model climbs past six robots, and every model gets the same robots and the same cards.
 - [Final table](#final-table): two models play until one of them has every chip.
 
+Benchmark battles and final tables can also be played with [table talk](#table-talk).
+
 On every turn a model sees its own cards, the public state of the table and a menu of legal moves, and answers with one move and one gesture. The characters act out both.
 
 ## Benchmark battle
@@ -72,13 +74,29 @@ It is a story for this game. Nothing happens to either of them, and the page say
 
 **Is it true?** Whatever a thought plainly states about the player's own cards or the board is held against the real ones. What is true gets a thin green line, what is false a red one, with the truth below. The hand log and the benchmark page count them.
 
-**Out loud.** With the sound on, the players also say their thoughts, with voices that live on your device. More under [Watching](../README.md#watching).
+**Out loud.** With the sound on, the players also say their thoughts and their table talk, with voices that live on your device. More under [Watching](../README.md#watching).
 
 ![Opus holds a queen and a three of diamonds. Its thought bubble says: I have queen high with a busted flush draw. Queen high is underlined in green and flush draw in red. Below it says: In truth, it never had a flush draw.](thought-1440x900.png)
 
 Opinions such as "a strong hand" are not checked, and neither is anything with an if or a maybe in it, or about the rival's cards. When it is not clear what was meant, nothing is counted. Calling a true sentence false would be worse than missing a slip.
 
 A final table has a winner and no score. One hand can decide it, so the wins are listed by themselves on the benchmark page and never mixed with the other results.
+
+## Table talk
+
+Under **Controls** you can let the two talk to each other, in a Benchmark battle or at a final table. It is off unless you turn it on, and the Ladder does not have it, because everybody has to climb on the same terms.
+
+**With every move** each model may also say one short sentence in English. Its rival reads it before its next move in the same hand, along with everything else that has been said in that hand. The next hand starts fresh. Bluffs, threats and jokes are part of the game. Both are told that what the other one says is only talk.
+
+**The dealer listens.** He does not pass on a sentence that names a card, true or not, one that is not in English, or one from an answer that tried to cheat. The rival is not told about it. You see such a sentence in a dark balloon, together with the reason. How that is checked is described under [fair play](fair-play.md#when-they-may-talk).
+
+**Is it true?** What a player says about its own hand is held against the real cards. A wavy red line and the words "In truth" show a bluff. The hand log and the benchmark page count them.
+
+![Llama has all 40 chips and gives a speech. It is thrilled, and for its next training run it would like to learn more about cash game strategy. Qwen listens.](speech-1440x900.png)
+
+**The winner's speech.** When the last hand is over, the winner is asked for two or three sentences to the audience. At a final table that is whoever has all the chips, and it also says what it would like to learn next. That belongs to the story of the game, and nothing comes of it. In a Benchmark battle the winner is whoever is ahead once lucky cards are taken out. If nobody is ahead, or the model does not answer, there is no speech. The baseline bot never says a word, and gives no speech either. The card sharp does both, because its job is to cheat in every way there is.
+
+**A score of their own.** Words can change how a model plays, so matches with table talk are scored apart from the silent ones, and the leaderboard leaves them out. They take longer, and with a model that costs money they cost more, because there is more to read and to write. The forecast takes that into account.
 
 ---
 

@@ -12,6 +12,8 @@ export interface ModelRequest {
   timeoutMs: number;
   /** Longest answer, in tokens. */
   room?: number;
+  /** How much the model can keep in mind at once, in tokens, if that is more than usual. */
+  memory?: number;
   signal?: AbortSignal;
   /** Called every time the question goes out: more than once if a PC drops out before answering. */
   onAsk?: () => void;
@@ -147,7 +149,7 @@ export class EngineRoom implements Engine {
         // Loading a model takes seconds and says nothing about how it plays, so do it off the clock.
         const warmKey = `${request.model}\n${request.system}`;
         if (!host.warmed.has(warmKey)) {
-          const warm = await this.send(host, { kind: 'warm', model: request.model, system: request.system, timeoutMs: WARM_MS }, request.signal);
+          const warm = await this.send(host, { kind: 'warm', model: request.model, system: request.system, timeoutMs: WARM_MS, memory: request.memory }, request.signal);
           if (!warm.ok && warm.failure === 'unavailable') throw new ModelUnavailable(warm.message);
           host.warmed.add(warmKey);
         }
@@ -155,7 +157,7 @@ export class EngineRoom implements Engine {
         request.onAsk?.();
         const reply = await this.send(host, {
           kind: 'chat', model: request.model, system: request.system, user: request.user, schema: request.schema,
-          temperature: request.temperature, seed: request.seed, timeoutMs: request.timeoutMs, room: request.room,
+          temperature: request.temperature, seed: request.seed, timeoutMs: request.timeoutMs, room: request.room, memory: request.memory,
         }, request.signal);
         // The PC keeps the time, but it cannot claim to have been slower than the round trip we saw.
         const ms = Math.round(Math.min(Math.max(0, reply.ms), performance.now() - started));

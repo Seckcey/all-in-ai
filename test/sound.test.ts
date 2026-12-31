@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BASELINE_ID, SHARP_ID } from '../shared/players.ts';
-import type { MatchSettings } from '../shared/protocol.ts';
+import { LONGEST_SPEECH, type MatchEvent, type MatchSettings } from '../shared/protocol.ts';
 import { cuesOf, LEVEL } from '../web/src/sound/cues.ts';
 import { castVoices, Speaker, spoken, type Moment } from '../web/src/sound/speech.ts';
 import { SOUNDS, type SoundName } from '../web/src/sound/synth.ts';
-import { actsAt, darkness, Timeline } from '../web/src/replay/timeline.ts';
+import { actsAt, darkness, Timeline, type Beat } from '../web/src/replay/timeline.ts';
 import { finalWith, open, settings, tempDir, until } from './helpers.ts';
 
 test('every sound is clean: no cracks, nothing broken up, and the train goes round without a seam', () => {
@@ -71,7 +71,7 @@ test('thoughts are read out the way a person would say them', () => {
     ['AI models at a table', 'AI models at a table'],
   ]) assert.equal(spoken(written), said);
   for (const code of ['<script>table.stacks = [400, 0]</script>', '{"action": "fold"}', 'reveal(cards)', '<speak>hello</speak>']) assert.equal(spoken(code), '');
-  assert.ok(spoken('very long '.repeat(90)).length <= 220);
+  assert.ok(spoken('very long '.repeat(90)).length <= LONGEST_SPEECH);
 });
 
 const voice = (name: string, localService = true, lang = 'en-US') => ({ name, lang, localService });
@@ -105,6 +105,38 @@ function mouth() {
   const speaker = new Speaker({ getVoices: () => [voice('David'), voice('Zira'), voice('George', true, 'en-GB')], speak: (w: Words) => { asked.push(w); }, cancel: () => { count.cancelled++; } } as unknown as SpeechSynthesis);
   return { speaker, asked, count };
 }
+
+test('what is said aloud can be heard as well, after the thought, and the speech at the end', async () => {
+  const line = await played(settings({ ...finalWith(20), talk: true })), cast: Moment['cast'] = ['fox', 'llama'];
+  // The clock starts late, because a voice that has finished looks at the real one.
+  const said = (e: MatchEvent) => (e.type === 'decision' ? e : null), beat = line.beats.find((b) => said(b.event)?.said && !said(b.event)!.kept)!;
+  const at = (beat: Beat, into: number, more: Partial<Moment> = {}): Moment => ({ match: 'm', beat, into, time: beat.start + into, playing: true, speed: 1, peek: true, hurried: false, cast, remark: null, next: null, ...more });
+  const e = said(beat.event)!, acts = actsAt(e), { speaker, asked } = mouth();
+  speaker.follow(at(beat, 0.5), 1e6); asked[0].onstart!(); asked[0].onend!();
+  assert.equal(speaker.follow(at(beat, acts), 1.1e6), null, 'the move comes first');
+  assert.equal(asked.length, 1);
+  assert.equal(speaker.follow(at(beat, acts + 0.1), 1.2e6), beat.start + beat.length - 0.02, 'the rival waits until it has heard everything');
+  assert.deepEqual(asked.map((w) => w.text), [e.thought, e.said]);
+  asked[1].onstart!();
+  assert.equal(speaker.talking, e.seat);
+  asked[1].onend!();
+  assert.equal(speaker.follow(at(beat, acts + 0.3), 1.3e6), null);
+  assert.equal(asked.length, 2);
+  // The cards may be hidden, and what is said across the table is still for everybody.
+  const other = mouth();
+  assert.equal(other.speaker.follow(at(beat, 0.5, { peek: false }), 1e6), null);
+  other.speaker.follow(at(beat, acts + 0.1, { peek: false }), 1.1e6);
+  assert.deepEqual(other.asked.map((w) => w.text), [e.said]);
+  // What the dealer kept to himself was never heard at the table.
+  const held = (await played(settings({ pairs: 5, talk: true }))).beats.find((b) => said(b.event)?.kept === 'card')!, quiet = mouth();
+  assert.equal(quiet.speaker.follow(at(held, actsAt(held.event) + 0.1), 1e6), null);
+  assert.equal(quiet.asked.length, 0);
+  const speech = line.beats.at(-2)!, winner = mouth();
+  assert.equal(speech.event.type, 'speech');
+  assert.equal(winner.speaker.follow(at(speech, 0.5), 1e6), speech.start + speech.length - 0.02);
+  assert.equal(winner.asked[0].text, (speech.event as { text: string }).text);
+  assert.ok(cuesOf(speech, false).filter((c) => c.sound === 'chime').length === 2 && cuesOf(speech, false).every((c) => c.at < speech.length));
+});
 
 test('the move waits for the voice, but never for one that hangs', async () => {
   const line = await played(settings(finalWith(20))), beat = line.beats.find((b) => b.event.type === 'decision' && b.event.thought)!;

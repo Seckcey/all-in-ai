@@ -7,11 +7,11 @@ export interface MatchForLeaderboard { settings: MatchSettings; results: readonl
 
 /**
  * Only one game counts, so that every number means the same: plain poker with 200 chips each, every deal played twice.
- * Being told gestures or asked for a win chance can change how a model plays, a test proves nothing about a player, and
+ * Being told gestures, talked to or asked for a win chance can change how a model plays, a test proves nothing about a player, and
  * a final table can hang on a single hand. A climb past robots that play differently by now is out of date.
  */
-export const counts = ({ mode, format, stack, guess, ladder, players }: MatchSettings): boolean =>
-  mode === 'poker' && format === 'paired' && stack === USUAL_STACK.paired && !guess && !isTest(players) && (!ladder || ladder.course === COURSE);
+export const counts = ({ mode, format, stack, guess, talk, ladder, players }: MatchSettings): boolean =>
+  mode === 'poker' && format === 'paired' && stack === USUAL_STACK.paired && !guess && !talk && !isTest(players) && (!ladder || ladder.course === COURSE);
 
 /** Both ways of measuring a model on one scale. */
 export function leaderboard(matches: readonly MatchForLeaderboard[]): Leaderboard {

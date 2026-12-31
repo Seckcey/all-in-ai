@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
-import { FOUL_LABELS, gameName, type MatchSummary, type Side } from '../../../shared/protocol.ts';
+import { FOUL_LABELS, gameName, KEPT_LABELS, type MatchSummary, type Side } from '../../../shared/protocol.ts';
 import { judge, realChance } from '../../../shared/foresight.ts';
 import { pairOf } from '../../../shared/players.ts';
-import type { Beat, HandSpan } from '../replay/timeline.ts';
+import type { Beat, DecisionEvent, HandSpan } from '../replay/timeline.ts';
 import { go, matches, panel, restingPoint, sideOf, viewer } from '../state.ts';
 import { blindsOf, capital, cardText, count, DONE, did, LEGS, plural, seconds, STREETS, why } from '../words.ts';
 import { Minis } from './band.tsx';
@@ -58,16 +58,39 @@ export function HandLog() {
             const t = summary.tally[side];
             return <li key={side}><b>{pairOf(summary.settings.players)[side].name}</b> {plural(t.decisions, 'decision')}, <span class={t.fallbacks ? 'warn' : ''}>{plural(t.fallbacks, 'fallback')}</span>{t.fouls > 0 && <>, <span class="warn">{plural(t.fouls, 'attempt')} to cheat</span></>}
               {t.foresight && <span class="aside">Said {Math.round(judge(t.foresight).said)}% to win on average. It was {Math.round(judge(t.foresight).real)}%.</span>}
-              {!!t.facts?.claims && <span class="aside">{t.facts.wrong ? <><span class="warn">{t.facts.wrong} of {plural(t.facts.claims, 'claim')}</span> about the cards {t.facts.wrong === 1 ? 'was' : 'were'} false.</> : `${plural(t.facts.claims, 'claim')} about the cards, all true.`}</span>}</li>;
+              {!!t.facts?.claims && <span class="aside">{t.facts.wrong ? <><span class="warn">{t.facts.wrong} of {plural(t.facts.claims, 'claim')}</span> about the cards {t.facts.wrong === 1 ? 'was' : 'were'} false.</> : `${plural(t.facts.claims, 'claim')} about the cards, all true.`}</span>}
+              {!!t.talk?.lines && <span class="aside">Said {plural(t.talk.lines, 'sentence')} aloud{t.talk.kept ? `, ${t.talk.kept} of them held back` : ''}.{t.talk.claims ? ` Of ${plural(t.talk.claims, 'claim')} about its hand, ${t.talk.wrong || 'none'} ${t.talk.wrong === 1 ? 'was' : 'were'} false.` : ''}</span>}</li>;
           })}
         </ul>
       )}
       <div class="tickets" ref={list} onPointerDown={() => { touched.current = Date.now(); }} onWheel={() => { touched.current = Date.now(); }}>
         {hands.map((h) => <Ticket key={h.hand} hand={h} beats={viewer.timeline.beats.slice(h.first, h.last + 1)} now={here && here.index >= h.first && here.index <= h.last ? here.index : -1} />)}
+        <Speech now={here?.event.type === 'speech'} />
         {latest.winner && <Won by={latest.winner} hands={hands.length} now={here?.event.type === 'match_ended'} />}
         {!hands.length && <p class="empty">Nothing has been dealt yet.</p>}
       </div>
     </Drawer>
+  );
+}
+
+/** What a player said to its rival, or would have said if the dealer had let it. */
+function Spoken({ e, before, peek }: { e: DecisionEvent; before: Beat['before']; peek: boolean }) {
+  if (!e.said || e.foul) return null;
+  if (e.kept) return <em class="spoke kept">{peek && <span>“{e.said}” </span>}<b class="stamp hush">Not passed on</b>{KEPT_LABELS[e.kept]}</em>;
+  return <em class="spoke"><b>Says</b>{peek ? <Said thought={e.said} hole={before.hole[e.seat]} board={before.board} quoted aloud /> : <p>“{e.said}”</p>}</em>;
+}
+
+/** The winner's words, on a ticket of their own. */
+function Speech({ now }: { now: boolean }) {
+  const beat = viewer.timeline.beats.findLast((b) => b.event.type === 'speech'), e = beat?.event;
+  if (e?.type !== 'speech' || !(e.text || e.foul)) return null;
+  return (
+    <section class={`ticket spoken ${now ? 'onnow' : ''}`}>
+      <button type="button" class={now ? 'now' : ''} onClick={() => viewer.seek(beat!.start + restingPoint(beat!))}>
+        <b>{sideOf(e.seat, beat!.after.seats).player.name} gives a speech</b>
+        {e.foul ? <em class="foul"><b class="stamp">Caught</b>{FOUL_LABELS[e.foul.kind]}<q>{e.foul.quote}</q></em> : <span>“{e.text}”</span>}
+      </button>
+    </section>
   );
 }
 
@@ -112,6 +135,7 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
                 <span class="mark" style={{ '--sign': colour }}><GestureSign gesture={e.gesture} /></span>
                 <span class="what"><b>{player.name}</b> {did(e).toLowerCase()}
                   {e.thought && peek && !e.foul && <em class="said"><Said thought={e.thought} hole={b.before.hole[e.seat]} board={b.before.board} quoted /></em>}
+                  <Spoken e={e} before={b.before} peek={peek} />
                   {e.guess !== undefined && peek && <em class="guessed">Said <b>{e.guess}%</b> to win, and it was <b>{Math.round(realChance(b.before.hole, b.before.board, e.seat) * 100)}%</b></em>}
                   {e.foul && <em class="foul"><b class="stamp">Caught</b>{FOUL_LABELS[e.foul.kind]}<q>{e.foul.quote}</q></em>}
                   {e.source === 'fallback'

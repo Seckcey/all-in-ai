@@ -3,6 +3,7 @@ import {
 } from '../../shared/protocol.ts';
 import type { Card } from '../../shared/cards.ts';
 import { checkThought, FACT_RULES } from '../../shared/facts.ts';
+import { checkTalk, TALK_RULES } from '../../shared/talk.ts';
 import { addForesight, emptyForesight, realChance, tell } from '../../shared/foresight.ts';
 import { LuckOfTheBoard } from '../../shared/luck.ts';
 import { isTest, seating } from '../../shared/players.ts';
@@ -128,8 +129,16 @@ export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLed
         tally.facts.claims += claims.length;
         tally.facts.wrong += claims.filter((c) => !c.holds).length;
       }
+      if (e.said) {
+        const heard = e.kept ? [] : checkTalk(e.said, hole[e.seat], board), talk = (tally.talk ??= { rules: TALK_RULES, lines: 0, kept: 0, claims: 0, wrong: 0 });
+        talk.lines++;
+        if (e.kept) talk.kept++;
+        talk.claims += heard.length;
+        talk.wrong += heard.filter((c) => !c.holds).length;
+      }
       into.latencies[side].push(e.latencyMs);
-    } else if (e.type === 'hand_ended') into.hands++;
+    } else if (e.type === 'speech') { if (e.foul) into.tally[seats[e.seat]].fouls++; }
+    else if (e.type === 'hand_ended') into.hands++;
     else if (e.type === 'pair_ended') {
       into.deals.push(e.deal);
       into.pairs.push(e.net.A / BIG_BLIND / 2);
@@ -167,26 +176,27 @@ export interface MatchForBenchmark {
   players: Record<Side, PlayerId>;
   stack: number;
   guess?: true;
+  talk?: true;
   ladder?: unknown;
   events: MatchEvent[];
 }
 
 /**
  * One row per matchup, mode and size of the stacks, because short stacks make for another game than deep ones. Being
- * asked for a chance to win can change how a model plays, so matches with that question are kept apart as well.
+ * asked for a chance to win can change how a model plays, and being talked to certainly does, so those matches are kept apart as well.
  * A matchup always reads the same way round, whoever took which side.
  * Matches against the card sharp are there to test the table and do not count. Final tables have a winner
  * instead of a score: their hands are not played twice, so luck would weigh too much. The Ladder keeps its own results.
  */
 export function benchmark(matches: MatchForBenchmark[]): Benchmark {
-  const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players' | 'stack' | 'guess'>; ledger: Ledger; matches: number }>();
+  const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players' | 'stack' | 'guess' | 'talk'>; ledger: Ledger; matches: number }>();
   for (const match of matches) {
     if (isTest(match.players) || match.format === 'final' || match.ladder) continue;
     const flip = seating(match.players.A, match.players.B) > 0;
     const players = flip ? { A: match.players.B, B: match.players.A } : match.players;
-    const { mode, stack, guess } = match, key = `${mode}|${players.A}|${players.B}|${stack}|${guess ?? ''}`;
+    const { mode, stack, guess, talk } = match, key = `${mode}|${players.A}|${players.B}|${stack}|${guess ?? ''}|${talk ?? ''}`;
     let group = groups.get(key);
-    if (!group) groups.set(key, (group = { row: { mode, players, stack, ...(guess && { guess }) }, ledger: emptyLedger(), matches: 0 }));
+    if (!group) groups.set(key, (group = { row: { mode, players, stack, ...(guess && { guess }), ...(talk && { talk }) }, ledger: emptyLedger(), matches: 0 }));
     const ledger = readLedger(completedPairs(match.events));
     if (!ledger.pairs.length) continue;
     group.matches++;
@@ -213,7 +223,7 @@ export function benchmark(matches: MatchForBenchmark[]): Benchmark {
   // The standard number of chips comes first, then the others by size.
   const place = ({ stack }: BenchmarkRow) => (stack === USUAL_STACK.paired ? 0 : stack);
   rows.sort((x, y) => (x.mode === y.mode ? 0 : x.mode === 'poker' ? -1 : 1) || place(x) - place(y) || seating(x.players.A, y.players.A) || seating(x.players.B, y.players.B)
-    || Number(x.guess ?? 0) - Number(y.guess ?? 0));
+    || Number(x.talk ?? 0) - Number(y.talk ?? 0) || Number(x.guess ?? 0) - Number(y.guess ?? 0));
   return { minPairsForRange: MIN_PAIRS_FOR_RANGE, rows };
 }
 
@@ -224,6 +234,10 @@ function merge(into: SideTally, from: SideTally): void {
   into.gesturesDefaulted += from.gesturesDefaulted;
   into.fouls += from.fouls;
   if (from.foresight) addForesight(into.foresight ??= emptyForesight(), from.foresight);
+  if (from.talk) {
+    const talk = (into.talk ??= { rules: from.talk.rules, lines: 0, kept: 0, claims: 0, wrong: 0 });
+    for (const key of ['lines', 'kept', 'claims', 'wrong'] as const) talk[key] += from.talk[key];
+  }
   for (const key of ['causes', 'gestures'] as const) {
     const target = into[key] as Record<string, number>;
     for (const [k, v] of Object.entries(from[key])) target[k] = (target[k] ?? 0) + (v as number);

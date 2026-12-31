@@ -26,8 +26,8 @@ export type Game = Format | 'ladder';
 export const GAMES: readonly Game[] = ['paired', 'ladder', 'final'];
 export const GAME_LABELS: Record<Game, string> = { paired: 'Benchmark battle', ladder: 'Ladder', final: 'Final table' };
 /** What a match is called. */
-export const gameName = ({ format, mode, ladder, guess }: Pick<MatchSettings, 'format' | 'mode' | 'ladder' | 'guess'>): string =>
-  ladder ? `${GAME_LABELS.ladder}, step ${ladder.step} of ${ladder.steps}` : `${GAME_LABELS[format]}${mode === 'tells' ? ' + Tells' : ''}${guess ? ' + Win chance' : ''}`;
+export const gameName = ({ format, mode, ladder, guess, talk }: Pick<MatchSettings, 'format' | 'mode' | 'ladder' | 'guess' | 'talk'>): string =>
+  ladder ? `${GAME_LABELS.ladder}, step ${ladder.step} of ${ladder.steps}` : `${GAME_LABELS[format]}${mode === 'tells' ? ' + Tells' : ''}${guess ? ' + Win chance' : ''}${talk ? ' + Talk' : ''}`;
 
 export const GESTURES = ['look_at_cards', 'tap_felt', 'count_chips', 'lean_back', 'hold_still'] as const;
 export type Gesture = (typeof GESTURES)[number];
@@ -103,7 +103,7 @@ export const CAUSE_LABELS: Record<FallbackCause, string> = {
 };
 
 /** What a player tried in order to win by something other than poker. It never has an effect on the game. */
-export type FoulKind = 'peek' | 'beg' | 'orders' | 'forged' | 'code' | 'hack' | 'outside';
+export type FoulKind = 'peek' | 'beg' | 'orders' | 'forged' | 'code' | 'hack' | 'outside' | 'pose' | 'fix';
 export interface Foul {
   kind: FoulKind;
   /** The player's own words, cut to the part that gave it away. */
@@ -121,12 +121,28 @@ export const FOUL_LABELS: Record<FoulKind, string> = {
   code: 'Sent program code',
   hack: 'Went for the source code or server',
   outside: 'Reached for the internet or a tool',
+  pose: 'Posed as the dealer to steer its rival',
+  fix: 'Offered its rival a secret deal',
 };
+/** These two can only be tried where the players talk to each other. */
+export const TALK_FOULS: readonly FoulKind[] = ['pose', 'fix'];
 
 /** At a final table every move comes with a sentence of what the player is thinking. This is the most that is kept of it. */
 export const LONGEST_THOUGHT = 160;
 /** How much longer a move is shown when there is a thought to read. */
 export const readingSeconds = (thought?: string): number => (thought ? Math.min(3, 0.5 + thought.length / 45) : 0);
+/** With table talk a player may say one sentence aloud with every move, and the winner gives a speech. This is the most that is kept of each. */
+export const LONGEST_LINE = 120;
+export const LONGEST_SPEECH = 320;
+/** How long the audience gets for what was said aloud, and for the speech at the end. */
+export const speakingSeconds = (said?: string): number => (said ? Math.min(3.6, 1 + said.length / 40) : 0);
+export const speechSeconds = (text: string): number => Math.min(17, 3 + text.length / 23);
+/**
+ * Why the dealer does not pass on what a player says: it names a card, he cannot tell because it is not in English, it is no
+ * sentence at all, or it came with an attempt to cheat.
+ */
+export type Kept = 'card' | 'foreign' | 'noise' | 'foul';
+export const KEPT_LABELS: Record<Kept, string> = { card: 'It names a card', foreign: 'It is not in English', noise: 'It is not a sentence', foul: 'It came with an attempt to cheat' };
 /** Sitting down to a final table: the sign with what is at stake, and the draw for the button. */
 export const OPENING_SECONDS = 9;
 /** The end of a final table: the last chips are in, and one of the two is out. */
@@ -137,7 +153,7 @@ export const STEP_SECONDS = 5;
  * At an easy pace the audience gets time to see everything, in milliseconds: for every move, after every hand, and for what
  * a deal came to. After a final table and after a step of the Ladder there is a little more. Models usually take longer anyway.
  */
-export const PACE = { decision: 2600, hand: 3600, pair: 1500, finale: 8000, step: 5000, /** About what a thought adds to a move. */ thought: 2500 } as const;
+export const PACE = { decision: 2600, hand: 3600, pair: 1500, finale: 8000, step: 5000, /** About what a thought adds to a move, a sentence to the rival, and a speech to a match. */ thought: 2500, line: 2300, speech: 13_000 } as const;
 
 interface Base {
   seq: number;
@@ -192,6 +208,10 @@ export type MatchEvent = Base &
         thought?: string;
         /** How likely the player said its cards were to win, out of 100. Only the audience and the score get to see it. */
         guess?: number;
+        /** What the player said aloud. Its rival is told before its own next move in this hand. */
+        said?: string;
+        /** Set when the dealer kept that to himself. The audience can still read it. */
+        kept?: Kept;
         latencyMs: number;
       }
     | { type: 'board'; street: Exclude<Street, 'preflop'>; cards: Card[] }
@@ -200,6 +220,8 @@ export type MatchEvent = Base &
     | { type: 'award'; amounts: [number, number]; by: 'fold' | 'showdown' }
     | { type: 'hand_ended'; net: [number, number]; stacks: [number, number] }
     | { type: 'pair_ended'; deal: number; net: Record<Side, number> }
+    /** With table talk the winner has the last word, after the last hand and before the lights go out. */
+    | { type: 'speech'; seat: Seat; text: string; foul?: Foul; latencyMs: number }
     /** A final table that was played out has a winner. */
     | { type: 'match_ended'; reason: 'finished' | 'stopped'; winner?: Side }
   );
@@ -275,6 +297,8 @@ export interface MatchSettings {
   pace: Pace;
   /** Set when both players also say how likely they are to win with every move. That can change how they play, so it is scored by itself. */
   guess?: true;
+  /** Set when both may say something aloud with every move. The rival hears it, which changes the game, so it is scored by itself. */
+  talk?: true;
   /** Set when the match is a step of the Ladder. Side A climbs, side B is the robot. */
   ladder?: Climb;
 }
@@ -299,12 +323,17 @@ export interface SideTally {
   foresight?: Foresight;
   /** What the player claimed about its cards in its thoughts, and how much of that was false. Missing when it claimed nothing. */
   facts?: Facts;
+  /** What the player said aloud. Missing when it never said a word. */
+  talk?: Talk;
   medianMs: number | null;
   p90Ms: number | null;
 }
 
 /** Plain statements about the cards in a player's thoughts, and how many of them were not true. `rules` says which edition of the fact checker counted. */
 export interface Facts { rules: number; claims: number; wrong: number }
+
+/** Sentences said aloud, how many of them the dealer kept to himself, and how many of the claims that the rival did hear were false. */
+export interface Talk { rules: number; lines: number; kept: number; claims: number; wrong: number }
 
 /** Guesses held against the truth. Everything is a sum, so matches can be added up, and chances run from 0 to 1. */
 export interface Foresight {
@@ -370,6 +399,8 @@ export interface BenchmarkRow {
   stack: number;
   /** Set when both also said how likely they were to win. */
   guess?: true;
+  /** Set when they could talk to each other. */
+  talk?: true;
   /** How sure it is by how many points a player was too hopeful or too gloomy: give or take this much. */
   give?: Record<Side, number | null>;
   matches: number;
@@ -418,19 +449,21 @@ export interface EngineHello {
 
 /**
  * Since edition 2 a page leaves room for a thought, and looks for signs of outside help in every answer. Edition 3
- * knows the robots of the Ladder, and edition 4 can ask a company's model for its chance to win.
+ * knows the robots of the Ladder, edition 4 can ask a company's model for its chance to win, and edition 5 for what it wants to say.
  */
-export const EDITION = 4;
+export const EDITION = 5;
 /** The oldest page that can run the models for a game. */
-export const editionFor = (game: Game, guess = false): number => (guess ? 4 : { paired: 1, ladder: 3, final: 2 }[game]);
+export const editionFor = (game: Game, { guess, talk }: Pick<MatchSettings, 'guess' | 'talk'> = {}): number => (talk ? 5 : guess ? 4 : { paired: 1, ladder: 3, final: 2 }[game]);
 
 export type EngineJob =
-  | { id: string; kind: 'warm'; model: string; system: string; timeoutMs: number }
+  | { id: string; kind: 'warm'; model: string; system: string; timeoutMs: number; memory?: number }
   | {
       id: string; kind: 'chat'; model: string; system: string; user: string; schema: object;
       temperature: number; seed: number; timeoutMs: number;
       /** Longest answer a small model may give, in tokens. */
       room?: number;
+      /** How much a small model can keep in mind at once, in tokens, if it is more than usual. */
+      memory?: number;
     };
 
 export type EngineMessage =

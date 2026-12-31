@@ -12,7 +12,7 @@ import { count, plural } from './words.ts';
 
 /** A match the way the server wants to hear about it. */
 export interface MatchItem {
-  players: Record<Side, PlayerId>; format: Format; mode: Mode; pairs?: number; stack: number; guess?: boolean; pace: Pace; timeoutMs: number; temperature: number; seed?: string;
+  players: Record<Side, PlayerId>; format: Format; mode: Mode; pairs?: number; stack: number; guess?: boolean; talk?: boolean; pace: Pace; timeoutMs: number; temperature: number; seed?: string;
 }
 export type Item = MatchItem | { climb: PlayerId; pace: Pace };
 
@@ -30,9 +30,11 @@ export const itemTitle = (item: Item): string => {
   return `${A.name} against ${B.name}`;
 };
 export const playersOf = (item: Item): PlayerId[] => ('climb' in item ? [item.climb] : [item.players.A, item.players.B]);
-export const gameOf = (item: Item): string => ('climb' in item ? GAME_LABELS.ladder : sizeOf({ ...item, pairs: item.pairs ?? 0, guess: item.guess || undefined }));
+/** The server leaves out what is not asked for, and so does everything that puts it into words. */
+const settled = (item: MatchItem) => ({ ...item, pairs: item.pairs ?? 0, guess: item.guess || undefined, talk: item.talk || undefined });
+export const gameOf = (item: Item): string => ('climb' in item ? GAME_LABELS.ladder : sizeOf(settled(item)));
 /** "Final table, 20 chips each" */
-export const sizeOf = (settings: Pick<MatchSettings, 'format' | 'mode' | 'stack' | 'guess' | 'pairs'>): string =>
+export const sizeOf = (settings: Pick<MatchSettings, 'format' | 'mode' | 'stack' | 'guess' | 'talk' | 'pairs'>): string =>
   `${gameName(settings)}, ${settings.format === 'final' ? `${count(settings.stack)} chips each` : plural(settings.pairs, 'deal')}`;
 
 // ---------------------------------------------------------------- how long, and what it costs
@@ -54,7 +56,7 @@ export function setPrice(id: PlayerId, price: Price | null): void {
   keep('prices', JSON.stringify(ownPrices.value));
 }
 
-const planned = (item: Item): Planned => ('climb' in item ? item : { ...item, pairs: item.pairs ?? 0, guess: item.guess || undefined });
+const planned = (item: Item): Planned => ('climb' in item ? item : settled(item));
 export const forecastOf = (items: readonly Item[]): Forecast => total(items.map((item) => forecast(planned(item), habits.value)));
 export const costOf = (tokens: Forecast['tokens']): Bill => billFor({ tokens }, priceNow);
 

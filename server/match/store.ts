@@ -144,6 +144,13 @@ export class MatchRecord {
     return this.settings.format !== 'final' || (a && b) ? null : a ? 'A' : 'B';
   }
 
+  /** Who has all the chips, or else who is in front without lucky cards. Nobody, if they are level. */
+  get ahead(): Side | null {
+    if (this.settings.format === 'final') return this.winner;
+    const net = this.summary().adjusted?.netBbPer100 ?? 0;
+    return Math.abs(net) < 1e-6 ? null : net > 0 ? 'A' : 'B';
+  }
+
   /** Drop an unfinished hand so it can be dealt again from the top. Returns the next hand to play. */
   rewindToWholeHands(): number {
     let end = 0;
@@ -154,6 +161,8 @@ export class MatchRecord {
       // The return leg only counts once its pair has been scored, so a crash in between replays it.
       if (e.type === 'pair_ended') { hands = (e.deal + 1) * 2; end = i + 1; }
       else if (e.type === 'hand_ended' && leg === 0) { hands++; end = i + 1; }
+      // After the speech there is only the end to come, and nobody gives it twice.
+      else if (e.type === 'speech') end = i + 1;
     });
     if (end < this.events.length) {
       const line: Line = { k: 'void', from: this.events[end].seq };

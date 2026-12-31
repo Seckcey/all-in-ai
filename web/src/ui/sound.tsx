@@ -7,7 +7,7 @@ import { Loud, Mic, Mute, NoMic, NoVoice, Voice } from './icons.tsx';
 /** In the corner of the window: sound on and off, next to it the commentator, and the voices wherever somebody has something to say. */
 export function SoundSwitch({ ready }: { ready: boolean }) {
   const on = sound.value && !held.value, speaks = voices.value, dumb = canSpeak.value === false, told = explains.value;
-  const thoughts = viewer.summary.value?.settings.format === 'final';
+  const { format, talk } = viewer.summary.value?.settings ?? {}, thoughts = format === 'final' || !!talk;
   // Pressing a button gets an answer in words, because the pictures alone are easy to misread.
   const [news, setNews] = useState(''), before = useRef({ on, speaks, told });
   useEffect(() => {

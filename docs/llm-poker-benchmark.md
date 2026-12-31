@@ -11,6 +11,7 @@ This is about the [Benchmark battle](game-modes.md#benchmark-battle). The [Ladde
 - Lucky cards are taken out of the score. When cards fall on the board, one player's chance to win jumps and the other's drops, and neither did anything for it. That jump, times the pot, comes off the result. Over many hands the jumps cancel out, so this favours nobody and only takes away noise. The score as it was played stays on the page and in the export.
 - The score is net big blinds per 100 hands. A deal is one observation, because its two hands share the same cards. From 10 deals on, a 95% range is shown, using Student's t.
 - Matches in which the models are asked for their win chance are scored apart. A number that makes no sense is left out and never costs a model its move. Whether a model is too hopeful or too gloomy is said only from 10 deals on, with a margin that counts whole deals.
+- Matches with [table talk](game-modes.md#table-talk) are scored apart as well, because words can change how both of them play. The page also shows how much each player said, and how much of what it said about its own hand was false.
 - **Poker** and **Poker + Tells** are scored apart. Spectators see the gestures in both. Only in Poker + Tells are the models told about each other's.
 - The baseline bot follows fixed rules and is labelled as a bot everywhere.
 - Before each deal the server publishes a seal, the SHA-256 of its seed. The seed itself follows once both hands are over, so anyone can repeat the shuffle and compare. Only the Ladder keeps its seeds shut.
@@ -30,7 +31,7 @@ One rating for every model, fed by both the Ladder and the Benchmark battles. It
 - **A Benchmark battle** counts too. It shows how far apart two players are, so a model that never climbed can be rated through an opponent that has a rating. That is less sure, because a player can do well against one style and badly against another. How much that matters was measured in 66 practice matches of 1,000 deals each, between the robots and six made-up players, and it is part of the margin.
 - **±** is the margin of error, with 95% confidence. In thousands of small matches drawn from the practice games it held 94% to 97% of the time. For the wildest practice player it was less, 85% in the worst case.
 - **Places** are only as sure as they can be. "1–2" means that luck could still explain the order. With a margin above 400 a player gets a question mark instead of a place, so a few lucky hands cannot lead the board. One climb is enough to get below that.
-- **What counts:** plain poker with 200 chips each. Tells, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out, because they are different games.
+- **What counts:** plain poker with 200 chips each. Tells, table talk, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out, because they are different games.
 - A second climb brings the same cards again, so it counts as a second look at the same deals, not as new ones.
 
 ## What the score does not cover

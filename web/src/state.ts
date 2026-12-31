@@ -199,7 +199,7 @@ class Viewer {
   private choose(): void {
     const beat = this.timeline.at(this.time)?.beat;
     this.waiting.value = false;
-    this.chosen = beat?.after.leg === 1 && beat.event.type !== 'pair_ended' && beat.event.type !== 'match_ended' ? beat.after.hand : -1;
+    this.chosen = beat?.after.leg === 1 && beat.event.type !== 'pair_ended' && beat.event.type !== 'speech' && beat.event.type !== 'match_ended' ? beat.after.hand : -1;
   }
 
   /** Reload after a dropped connection, in case something was missed. */
@@ -320,11 +320,11 @@ class Viewer {
   }
 }
 
-/** Where to stop inside a beat: with a gesture unfolded, a cheat exposed, or an action landed. */
+/** Where to stop inside a beat: with a gesture unfolded, a cheat exposed, something said aloud, or an action landed. */
 export function restingPoint({ event, length }: Beat): number {
   if (event.type === 'hand_started') return actsAt(event) + 0.9;
   if (event.type !== 'decision') return Math.max(0, length - 0.1);
-  return event.foul ? actsAt(event) + 1.5 : 0.85;
+  return event.foul ? actsAt(event) + 1.5 : event.said ? actsAt(event) + 0.9 : 0.85;
 }
 
 export const viewer = new Viewer();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { billFor, forecast, handsOfFinal, noHabit, total, type Habits, type Planned, type Span } from '../shared/forecast.ts';
+import { billFor, forecast, handsOfFinal, kindOf, noHabit, total, type Habits, type Planned, type Span } from '../shared/forecast.ts';
 import { priceOf } from '../shared/prices.ts';
 import { habitsOf } from '../server/match/habits.ts';
 import { FINAL, open, settings, tempDir, until } from './helpers.ts';
@@ -29,6 +29,16 @@ test('a forecast is a likely value between a low and a high one, and more play m
   assert.ok(calm.minutes.mid > short.minutes.mid && calm.tokens[GPT].read.mid === short.tokens[GPT].read.mid);
   // Two robots at full speed need no time at all.
   assert.deepEqual(forecast(battle('baseline', 'cardsharp'), {}), { minutes: { low: 0, mid: 0, high: 0 }, tokens: {} });
+});
+
+test('talking takes longer, and there is more to read and to write', () => {
+  for (const game of [battle(GPT, QWEN), battle(GPT, QWEN, { guess: true }), battle(GPT, QWEN, FINAL)]) for (const pace of ['express', 'broadcast'] as const) {
+    const [silent, talk] = [undefined, true as const].map((talk) => forecast({ ...game, pace, talk } as Planned, {}));
+    for (const id of [GPT, QWEN]) assert.ok(talk.tokens[id].read.mid > silent.tokens[id].read.mid && talk.tokens[id].written.mid > silent.tokens[id].written.mid);
+    assert.ok(pace === 'express' ? talk.minutes.mid === silent.minutes.mid : talk.minutes.mid > silent.minutes.mid * 1.1, pace);
+    assert.ok(inOrder(talk.minutes));
+  }
+  assert.deepEqual([kindOf(settings()), kindOf(settings({ talk: true })), kindOf(settings({ ...FINAL, talk: true }))], ['battle', 'battle+talk', 'final+talk']);
 });
 
 test('more chips make a final table longer, for any number of them', () => {

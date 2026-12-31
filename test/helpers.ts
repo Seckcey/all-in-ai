@@ -25,6 +25,9 @@ export const menuOf = (request: ModelRequest): string[] =>
 
 export const reply = (text: string, ms = 5): ModelReply => ({ text, ms, promptTokens: 1, replyTokens: 1 });
 
+/** Silence, a tease, a bluff, and something that the dealer keeps to himself. */
+export const LINES = ['', 'You will not dare to call that.', 'I have a flush.', 'I am holding the ace of spades.'];
+
 /** Stands in for a model: picks from the menu using only the request's seed, so runs are repeatable. */
 export class FakeEngine implements Engine {
   readonly requests: ModelRequest[] = [];
@@ -38,9 +41,10 @@ export class FakeEngine implements Engine {
     if (this.answer) return this.answer(request);
     const rng = new SeededRandom(String(request.seed));
     const { properties } = request.schema as { properties: object }, aloud = 'thought' in properties;
+    if ('speech' in properties) return reply(JSON.stringify({ speech: 'I would like to thank the dealer.' }));
     // The move has to be the same whether or not there is a guess before it.
     const guess = 'win_chance' in properties && { win_chance: new SeededRandom(`guess ${request.seed}`).below(101) };
-    return reply(JSON.stringify({ ...(aloud && { thought: 'I like where this is going.' }), ...guess, action: rng.pick(menuOf(request)), gesture: rng.pick(GESTURES) }));
+    return reply(JSON.stringify({ ...(aloud && { thought: 'I like where this is going.' }), ...guess, action: rng.pick(menuOf(request)), gesture: rng.pick(GESTURES), ...('say' in properties && { say: new SeededRandom(`say ${request.seed}`).pick(LINES) }) }));
   }
 }
 

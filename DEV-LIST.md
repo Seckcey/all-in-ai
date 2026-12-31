@@ -4,6 +4,9 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 
 ## Better benchmark
 
+- [ ] **New cards for every extra climb.** Today the Ladder always deals the same cards, so a second climb adds very little. The second climb gets a second set, the third a third, and each set is the same for every model. Climbs already played stay as the first set.
+- [ ] **Compare models card by card.** Two models that climbed with the same cards are compared deal by deal, which takes out most of the luck they shared. For the first climbs of Opus 5.6 and Astra 6.3 it cut the margin of the difference from about 210 to 121 big blinds per 100 hands.
+- [ ] **Show ties as ties.** The leaderboard says "Tied for 1st" when the difference could still be luck, instead of putting one name on top, and says about how many more climbs would help to settle it.
 - [ ] **Grade every decision.** Compare each move with a strong poker program and count the chips it gives away.
 - [x] **Take the luck out.** Correct the scores for lucky cards, so that far fewer hands are needed for a sure result. In trials it saved about a third of the hands, at best half.
 - [x] **Fact-check the thoughts.** Compare what a model says about its hand with the real cards and count the errors. Only plain statements are checked. When it is not clear what was meant, nothing is counted.
@@ -26,7 +29,7 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 - [x] **Sound and voices.** Cards, chips and the train, and characters who speak their thoughts.
 - [x] **A commentator** who explains each hand in plain words. It follows fixed rules and the real cards, so it needs no model, costs nothing and works for old matches too.
 - [x] **Plan a whole evening.** Line up many matches, see the likely cost first, and get a phone message when they finish or get stuck.
-- [ ] **Table talk** between the models, and a winner's speech. It changes how they play, so it needs a score of its own.
+- [x] **Table talk** between the models, and a winner's speech. It changes how they play, so it needs a score of its own.
 
 ## More realistic graphics
 

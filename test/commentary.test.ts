@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fullDeck, type Card } from '../shared/cards.ts';
 import { bestScore, evaluate } from '../shared/evaluate.ts';
-import { levelsFor, type MatchEvent, type Seat, type Side } from '../shared/protocol.ts';
+import { levelsFor, type EventOf, type MatchEvent, type Seat, type Side } from '../shared/protocol.ts';
 import { odds, shareOf } from '../shared/odds.ts';
 import { pairOf } from '../shared/players.ts';
 import { layOut, shuffledDeck } from '../server/poker/deck.ts';
@@ -227,6 +227,20 @@ test('the commentator follows the visitor, wherever they go in a match', () => {
   assert.match(host.at(third.start + 0.1, here, { except: -1 }).now!.text, /^Both have now played the same cards/);
   assert.equal(host.at(swapped.start + 0.1, here, { except: -1 }).now?.text, talks[0].at(-1)!.text);
   assert.ok(host.at(swapped.end - 3, here, { except: 1 }).now, 'a swapped hand that somebody asked for is explained all the same');
+});
+
+test('the last word goes to the winner, and nobody is told twice that it is over', async () => {
+  const names = { A: 'Ann', B: 'Bob' };
+  for (const final of [false, true]) {
+    const events = played('one', final ? 60 : 4, { final, stack: final ? 20 : 200 }), end = events.at(-1) as EventOf<'match_ended'>, score = new Timeline(events, final ? 20 : 200).latest.score, ahead: Side = final ? end.winner! : score.A >= score.B ? 'A' : 'B';
+    const { seats } = events.findLast((e) => e.type === 'hand_started')!;
+    for (const side of final ? [ahead] : ['A', 'B'] as const) {
+      const speech = { type: 'speech', seat: seats.indexOf(side) as Seat, text: 'I thank the dealer.', latencyMs: 1, seq: end.seq, t: 0 } as const, timeline = new Timeline([...events.slice(0, -1), speech, { ...end, seq: end.seq + 1 }]);
+      const said = new Commentator(), [talk, over] = timeline.beats.slice(-2), here = booth(timeline), at = (b: Beat, into: number) => said.at(b.start + into, here).now!.text;
+      assert.match(at(talk, 0.3), final ? /has every chip, and now it has the last word/ : side === ahead ? new RegExp(`^That was the last hand. ${names[side]} did better`) : /With lucky cards taken out/);
+      assert.match(at(over, final ? 2 : 0.5), final ? /wins it all/ : side === ahead ? new RegExp(`^${names[ahead]} finishes`) : /thanks to lucky cards/);
+    }
+  }
 });
 
 test('players go by a short name, unless that would mix them up', () => {
