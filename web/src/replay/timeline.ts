@@ -128,6 +128,13 @@ export const ACTION_SECONDS = 0.95;
 /** How far into the tunnel between two hands it is dark, with the players already in their new seats. */
 export const TUNNEL_SECONDS = 0.8;
 
+const rise = (t: number): number => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
+/** How deep in a tunnel the train is, from 0 to 1. Each new hand starts in one. A hand that was left out is one long tunnel. */
+export function darkness({ event, before }: Pick<Beat, 'event' | 'before'>, into: number, emerging: boolean): number {
+  if (emerging) return 1 - rise(into / 0.5);
+  return event.type === 'hand_started' && before.hand >= 0 ? rise((into - 0.1) / 0.4) * (1 - rise((into - 1.05) / 0.5)) : 0;
+}
+
 /**
  * How far into an event the thing it is about happens. A gesture comes before the poker action, and so does a
  * thought with the time it takes to read. The button is drawn once the stakes have been read.

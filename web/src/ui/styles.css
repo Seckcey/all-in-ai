@@ -26,11 +26,11 @@ a { color: inherit; }
   background: linear-gradient(180deg, #e2e7d5 0, var(--magnolia-light) 26px, var(--magnolia) 120px, #bac3a8 100%);
 }
 .car.indoors .window { display: none; }
-.roof { display: flex; align-items: center; gap: 28px; padding: 0 calc(var(--gutter) + 6px); height: 58px; }
-.wordmark { font: 850 27px/1 var(--slab); letter-spacing: -.022em; color: var(--bottle); text-decoration: none; }
+.roof { display: flex; align-items: center; gap: 28px; padding: 0 calc(var(--gutter) + 6px) 8px; height: 64px; }
+.wordmark img { display: block; width: 188px; height: auto; }
 .service { display: flex; align-items: baseline; gap: 14px; color: var(--soft); font-size: 14px; font-weight: 500; }
 .service b { color: var(--bottle); font-weight: 680; }
-.service, .wordmark { white-space: nowrap; }
+.service { white-space: nowrap; }
 .wordmark, .doors { flex: none; }
 .service { min-width: 0; overflow: hidden; padding-right: 3px; }
 .service > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -152,6 +152,13 @@ a { color: inherit; }
 .sign-board.off { opacity: 0; } .sign-board.off .enamel { transform: translateY(-26px); }
 /* A narrow picture has no room for it between the faces, so there it stands at the bottom. Nothing has been dealt yet. */
 @container car (max-width: 900px) { .stakes { top: auto; bottom: 14px; } .stakes.off .enamel { transform: translateY(26px); } }
+
+/* Sound, in the corner of the window. */
+.ears { position: absolute; z-index: 2; right: 16px; bottom: 14px; display: flex; align-items: center; gap: 7px; transition: opacity .3s; } .ears.off { opacity: 0; pointer-events: none; }
+.ears button { height: 38px; min-width: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0; border-radius: 19px; color: var(--cream); font-size: 14px; font-weight: 640;
+  background: rgb(14 30 26 / .72); box-shadow: inset 0 0 0 1.5px rgb(243 234 214 / .38), 0 2px 7px rgb(0 0 0 / .4); }
+.ears button:hover { background: rgb(39 73 63 / .92); } .ears button.asks { padding: 0 14px 0 11px; } .ears .icon { width: 21px; height: 21px; }
+.heard { padding: 4px 12px 5px; border-radius: 8px; background: rgb(14 30 26 / .82); color: var(--cream); font-size: 14px; font-weight: 600; white-space: nowrap; transition: opacity .2s; } .heard.off { opacity: 0; }
 
 /* What a player is thinking comes out beside its head, for the audience alone. */
 .spot.mind { display: flex; flex-direction: column; justify-content: safe flex-end; padding-top: 6px; }
@@ -336,7 +343,7 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
 @media (max-width: 760px), (max-height: 520px) and (orientation: landscape) {
   :root { --gutter: 8px; --board: 100vw; }
   .roof { height: 48px; padding: 0 14px; gap: 12px; }
-  .wordmark { font-size: 21px; white-space: nowrap; }
+  .wordmark img { width: 116px; }
   .tag.bet0, .tag.bet1 { display: none; }
   .doors { display: none; }
   .service { margin-left: auto; flex-direction: column; align-items: flex-end; gap: 0; font-size: 12.5px; line-height: 1.3; }
@@ -391,6 +398,9 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
   .tabbar button { position: relative; }
   .tabbar .mark-ok, .tabbar .mark-bad { position: absolute; top: 4px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; box-shadow: 0 0 0 2px #132a24; }
   .tabbar .mark-ok .icon { width: 11px; height: 11px; stroke-width: 3.4; } .tabbar .mark-bad { font-size: 10.5px; padding: 0 4px; }
+  /* Left and right of the board, where no card ever lies. */
+  .ears { left: 6px; right: 6px; bottom: 8px; justify-content: flex-end; } .ears button { height: 36px; min-width: 36px; } .ears button:nth-of-type(1):not(:last-child) { order: -1; margin-right: auto; }
+  .ears button.asks { padding: 0; } .ears button.asks span { display: none; } .heard { position: absolute; right: 2px; bottom: 44px; font-size: 13px; padding: 4px 10px 5px; }
   .enamel { width: min(306px, 82vw); padding: 11px 16px 11px; }
   .deal .enamel, .waiting-sign .enamel, .step .enamel { max-width: 88vw; padding: 9px 14px 11px; } .enamel > small { font-size: 12px; } .deal .enamel > b { font-size: 21px; } .deal .fates { margin-top: 7px; font-size: 12px; } .deal .fates p { padding: 4px 11px 5px; } .deal .fates p b, .deal .fates p + p b { font-size: 14px; }
   .enamel > .unlucky { margin-top: 6px; font-size: 12px; } .unlucky b { font-size: 14px; }
@@ -414,7 +424,7 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
   .stakes .enamel > p { margin-top: 0; } .fates { margin-top: 5px; } .fates p { padding: 5px 9px 7px; }
 }
 @media (max-width: 375px) {
-  .wordmark { font-size: 19px; } .service { font-size: 12px; }
+  .service { font-size: 12px; }
   .plate { grid-template-columns: 30px minmax(0, 1fr) auto; } .plate.seat1 { grid-template-columns: auto minmax(0, 1fr) 30px; }
   .plate { column-gap: 5px; }
   .sign-art { width: 25px; height: 25px; } .who h2 { font-size: 13px; } .who h2.long { font-size: 11.8px; } .stack b { font-size: 19px; } .who .manner { font-size: 11.5px; }
@@ -427,7 +437,7 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
   .car:not(.indoors) .roof { grid-area: 1 / 2; height: 36px; padding: 0 12px 0 8px; }
   .car:not(.indoors) .tabbar { grid-area: 3 / 2; }
   .band { grid-area: 2 / 2; margin-top: 0; padding: 9px 8px 0; box-shadow: 0 -3px 0 var(--vermilion); }
-  .wordmark { font-size: 17px; } .service { display: flex; font-size: 11px; line-height: 1.2; }
+  .service { display: flex; font-size: 11px; line-height: 1.2; }
   .glass { border-radius: 26px; }
   .under { display: none; }
   .departures { padding-block: 5px; }

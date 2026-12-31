@@ -104,8 +104,12 @@ export class Life {
   }
 }
 
+/** When the wheels run over a set of points in this stretch of the line. */
+const STRETCH = 13.7;
+export const knock = (clock: number): number => { const n = Math.floor(clock / STRETCH); return (n + 0.25 + 0.5 * Math.abs(Math.sin(n * 91.7))) * STRETCH; };
+
 /** Now and then the wheels run over a set of points: a knock that dies away. From -1 to 1, and mostly 0. */
 export function rattle(clock: number): number {
-  const every = 13.7, n = Math.floor(clock / every), at = clock - (n + 0.25 + 0.5 * Math.abs(Math.sin(n * 91.7))) * every;
+  const at = clock - knock(clock);
   return at < 0 || clock <= 0 ? 0 : Math.exp(-at * 1.9) * Math.sin(at * 11);
 }

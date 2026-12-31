@@ -13,7 +13,7 @@ export const allIn = (t: Table): boolean => t.hand >= 0 && !t.folded.includes(tr
 /** To stay in, this player has to put in every chip it has left, or the rival already has. */
 const cornered = (t: Table, seat: Seat, toCall: number): boolean => allIn(t) || (toCall > 0 && toCall >= t.stacks[seat]);
 /** A pot worth leaning in for holds at least a quarter of all the chips on the table. */
-const weighs = (t: Table): boolean => { const pot = t.pot + t.bets[0] + t.bets[1]; return pot >= (pot + t.stacks[0] + t.stacks[1]) / 4; };
+export const weighs = (t: Table): boolean => { const pot = t.pot + t.bets[0] + t.bets[1]; return pot >= (pot + t.stacks[0] + t.stacks[1]) / 4; };
 
 /**
  * Where the camera wants to be at this moment, or null for its usual place. It only goes in when a lot is at stake:

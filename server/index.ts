@@ -35,7 +35,7 @@ function status(): ServerStatus {
 
 const server = createApp({ config, store, course, table, broadcast, engine, status });
 server.listen(config.port, config.host, () => {
-  console.log(`Model Poker is on http://${config.host}:${config.port} with ${store.matches.length} saved matches`);
+  console.log(`All-in Ai is on http://${config.host}:${config.port} with ${store.matches.length} saved matches`);
 });
 table.wake();
 

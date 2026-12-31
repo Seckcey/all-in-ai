@@ -1,7 +1,7 @@
 /**
  * Goes over an exported match again, away from the server that dealt it:
  *
- *   npm run check -- model-poker-match-0006.json
+ *   npm run check -- all-in-ai-match-0006.json
  *
  * It is the same referee that runs in every spectator's browser. Exits with 1 if the record does not add up.
  */

@@ -60,6 +60,11 @@ export const Cards = icon(<g {...line} stroke-width="1.900"><rect x="4.200" y="5
 export const Swap = icon(<path d="M4.500 8.500h13M14 4.800l3.800 3.700L14 12.200M19.500 15.500h-13M10 11.800l-3.800 3.700L10 19.200" {...line} />);
 export const Mountain = icon(<path d="M3 19.500 9.500 7l4 7.200 2.200-3.600L21 19.500zM9.500 7V3.500l3.600 1.500-3.600 1.500" {...line} stroke-width="1.900" />);
 export const Link = icon(<path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-.800.800M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l.800-.800" {...line} />);
+const speaker = <path d="M4 9.500v5h3.500L12.500 19V5L7.500 9.500z" fill="currentColor" stroke="currentColor" stroke-width="1.600" stroke-linejoin="round" />;
+export const Loud = icon(<>{speaker}<path d="M15.800 9.200a4 4 0 0 1 0 5.600M18.300 6.500a7.800 7.800 0 0 1 0 11" {...line} /></>);
+export const Mute = icon(<>{speaker}<path d="M16 9.500l5 5M21 9.500l-5 5" {...line} /></>);
+export const Voice = icon(<g {...line} stroke-width="2"><path d="M4 5.500h16v10.500h-8.500L7 20v-4H4z" stroke-linejoin="round" /><path d="M8 9.300h8M8 12.300h5" /></g>);
+export const NoVoice = icon(<g {...line} stroke-width="2"><path d="M8.500 5.500H20v10.500h-1.500M15 16h-3.500L7 20v-4H4V5.500M3.500 3.500l17 17" /></g>);
 export const Check = icon(<path d="M5 12.500 10 17.500 19.500 7" {...line} />);
 export const Log = icon(<path d="M5 4.500h14v15l-2.300-1.600-2.400 1.600-2.300-1.600-2.300 1.600-2.400-1.600L5 19.500zM8.500 9h7M8.500 13h5" {...line} stroke-width="1.900" />);
 export const Chart = icon(<path d="M4.500 19.500h15M7.500 16v-4M12 16V6M16.500 16v-7" {...line} />);

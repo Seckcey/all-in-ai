@@ -3,13 +3,13 @@ import { BlendFunction, BloomEffect, EffectComposer, EffectPass, NoiseEffect, Re
 import type { Card } from '../../../shared/cards.ts';
 import type { Character, PlayerInfo, Seat, Side } from '../../../shared/protocol.ts';
 import { CHIP_VALUES, ROBOT_COLOURS, SUITCASE, TWIN } from '../art/palette.ts';
-import { actsAt, BOARD_CARDS, boardWait, HOLE_CARDS, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
+import { actsAt, BOARD_CARDS, boardWait, darkness, HOLE_CARDS, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
 import { ease, heldAt, marks, perform, type Blocking, type Performance } from './acting.ts';
 import { Actor } from './actor.ts';
 import { CHIP, ChipField, FEW, fewest, pilePlaces, stackPlaces } from './chips.ts';
 import { GradeEffect } from './grade.ts';
 import { Crane, restOf, shotOf, type Shot } from './camera.ts';
-import { Life, rattle } from './life.ts';
+import { knock, Life, rattle } from './life.ts';
 import { CarriageLight, type Lamp } from './light.ts';
 import { loadPuppetMesh, redress, type PuppetMesh } from './puppet-mesh.ts';
 import { CardProp, deckProp, mixPlacement, type Placement } from './props.ts';
@@ -28,6 +28,8 @@ export interface View {
   progress: number;
   /** The beat that playback reached by leaving out a swapped hand. The train comes out of the tunnel there. */
   emergedAt: number;
+  /** Who is saying out loud what it thinks. */
+  talking: Seat | null;
   /** How many times faster than normal it plays. The camera stays put when things go by too fast for it. */
   speed: number;
 }
@@ -78,6 +80,8 @@ export class Stage {
   private readonly crane = new Crane(restOf(WIDE));
   /** Sees what the camera sees, but does not sway with the train. Whatever is written over the picture goes by this one. */
   private readonly sight = new THREE.PerspectiveCamera();
+  /** Whether the wheels ran over a set of points since the last picture. */
+  jolted = false;
   /** Whether the last picture was taken from a new place, so that what is written over it has to follow. */
   moved = false;
   private readonly lamps: Record<Lamp, THREE.Color> = { key: new THREE.Color(), bulb: new THREE.Color(), shade: new THREE.Color(), sconces: new THREE.Color(), sky: new THREE.Color(), left: new THREE.Color(), right: new THREE.Color() };
@@ -305,7 +309,9 @@ export class Stage {
     if (!this.room || !this.size.w) return;
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
+    const before = this.clock;
     if (!this.calm) this.clock += dt;
+    this.jolted = before < knock(this.clock) && this.clock >= knock(this.clock);
     void this.seatCast(view.cast);
     // After a phone is turned, the last picture stays until the light for the other room is there.
     if (!this.ready || this.light.name !== this.layout.name) return;
@@ -320,7 +326,7 @@ export class Stage {
     this.peek += ((view.peek ? 1 : 0) - this.peek) * (jumped ? 1 : 1 - Math.exp(-dt / 0.12));
 
     const tunnel = this.setTheLights(beat, into, view, dt, jumped);
-    const acts = this.moveTheCast(beat, into, tunnel, dt, jumped);
+    const acts = this.moveTheCast(beat, into, view, tunnel, dt, jumped);
     this.dealTheCards(beat, into, acts);
     this.moveTheChips(beat, into, acts);
     this.moveTheCamera(beat, into, view, dt, jumped);
@@ -335,12 +341,7 @@ export class Stage {
   /** Each new hand starts in a tunnel. If the players change seats, they do it while it is dark. */
   private setTheLights(beat: Beat, into: number, view: View, dt: number, jumped: boolean): { dark: number; swapped: boolean } {
     const { event, before, after } = beat;
-    let dark = 0, swapped = true;
-    if (event.type === 'hand_started' && before.hand >= 0) {
-      dark = ease((into - 0.1) / 0.4) * (1 - ease((into - 1.05) / 0.5));
-      swapped = into > 0.72;
-    }
-    if (beat.index === view.emergedAt) dark = 1 - ease(into / 0.5);
+    const dark = darkness(beat, into, beat.index === view.emergedAt), swapped = event.type !== 'hand_started' || before.hand < 0 || into > 0.72;
     // The end of a final table: one lamp goes up, and the other goes out.
     const champion = event.type === 'match_ended' && event.winner ? after.seats.indexOf(event.winner) : null;
     const out = champion === null ? 0 : ease((into - 0.6) / 1.6);
@@ -398,7 +399,7 @@ export class Stage {
     return new THREE.Color().copy(from).lerp(to, k).multiplyScalar(x + (y - x) * k);
   }
 
-  private moveTheCast(beat: Beat, into: number, tunnel: { swapped: boolean }, dt: number, jumped: boolean): [Performance, Performance] {
+  private moveTheCast(beat: Beat, into: number, view: View, tunnel: { swapped: boolean }, dt: number, jumped: boolean): [Performance, Performance] {
     const seats = beat.event.type === 'hand_started' && beat.before.hand >= 0 && !tunnel.swapped ? beat.before.seats : beat.after.seats;
     for (const [key, actor] of this.actors) actor.rig.root.visible = seats[Number(key[1]) as Seat] === key[0];
     const cast = SEATS.map((seat) => this.actors.get(`${seats[seat]}${seat}`)) as [Actor | undefined, Actor | undefined];
@@ -406,6 +407,8 @@ export class Stage {
     const faces = SEATS.map((seat) => cast[seat]?.headAt().add(new THREE.Vector3(0, 0.06, 0)) ?? new THREE.Vector3((seat === 0 ? -1 : 1) * seatX, 1.4, seatZ)) as Blocking['faces'];
     return SEATS.map((seat) => {
       const act = perform({ seat, layout: this.layout, faces }, beat, into, this.clock);
+      // Puppets talk with the whole head.
+      if (view.talking === seat && !this.calm) act.pose = { ...act.pose, nod: act.pose.nod + 0.05 * Math.sin(this.clock * 15) * (0.6 + 0.4 * Math.sin(this.clock * 4.3)), tilt: act.pose.tilt + 0.05 * Math.sin(this.clock * 2.9) };
       cast[seat]?.update(act.pose, dt, this.clock, jumped);
       if (jumped) cast[seat]?.update(act.pose, dt, this.clock, true);
       const ring = this.rings[seat];

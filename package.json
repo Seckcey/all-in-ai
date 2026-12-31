@@ -1,9 +1,9 @@
 {
-  "name": "model-poker",
+  "name": "all-in-ai",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Two language models play heads-up no-limit hold'em in the dining car of a night train.",
+  "description": "All-in Ai: watch two AI language models play heads-up no-limit Texas Hold'em on a night train, and find out which plays best.",
   "engines": {
     "node": ">=24"
   },

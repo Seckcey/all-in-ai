@@ -1,5 +1,6 @@
 import { useEffect } from 'preact/hooks';
 import { gameName, type MatchSettings } from '../../../shared/protocol.ts';
+import { toggleSound, toggleVoices } from '../sound/sound.ts';
 import { go, link, outdated, page, panel, status, viewer, type Page, type Panel } from '../state.ts';
 import { blindsOf, LEGS } from '../words.ts';
 import { Band } from './band.tsx';
@@ -63,7 +64,7 @@ export function App() {
       if (page.value !== 'table') return;
       const act: Record<string, () => void> = {
         ' ': () => viewer.toggle(), ArrowRight: () => viewer.step(1), ArrowLeft: () => viewer.step(-1), l: () => viewer.goLive(),
-        c: () => viewer.showCards(!viewer.peek.value), s: () => viewer.skipSwapped(!viewer.skip.value), h: toggle('log'), f: toggle('fair'),
+        c: () => viewer.showCards(!viewer.peek.value), s: () => viewer.skipSwapped(!viewer.skip.value), h: toggle('log'), f: toggle('fair'), m: toggleSound, v: toggleVoices,
       };
       const run = act[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!run || (e.key === ' ' && at.closest('button, a'))) return;
@@ -79,7 +80,7 @@ export function App() {
     <div class="page">
     <div class={`car ${showing === 'table' ? '' : 'indoors'}`}>
       <header class="roof">
-        <a class="wordmark" href="/" onClick={local('table')}>Model Poker</a>
+        <a class="wordmark" href="/" onClick={local('table')}><img src="/brand/all-in-ai-logo-horizontal-on-light.svg" alt="All-in Ai" width="626" height="138" /></a>
         {showing === 'table' && <Service />}
         <nav class="doors" aria-label="Main"><Doors /></nav>
       </header>

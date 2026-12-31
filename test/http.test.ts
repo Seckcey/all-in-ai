@@ -1,3 +1,4 @@
+import { get } from 'node:http';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -22,7 +23,7 @@ let store: MatchStore;
 
 before(async () => {
   mkdirSync(join(dir, 'web', 'assets'), { recursive: true });
-  writeFileSync(join(dir, 'web', 'index.html'), '<!doctype html><title>Model Poker</title>');
+  writeFileSync(join(dir, 'web', 'index.html'), '<!doctype html><title>All-in Ai</title>');
   writeFileSync(join(dir, 'secret.txt'), 'do not serve');
   store = new MatchStore(dir);
   const broadcast = new Broadcast();
@@ -126,7 +127,13 @@ test('files outside the web folder are not served', async () => {
     const response = await fetch(base + path);
     assert.ok(!(await response.text()).includes('do not serve'), path);
   }
-  assert.match(await (await fetch(`${base}/match/0001`)).text(), /Model Poker/, 'app links fall back to the page');
+  assert.match(await (await fetch(`${base}/match/0001`)).text(), /All-in Ai/, 'app links fall back to the page');
+  // A link preview needs a full address, and it must not become a way to write into the page.
+  const seenAs = (host: string, more = {}) => new Promise<string>((done, fail) => get(`${base}/`, { headers: { host, ...more } }, (r) => { let page = ''; r.on('data', (d) => { page += d; }).on('end', () => done(page)); }).on('error', fail));
+  writeFileSync(join(dir, 'web', 'index.html'), '<!doctype html><head><title>All-in Ai</title></head>');
+  assert.match(await seenAs('cards.example.com', { 'x-forwarded-proto': 'https' }), /content="https:\/\/cards\.example\.com\/brand\/share\.jpg"/);
+  assert.match(await seenAs('localhost:3000'), /content="http:\/\/localhost:3000\/brand\/share\.jpg"/);
+  assert.doesNotMatch(await seenAs('a"><script>b'), /script|og:image/);
 });
 
 test('settings are checked', async () => {
@@ -212,7 +219,7 @@ test('a match runs on the connected PC, survives losing it, and streams to spect
   assert.deepEqual(interrupted.map((x) => x.asked), [2], 'the question that was sent twice says so');
 
   const file = await fetch(`${base}/api/matches/${id}/export`);
-  assert.match(file.headers.get('content-disposition')!, /attachment; filename="model-poker-match-.*\.json"/);
+  assert.match(file.headers.get('content-disposition')!, /attachment; filename="all-in-ai-match-.*\.json"/);
   const data = (await file.json()) as { settings: object; decisions: { prompt: string }[]; events: unknown[] };
   assert.equal(data.events.length, doc.events.length);
   assert.ok(data.decisions.length && data.decisions.every((d) => d.prompt.includes('Your cards')));

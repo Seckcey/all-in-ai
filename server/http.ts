@@ -140,7 +140,7 @@ export function createApp(app: AppContext): Server {
         if (!match) throw new RequestError(404, 'No such match');
         if (parts.length === 2) return json(200, match.document());
         if (parts[2] === 'export') {
-          response.setHeader('content-disposition', `attachment; filename="model-poker-match-${match.id}.json"`);
+          response.setHeader('content-disposition', `attachment; filename="all-in-ai-match-${match.id}.json"`);
           return json(200, match.export());
         }
       }
@@ -319,6 +319,17 @@ function sendJson(request: IncomingMessage, response: ServerResponse, status: nu
 }
 
 /** Serves the built app. Fingerprinted assets are cached for good and compressed once. */
+const shrink = (raw: Buffer, encoding: 'br' | 'gzip'): Buffer => encoding === 'br'
+  ? brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } })
+  : gzipSync(raw, { level: 9 });
+
+/** The picture that chats and social networks show with a link. They want its whole address, which only the visitor's request can tell. */
+function sharePicture(request: IncomingMessage): string {
+  const host = request.headers.host ?? '', safe = request.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return '';
+  return `<meta property="og:image" content="${safe}://${host}/brand/share.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Two animals in evening dress play poker by lamplight in a train at night">`;
+}
+
 class StaticFiles {
   private readonly root: string;
   private readonly compressed = new Map<string, Buffer>();
@@ -345,15 +356,18 @@ class StaticFiles {
     };
     const encodings = String(request.headers['accept-encoding'] ?? '');
     const encoding = COMPRESSIBLE.has(type) ? (encodings.includes('br') ? 'br' : encodings.includes('gzip') ? 'gzip' : null) : null;
+    if (type === '.html') {
+      const page = readFileSync(file, 'utf8').replace('</head>', `${sharePicture(request)}</head>`), body = encoding ? shrink(Buffer.from(page), encoding) : Buffer.from(page);
+      response.writeHead(200, { ...headers, ...(encoding && { 'content-encoding': encoding }), 'content-length': String(body.length) });
+      response.end(request.method === 'HEAD' ? undefined : body);
+      return;
+    }
     if (encoding) {
       const stamp = statSync(file).mtimeMs;
       const key = `${encoding}:${stamp}:${file}`;
       let body = this.compressed.get(key);
       if (!body) {
-        const raw = readFileSync(file);
-        body = encoding === 'br'
-          ? brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } })
-          : gzipSync(raw, { level: 9 });
+        body = shrink(readFileSync(file), encoding);
         this.compressed.set(key, body);
       }
       response.writeHead(200, { ...headers, 'content-encoding': encoding, 'content-length': String(body.length) });

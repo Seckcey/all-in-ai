@@ -4,12 +4,14 @@ import { HANDS_PER_STEP, resultOf, ROBOTS, type StepResult } from '../../../shar
 import { pairOf, playerById } from '../../../shared/players.ts';
 import { FOUL_LABELS, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
 import type { DecisionEvent } from '../replay/timeline.ts';
+import { hear, talking } from '../sound/sound.ts';
 import { page, sideOf, viewer } from '../state.ts';
 import { count, plural, signed, spread, STREETS, uncapital } from '../words.ts';
 import { chances, guesses, seen } from './band.tsx';
 import { Said } from './claims.tsx';
 import { Swap } from './icons.tsx';
 import { PHONE } from './size.ts';
+import { SoundSwitch } from './sound.tsx';
 
 const REST: Record<Side, PlayerInfo> = { A: playerById('qwen2.5:1.5b'), B: playerById('llama3.2:1b') };
 
@@ -63,12 +65,13 @@ export function CarriageWindow() {
       const dt = Math.min(0.25, (now - last) / 1000);
       last = now;
       viewer.advance(dt);
+      hear(stage?.jolted ?? false);
       if (!stage || page.peek() !== 'table') return;
       stage.calm = calm.matches;
       const players = viewer.summary.peek()?.settings.players;
       stage.render({
         timeline: viewer.timeline, time: viewer.time, paused: !viewer.playing.peek(), peek: viewer.peek.peek(), progress: viewer.progress(),
-        cast: players ? { A: playerById(players.A), B: playerById(players.B) } : REST, emergedAt: viewer.emergedAt, speed: viewer.speed.peek(),
+        cast: players ? { A: playerById(players.A), B: playerById(players.B) } : REST, emergedAt: viewer.emergedAt, speed: viewer.speed.peek(), talking: talking(),
       }, now);
       if (stage.moved || following) {
         place(stage.moved);
@@ -114,12 +117,13 @@ export function CarriageWindow() {
           <div class="spot" ref={(el) => { tags.current.window = el; }}><Penalty /><Stakes /><Champion /><StepSign /><StepOver /><DealOver /><Waiting /></div>
         </div>
         <Swapped ready={up} />
+        <SoundSwitch ready={up} />
         {broken && <p class="notice">This browser could not draw the table. Graphics acceleration may be turned off. The board, log and results below still work.</p>}
         <div class={`blind ${up || broken ? 'up' : ''}`} aria-hidden="true">
           <svg class="stitched" viewBox="0 0 200 176">
             <rect x="20" y="8" width="160" height="112" rx="34" />
             <path d="M100 30c9 15 26 20 26 36a14 14 0 0 1-22 11c0 9 3 15 9 18H87c6-3 9-9 9-18a14 14 0 0 1-22-11c0-16 17-21 26-36z" />
-            <text x="100" y="156">Model Poker</text>
+            <text x="100" y="156">All-in Ai</text>
           </svg>
           <span class="hem" /><span class="pull" />
         </div>
