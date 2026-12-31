@@ -1,5 +1,5 @@
 name: Something is broken
-description: The site or the code does not do what it should.
+description: The app or the code does not do what it should.
 labels: [bug]
 body:
   - type: textarea
