@@ -3,6 +3,7 @@ import { useMemo, useRef } from 'preact/hooks';
 import { climbs, COURSE, DEALS_PER_STEP, HANDS_PER_STEP, resultOf, ROBOTS, type ClimbSummary } from '../../../shared/ladder.ts';
 import { playerById } from '../../../shared/players.ts';
 import type { MatchSummary } from '../../../shared/protocol.ts';
+import { chanceFrom, ridge as outline } from '../art/hills.ts';
 import { colourOf } from '../art/palette.ts';
 import { controller } from '../control.ts';
 import { go, matches, page, panel, type Page } from '../state.ts';
@@ -12,9 +13,9 @@ import { climbNext } from './controls.tsx';
 import { Mountain } from './icons.tsx';
 import { useWidth } from './size.ts';
 
-const ROOMS: readonly (readonly [Page, string])[] = [['benchmark', 'Benchmark battle'], ['ladder', 'Ladder']];
+const ROOMS: readonly (readonly [Page, string])[] = [['leaderboard', 'Leaderboard'], ['benchmark', 'Benchmark battle'], ['ladder', 'Ladder']];
 
-/** The two ways of measuring a model, side by side. */
+/** The leaderboard and the two ways of measuring a model that feed it, side by side. */
 export const Tabs = ({ says }: { says: string }) => (
   <div class="rooms">
     <nav aria-label="Benchmarks">{ROOMS.map(([to, name]) => <a key={to} href={`/${to}`} onClick={local(to)} aria-current={page.value === to ? 'page' : undefined}>{name}</a>)}</nav>
@@ -169,12 +170,7 @@ function survey(tall: boolean) {
 
 /** The same scatter of stars and ridges on every visit. */
 function scenery(tall: boolean, { W, H, whole }: ReturnType<typeof survey>) {
-  let seed = 5;
-  const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const ridge = (left: number, right: number, rough: number, step: number) => {
-    const n = Math.ceil(W / step), p = Array.from({ length: n + 1 }, (_, i): Point => [i * step, left + ((right - left) * i) / n + Math.sin(i * 1.7) * rough + (chance() - 0.5) * rough]);
-    return `M${p[0]}${p.slice(1).map((q, i) => ` Q${p[i]} ${[(p[i][0] + q[0]) / 2, (p[i][1] + q[1]) / 2]}`).join('')} L${p.at(-1)}`;
-  };
+  const chance = chanceFrom(5), ridge = (left: number, right: number, rough: number, step: number) => outline(chance, W, left, right, rough, step);
   const stars = Array.from({ length: tall ? 50 : 110 }, () => ({ x: chance() * W, y: chance() * H * 0.55, r: 0.5 + chance(), o: 0.25 + chance() * 0.6 }));
   const k = H / 640;
   const hills = tall

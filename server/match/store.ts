@@ -45,7 +45,7 @@ export class MatchRecord {
   private readonly secrets = new Map<number, HandSecret>();
   private readonly exchanges = new Map<number, Exchange>();
   private readonly file: string;
-  private cachedSummary: { key: string; value: MatchSummary } | null = null;
+  private cachedSummary: { key: string; value: MatchSummary; results: { deal: number; net: number }[] } | null = null;
 
   constructor(file: string, head: Extract<Line, { k: 'match' }>) {
     this.file = file;
@@ -192,14 +192,19 @@ export class MatchRecord {
       .map(({ hand, hole, shown, dealSeed }) => ({ hand, hole, shown, dealSeed }));
   }
 
-  summary(): MatchSummary {
+  summary(): MatchSummary { return this.sums().value; }
+
+  /** What every completed deal came to for side A without lucky cards, in big blinds per hand. */
+  results(): readonly { deal: number; net: number }[] { return this.sums().results; }
+
+  private sums(): NonNullable<MatchRecord['cachedSummary']> {
     const key = `${this.status}:${this.events.length}:${this.voidedHands}`;
     if (this.cachedSummary?.key !== key) {
       const ledger = readLedger(this.events);
       const { net, range } = score(ledger.pairs);
       const [a, b] = this.stacks;
       this.cachedSummary = {
-        key,
+        key, results: ledger.deals.map((deal, i) => ({ deal, net: ledger.adjusted[i] })),
         value: {
           id: this.id, number: this.number, status: this.status, settings: this.settings,
           createdAt: this.createdAt, endedAt: this.endedAt,
@@ -209,7 +214,7 @@ export class MatchRecord {
         },
       };
     }
-    return this.cachedSummary.value;
+    return this.cachedSummary;
   }
 
   /** The master seed would give away every deck, so it stays private unless every deal has been completed. */

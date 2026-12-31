@@ -75,7 +75,8 @@ export function quantile(sorted: number[], q: number): number | null {
 
 export interface Ledger {
   hands: number;
-  /** Completed pairs, as side A's average big blinds per hand. */
+  /** The number of every completed deal, and what it came to: side A's average big blinds per hand. */
+  deals: number[];
   pairs: number[];
   /** The same without the luck of the cards on the board. */
   adjusted: number[];
@@ -90,7 +91,7 @@ const emptyTally = (): SideTally => ({
 });
 
 export const emptyLedger = (): Ledger => ({
-  hands: 0, pairs: [], adjusted: [], latencies: { A: [], B: [] }, misses: { A: [], B: [] }, tally: { A: emptyTally(), B: emptyTally() },
+  hands: 0, deals: [], pairs: [], adjusted: [], latencies: { A: [], B: [] }, misses: { A: [], B: [] }, tally: { A: emptyTally(), B: emptyTally() },
 });
 
 /** Read a match's public record into the numbers the benchmark needs. */
@@ -130,6 +131,7 @@ export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLed
       into.latencies[side].push(e.latencyMs);
     } else if (e.type === 'hand_ended') into.hands++;
     else if (e.type === 'pair_ended') {
+      into.deals.push(e.deal);
       into.pairs.push(e.net.A / BIG_BLIND / 2);
       into.adjusted.push((e.net.A - luck.chips) / BIG_BLIND / 2);
       luck = new LuckOfTheBoard();

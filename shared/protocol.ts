@@ -443,3 +443,28 @@ export type StreamMessage =
   /** Sent when a player is asked, and again with the answer just before the decision itself. */
   | { type: 'exchange'; match: string; exchange: Exchange }
   | { type: 'reveal'; match: string; reveals: Reveal[] };
+
+/** Somebody on the leaderboard, or on the way there. */
+export interface Standing {
+  player: PlayerId;
+  /** Whole deals that count, and where they come from. */
+  deals: number;
+  climbs: number;
+  battles: number;
+  /** Answers in those matches that tried to cheat. */
+  fouls: number;
+}
+export interface RatedStanding extends Standing {
+  /** What it wins on average from the robots of the Ladder, in big blinds per 100 hands. */
+  rating: number;
+  /** Give or take this much, with 95% confidence. */
+  margin: number;
+  /** The places it could have, counted from 1. More than one while somebody else is within reach, and none while the margin is too wide. */
+  places: [best: number, worst: number] | null;
+}
+export interface Leaderboard {
+  /** The best first, and after them everybody it is too early to give a place. */
+  players: RatedStanding[];
+  /** Whoever has results that count, but not enough of them or none that lead to a robot. */
+  waiting: (Standing & { why: 'few' | 'unlinked' })[];
+}

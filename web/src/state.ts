@@ -1,12 +1,12 @@
-import { computed, signal } from '@preact/signals';
-import type { Benchmark, Exchange, MatchDocument, MatchSummary, MatchEvent, Reveal, Seat, ServerStatus, Side, StreamMessage } from '../../shared/protocol.ts';
+import { computed, signal, type Signal } from '@preact/signals';
+import type { Benchmark, Exchange, Leaderboard, MatchDocument, MatchSummary, MatchEvent, Reveal, Seat, ServerStatus, Side, StreamMessage } from '../../shared/protocol.ts';
 import { isTest, pairOf, playerById } from '../../shared/players.ts';
 import { Referee, type Report } from '../../shared/referee.ts';
 import { coloursOf } from './art/palette.ts';
 import { keep, recall } from './engine/keep.ts';
 import { actsAt, emptyTable, landsAt, Timeline, type Beat, type LeftOut } from './replay/timeline.ts';
 
-export type Page = 'table' | 'benchmark' | 'ladder';
+export type Page = 'table' | 'leaderboard' | 'benchmark' | 'ladder';
 export type Panel = 'log' | 'fair' | 'controls';
 
 export const page = signal<Page>('table');
@@ -15,6 +15,7 @@ export const status = signal<ServerStatus | null>(null);
 /** Whether news from the server is getting through. */
 export const link = signal<'connecting' | 'open' | 'lost'>('connecting');
 export const benchmark = signal<Benchmark | null>(null);
+export const leaderboard = signal<Leaderboard | null>(null);
 
 export const matches = computed<MatchSummary[]>(() => status.value?.matches ?? []);
 export const current = computed(() => status.value?.current ?? null);
@@ -333,10 +334,12 @@ export function sideOf(seat: Seat, seats: [Side, Side] = viewer.table.value.seat
   return { side, player: pair[side], colour: coloursOf(pair.A, pair.B)[side === 'A' ? 0 : 1] };
 }
 
-export async function loadBenchmark(): Promise<void> {
+export const loadBenchmark = (): Promise<void> => load('/api/benchmark', benchmark);
+export const loadLeaderboard = (): Promise<void> => load('/api/leaderboard', leaderboard);
+async function load<T>(from: string, into: Signal<T | null>): Promise<void> {
   try {
-    const response = await fetch('/api/benchmark');
-    if (response.ok) benchmark.value = await response.json() as Benchmark;
+    const response = await fetch(from);
+    if (response.ok) into.value = await response.json() as T;
   } catch { /* The page keeps showing the last results and tries again with the next status. */ }
 }
 
@@ -372,16 +375,16 @@ export function connect(): void {
       const pairs = (s: ServerStatus | null) => s?.matches.reduce((n, m) => n + m.pairsDone, 0) ?? -1;
       const changed = pairs(message.status) !== pairs(status.peek());
       status.value = message.status;
-      if (changed) void loadBenchmark();
+      if (changed) { void loadBenchmark(); if (page.peek() === 'leaderboard') void loadLeaderboard(); }
     }
     viewer.receive(message);
   };
 }
 
-/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /benchmark or /ladder. */
+/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /leaderboard, /benchmark or /ladder. */
 export function openFromAddress(): void {
   const parts = location.pathname.split('/').filter(Boolean);
-  page.value = parts[0] === 'benchmark' || parts[0] === 'ladder' ? parts[0] : 'table';
+  page.value = parts[0] === 'leaderboard' || parts[0] === 'benchmark' || parts[0] === 'ladder' ? parts[0] : 'table';
   if (parts[0] !== 'match' || !parts[1]) return;
   const q = new URLSearchParams(location.search);
   const moment = q.has('event')

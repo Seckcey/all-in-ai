@@ -1,0 +1,108 @@
+import { COURSE, ROBOTS } from './ladder.ts';
+import type { PlayerId, RatedStanding } from './protocol.ts';
+
+/**
+ * One number for how well a player does, out of everything it has played: what it wins on average from the six robots
+ * of the Ladder, in big blinds per 100 hands. A whole climb gives that number straight away, as the mean of its six
+ * steps. A battle against a robot is one of those six, and a battle against another model says how far apart the two
+ * are. Neither tells the whole story, because some styles do well against one player and badly against another. How
+ * much that can be off was measured in practice games, and it is part of the margin of error.
+ */
+
+/** What `a` won from `b` in every deal they played, in big blinds per hand, without lucky cards. */
+export interface Meeting { a: PlayerId; b: PlayerId; deals: number[] }
+
+export type Rated = Pick<RatedStanding, 'player' | 'rating' | 'margin' | 'places'>;
+
+/** Fewer deals than this and a player gets no rating yet. */
+export const DEALS_FOR_RATING = 10;
+/** With a wider margin than this a player has a rating but no place, or a few lucky hands could lead the board. In practice one climb always got below it, even for somebody who loves to go all-in. */
+export const MARGIN_FOR_PLACE = 400;
+
+/**
+ * From practice games between the six robots and six made-up players, from very careful to reckless: 1,000 deals for
+ * each of the 66 pairings. They belong to one course, so they have to be played again whenever a robot changes. In
+ * thousands of small matches drawn from them, 94% to 97% of the margins held the rating of all 1,000 deals.
+ */
+export const PRACTICE = {
+  course: 1,
+  matches: 66,
+  /** What each robot wins on average from the other five and itself: where it stands on the scale. */
+  robots: { 'robot/dice': -297, 'robot/yes-man': -263, 'robot/bluffer': 27, 'robot/rock': 16, baseline: 218, 'robot/reader': 299 } as Record<PlayerId, number>,
+  /** How much harder than the average robot each one is, for the players it meets. They add up to nothing. */
+  harder: { 'robot/dice': -337, 'robot/yes-man': -276, 'robot/bluffer': 70, 'robot/rock': -10, baseline: 251, 'robot/reader': 302 } as Record<PlayerId, number>,
+  /** How far one result typically is from what the ratings say, because styles differ. */
+  style: 230,
+  /** How much one deal typically differs from the next. */
+  deal: 1200,
+};
+/** The practice games say how much deals differ as firmly as this many deals would. */
+const TRUST = 10;
+/** How many standard deviations hold 95% of all cases. */
+const SURE = 1.96;
+
+/** Solve M x = b for several b at once, with M symmetric and positive. */
+export function solve(M: number[][], B: number[][]): number[][] {
+  const n = M.length, L = M.map((row) => [...row]);
+  for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
+    let sum = L[i][j];
+    for (let k = 0; k < j; k++) sum -= L[i][k] * L[j][k];
+    L[i][j] = i === j ? Math.sqrt(sum) : sum / L[j][j];
+  }
+  const X = B.map((row) => [...row]);
+  for (let c = 0; c < (B[0]?.length ?? 0); c++) {
+    for (let i = 0; i < n; i++) { for (let k = 0; k < i; k++) X[i][c] -= L[i][k] * X[k][c]; X[i][c] /= L[i][i]; }
+    for (let i = n; i-- > 0;) { for (let k = i + 1; k < n; k++) X[i][c] -= L[k][i] * X[k][c]; X[i][c] /= L[i][i]; }
+  }
+  return X;
+}
+
+export const isRobot = (id: PlayerId) => ROBOTS.some((r) => r.id === id);
+const mean = (x: readonly number[]) => x.reduce((a, b) => a + b, 0) / x.length;
+
+/** Whoever has played enough and is linked to the robots, straight or through somebody else. */
+function linked(meetings: readonly Meeting[]): Set<PlayerId> {
+  const deals = new Map<PlayerId, number>();
+  for (const { a, b, deals: d } of meetings) for (const p of [a, b]) deals.set(p, (deals.get(p) ?? 0) + d.length);
+  const enough = (p: PlayerId) => isRobot(p) || deals.get(p)! >= DEALS_FOR_RATING;
+  const on = new Set<PlayerId>(ROBOTS.map((r) => r.id));
+  for (let before = 0; before < on.size;) {
+    before = on.size;
+    for (const { a, b } of meetings) if (enough(a) && enough(b) && (on.has(a) || on.has(b))) on.add(a).add(b);
+  }
+  for (const r of ROBOTS) on.delete(r.id);
+  return on;
+}
+
+/** Rate everybody the results can say something about, the best first. Every pair of players has one meeting. */
+export function rate(meetings: readonly Meeting[], practice = PRACTICE): Rated[] {
+  const { harder, style, deal } = practice, on = linked(meetings), players = [...on];
+  const seen = meetings.filter(({ a, b, deals }) => deals.length > 0 && (on.has(a) || on.has(b)) && [a, b].every((p) => on.has(p) || isRobot(p)))
+    // A model always comes first, and what it plays second.
+    .map((m) => (on.has(m.a) ? m : { a: m.b, b: m.a, deals: m.deals.map((x) => -x) }));
+  if (!seen.length) return [];
+  const X = seen.map(({ a, b }) => players.map((p) => (p === a ? 1 : p === b ? -1 : 0)));
+  const y = seen.map(({ b, deals }) => mean(deals) * 100 + (harder[b] ?? 0));
+  // Six results against the six robots leave nothing to chance about style: what one robot takes, the others give back.
+  const styles = seen.map((s, i) => seen.map((t, j) => style ** 2 * (i === j ? 1 - (isRobot(s.b) ? 1 / ROBOTS.length : 0) : s.a === t.a && isRobot(s.b) && isRobot(t.b) ? -1 / ROBOTS.length : 0)));
+  const V = styles.map((row, i) => row.map((v, j) => v + (i === j ? deal ** 2 / seen[i].deals.length : 0)));
+  // The usual least squares. Every deal weighs the same whatever came of it, so a wild one cannot buy itself more say.
+  const W = solve(V, X), XWX = players.map((_, p) => players.map((_, q) => seen.reduce((sum, _, e) => sum + X[e][p] * W[e][q], 0)));
+  const A = solve(XWX, players.map((_, p) => W.map((row) => row[p])));
+  const ratings = A.map((row) => row.reduce((sum, w, e) => sum + w * y[e], 0));
+  // The margins do look at how much the deals really differed.
+  const noise = seen.map(({ deals }) => {
+    const n = deals.length, m = mean(deals), off = deals.reduce((sum, x) => sum + ((x - m) * 100) ** 2, 0);
+    return (TRUST * deal ** 2 + off) / (TRUST + n - 1) / n;
+  });
+  const real = styles.map((row, i) => row.map((v, j) => v + (i === j ? noise[i] : 0)));
+  const half = A.map((row) => real.map((_, j) => row.reduce((sum, w, e) => sum + w * real[e][j], 0)));
+  const cov = half.map((row) => A.map((other) => row.reduce((sum, h, e) => sum + h * other[e], 0)));
+  const margins = players.map((_, p) => SURE * Math.sqrt(cov[p][p]));
+  const ranked = players.flatMap((_, p) => (margins[p] <= MARGIN_FOR_PLACE ? [p] : []));
+  const ahead = (p: number, q: number) => ratings[p] - ratings[q] > SURE * Math.sqrt(cov[p][p] + cov[q][q] - 2 * cov[p][q]);
+  return players.map((player, p): Rated => ({
+    player, rating: ratings[p], margin: margins[p],
+    places: ranked.includes(p) ? [1 + ranked.filter((q) => ahead(q, p)).length, ranked.length - ranked.filter((q) => ahead(p, q)).length] : null,
+  })).sort((p, q) => Number(!p.places) - Number(!q.places) || q.rating - p.rating);
+}

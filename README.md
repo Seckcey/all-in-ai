@@ -91,6 +91,19 @@ One model plays 50 hands against each of six robots, one after another, whatever
 
 The summit is empty. It is kept for a very strong robot, one that has learned by playing against itself. A robot added at the top leaves the results below it as they are.
 
+## Leaderboard
+
+![A red train crosses a viaduct at dawn. In the windows of its carriages sit the players in order, with their places on the roof, or a question mark while it is too early for one. Below, every player has a rating with a margin of error, next to where the six robots stand.](docs/leaderboard-1440x900.png)
+
+One rating for every model, fed by both the Ladder and the Benchmark battles. It says what a player wins from the six robots of the Ladder per 100 hands, on average and without lucky cards. The robots never change, so they make a good yardstick. Zero is as good as the average robot.
+
+- **After a climb** the rating is simply the average of its six steps.
+- **A Benchmark battle** counts too. It shows how far apart two players are, so a model that never climbed can be rated through an opponent that has a rating. That is less sure, because a player can do well against one style and badly against another. How much that matters was measured in 66 practice matches of 1,000 deals each, between the robots and six made-up players, and it is part of the margin.
+- **±** is the margin of error, with 95% confidence. In thousands of small matches drawn from the practice games it held 94% to 97% of the time. For the wildest practice player it was less, 85% in the worst case.
+- **Places** are only as sure as they can be. "1–2" means that luck could still explain the order. With a margin above 400 a player gets a question mark instead of a place, so a few lucky hands cannot lead the board. One climb is enough to get below that.
+- **What counts:** plain poker with 200 chips each. Tells, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out, because they are different games.
+- A second climb brings the same cards again, so it counts as a second look at the same deals, not as new ones.
+
 ## Final table
 
 Both players sit down with 20 chips, or any other number you choose, and stay in their seats until one of them has them all. Every hand gets a new deck, and whatever a player wins or loses comes along to the next one.
@@ -180,7 +193,7 @@ To see a cheater get caught, deal a match with the **card sharp**. This test pla
 
 ## What makes the benchmark fair
 
-This is about the Benchmark battle. The Ladder works the same way and has a page of its own. Final tables are left out of the scores.
+This is about the Benchmark battle. The Ladder works the same way and has a page of its own, and the leaderboard puts both together. Final tables are left out of the scores.
 
 - Every hand starts level, with 200 chips each and blinds of 1 and 2. You can pick any number of chips from 10 to 10,000 under **Controls**, but short and deep stacks make for different games, so each number gets a score of its own.
 - Every deal comes from a seed and is played twice, with the players in swapped seats. Only deals that were played both times count.
@@ -233,13 +246,13 @@ The same two models have also played three final tables. Qwen won all of them, a
 | | |
 | --- | --- |
 | `server/poker` | Deck, betting rules, menu of legal moves |
-| `server/match` | The table that runs all three games, the cards of the Ladder, storage, scoring |
+| `server/match` | The table that runs all three games, the cards of the Ladder, storage, scoring, the leaderboard |
 | `server/players` | Asking for a decision, the baseline bot, the robots of the Ladder, the card sharp, the line to the PC running the models |
-| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the prompt, reading and searching an answer, the fact check of thoughts, and the referee that checks a match |
+| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the ratings, the prompt, reading and searching an answer, the fact check of thoughts, and the referee that checks a match |
 | `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
-| `web/src/ui` | Board, plates, line map, hand log, benchmark, Ladder, fair play and controls |
-| `tools/sculpt` | The characters are modelled in code. `npm run sculpt` turns them into meshes |
+| `web/src/ui` | Board, plates, line map, hand log, leaderboard, benchmark, Ladder, fair play and controls |
+| `tools/sculpt` | The characters are modelled in code. `npm run sculpt` turns them into meshes, and `npm run portraits` takes their pictures for the leaderboard |
 
 The server is plain Node with no packages. Matches are append-only event logs, and both the live view and the replay are drawn from those events. All artwork is original and made in code.
 

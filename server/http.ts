@@ -9,6 +9,7 @@ import {
 import { ControllerAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import { benchmark } from './match/benchmark.ts';
+import { leaderboard } from './match/leaderboard.ts';
 import type { Course } from './match/course.ts';
 import type { MatchStore } from './match/store.ts';
 import { ControlError, type Table } from './match/table.ts';
@@ -128,6 +129,7 @@ export function createApp(app: AppContext): Server {
       if (parts[0] === 'health') return json(200, { ok: true, engine: app.engine.online, spectators: app.broadcast.size });
       if (parts[0] === 'status') return json(200, app.status());
       if (parts[0] === 'benchmark') return json(200, readBenchmark(app));
+      if (parts[0] === 'leaderboard') return json(200, leaderboard(app.store.matches.map((m) => ({ settings: m.settings, results: m.results(), tally: m.summary().tally }))));
       if (parts[0] === 'stream') {
         if (request.method === 'HEAD') return json(200, null);
         if (app.broadcast.size >= MAX_STREAMS) throw new RequestError(503, 'The platform is full, try again shortly');

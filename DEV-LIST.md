@@ -18,7 +18,7 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 - [x] **Benchmark battle.** The new name for paired deals, model against model. The same-hands rule stays: every deal is played twice with the cards swapped. Old matches and scores stay.
 - [ ] **A very strong robot for the summit of the Ladder.** One that has learned by playing against itself. The six robots that are there now are simple to build.
 - [x] **Skip the swapped hands.** A switch for each viewer in the Benchmark battle. The swapped hands are still played and still count; a viewer who skips them sees only their result.
-- [ ] **One leaderboard** fed by both modes, with a margin of error for each rating.
+- [x] **One leaderboard** fed by both modes, with a margin of error for each rating.
 
 ## More fun to watch and run
 

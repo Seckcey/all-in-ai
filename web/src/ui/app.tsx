@@ -8,6 +8,7 @@ import { Controls } from './controls.tsx';
 import { FairMark, FairPlay } from './fair.tsx';
 import { Chart, Lever, Log, Shield, Table } from './icons.tsx';
 import { LadderPage } from './ladder.tsx';
+import { LeaderboardPage } from './leaderboard.tsx';
 import { HandLog } from './log.tsx';
 import { CarriageWindow } from './window.tsx';
 
@@ -44,7 +45,7 @@ function Service() {
 function Doors() {
   return <>
     <a href="/" onClick={local('table')} aria-current={page.value === 'table' ? 'page' : undefined}><Table />Table</a>
-    <a href="/benchmark" onClick={local('benchmark')} aria-current={page.value !== 'table' ? 'page' : undefined}><Chart />Benchmark</a>
+    <a href="/leaderboard" onClick={local('leaderboard')} aria-current={page.value !== 'table' ? 'page' : undefined}><Chart />Benchmark</a>
     <button type="button" onClick={toggle('log')} aria-expanded={panel.value === 'log'}><Log />Hand log</button>
     <button type="button" class="fairdoor" onClick={toggle('fair')} aria-expanded={panel.value === 'fair'}><Shield />Fair play<FairMark /></button>
     <button type="button" onClick={toggle('controls')} aria-expanded={panel.value === 'controls'}><Lever />Controls</button>
@@ -84,7 +85,7 @@ export function App() {
       </header>
       {/* The table stays put behind the benchmark, so coming back to it is instant. */}
       <CarriageWindow />
-      {showing === 'table' ? <Band /> : showing === 'ladder' ? <LadderPage /> : <BenchmarkPage />}
+      {showing === 'table' ? <Band /> : showing === 'leaderboard' ? <LeaderboardPage /> : showing === 'ladder' ? <LadderPage /> : <BenchmarkPage />}
       <nav class="tabbar" aria-label="Main"><Doors /></nav>
     </div>
     {panel.value === 'log' && <HandLog />}
