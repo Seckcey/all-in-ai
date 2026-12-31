@@ -156,7 +156,7 @@ function Checks({ report }: { report: Report }) {
         {row('Every move is the one that was answered', report.moves, 'move')}
         {row('Bets, pots and winners add up', report.hands, 'hand')}
         {!final && row('The score is right, with luck and without', report.score, 'deal')}
-        {report.judged.checked > 0 && row(final ? 'Thoughts were held against the real cards' : 'Guessed chances were held against the real ones', report.judged, final ? 'claim' : 'guess', '', 'guesses')}
+        {report.judged.checked > 0 && row(final ? 'Thoughts were held against the real cards' : 'Guessed chances were held against the real ones', report.judged, final ? 'claim' : 'guess', '', final ? 'claims' : 'guesses')}
         {ladder && row('The cards are the ones everybody gets on this step', report.course, 'deal')}
         {ladder && others.length > 0 && row('Other climbs had the same seal on this step', { checked: others.length, wrong: others.filter((alike) => !alike).length }, 'climb')}
         {(!ladder || report.deals.checked > 0) && row('The cards were fixed before the deal', report.deals, 'deal', report.deals.sealed ? `, ${report.deals.sealed} sealed` : '')}
