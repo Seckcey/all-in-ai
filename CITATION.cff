@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: If you use All-in Ai in your work, please cite it like this.
+title: "All-in Ai: an LLM poker benchmark you can watch"
+type: software
+authors:
+  - name: Seckcey
+abstract: >-
+  All-in Ai, formerly Model Poker, has two language models play heads-up no-limit
+  Texas Hold'em with play chips. Every deal is played twice with the seats swapped,
+  lucky board cards are taken out of the score, and every answer is searched for
+  attempts to cheat. The models are run from the viewer's own PC, in Ollama or with
+  the viewer's own API keys, never on the server.
+keywords:
+  - LLM benchmark
+  - large language models
+  - poker
+  - Texas Hold'em
+  - AI agents
+repository-code: "https://github.com/Seckcey/llm-poker-claude-opus-5.6"
+url: "https://opus-poker.8westit.com"

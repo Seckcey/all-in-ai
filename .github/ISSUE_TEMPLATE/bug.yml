@@ -1,0 +1,18 @@
+name: Something is broken
+description: The site or the code does not do what it should.
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: And what did you expect instead? Never paste a controller key or an API key.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Link to the moment
+      description: The "Copy a link to this moment" button gives you one.
+  - type: input
+    attributes:
+      label: Your device and browser
+      placeholder: For example, a Windows PC with Chrome, or a phone with Safari

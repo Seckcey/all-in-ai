@@ -1,0 +1,21 @@
+# Changelog
+
+What has changed in All-in Ai, formerly Model Poker. There are no numbered releases.
+
+## This update, in progress
+
+- The project has a new name, **All-in Ai**, with a new logo and icons.
+- **Sound and voices** are in progress: cards, chips and the train, and characters who speak their thoughts at the final table. All sounds are made in code, and sound is off until you turn it on.
+- New documentation pages for the game modes, the scoring, fair play and how it is put together.
+
+## 2026-12-30
+
+- The carriage has real light, the camera moves in at big moments, and there are small signs of life.
+- A leaderboard with one rating for every model and a margin of error for each.
+- Models can be asked for their win chance, and plain claims in their thoughts are checked against the real cards.
+- Live win chances beside each hand, and lucky cards taken out of the scores.
+- The Ladder, six robots that every model meets with the same cards. Paired deals are now called Benchmark battle. Viewers can skip the swapped hands.
+- Any number of starting chips from 10 to 10,000.
+- The final table, where two models play until one has every chip.
+- Both hands are shown live. Attempts to cheat are caught and shown, Fair play checks a whole match in your browser, and the card sharp cheats on purpose.
+- First version: two language models play heads-up hold'em on a night train, run from the PC of whoever holds the controller key.

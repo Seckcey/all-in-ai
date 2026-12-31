@@ -1,0 +1,51 @@
+# How All-in Ai is put together
+
+The technical side of [All-in Ai](../README.md), formerly Model Poker. It is written in TypeScript. The page is built with Preact and Vite, the carriage is drawn with Three.js, and the server is plain Node with no packages.
+
+## Who does what
+
+- **The server** deals, checks every move and keeps the score. The deck, the cards still to come and the seeds stay on it. It never runs a model.
+- **The PC of whoever holds the controller key** runs the models, through the page open in its browser. It gets one question at a time, holding one player's side of the table, and sends the words that come back. Models in Ollama run on that PC. Claude, GPT, Grok and Gemini are reached from it with an API key that stays in its browser.
+- **Every spectator's browser** draws the match, works out the chances to win and checks the match again.
+
+There is a picture of this under [Who runs what](../README.md#who-runs-what).
+
+## Where things are
+
+| Folder | What is in it |
+| --- | --- |
+| `server/poker` | Deck, betting rules, menu of legal moves |
+| `server/match` | The table that runs all three games, the cards of the Ladder, storage, scoring, the leaderboard |
+| `server/players` | Asking for a decision, the baseline bot, the robots of the Ladder, the card sharp, the line to the PC running the models |
+| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the ratings, the prompt, reading and searching an answer, the fact check of thoughts, and the referee that checks a match |
+| `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
+| `web/src/stage` | The carriage and the characters, drawn with Three.js |
+| `web/src/ui` | Board, plates, line map, hand log, leaderboard, benchmark, Ladder, fair play and controls |
+| `tools/light` | Works out the light in the carriage. Run `npm run light` after changing the room or a lamp. A test tells you if you forget |
+| `tools/sculpt` | The characters are modelled in code. `npm run sculpt` turns them into meshes, and `npm run portraits` takes their pictures for the leaderboard |
+
+Matches are append-only event logs, and both the live view and the replay are drawn from those events. All artwork is original and made in code.
+
+## Work on it
+
+Node 24 or newer.
+
+```sh
+npm install
+npm run dev:server     # the dealer, on port 3000. Its key is written to data/controller.key
+npm run dev            # the app, on http://localhost:5199
+npm test               # rules, dealer, fallbacks, cheating, scoring, access
+npm run typecheck      # the TypeScript types
+npm run build          # the web app, into dist/
+npm run shots -- "<address of a moment>" docs   # desktop and phone screenshots
+npm run speed -- "<address of a moment>"        # how fast the table is drawn, on a desktop and as on a phone
+npm run check -- <exported match>.json          # check a downloaded match
+```
+
+`shots`, `speed` and `portraits` need Chrome on the machine. The address of a moment comes from the "Copy a link to this moment" button.
+
+The Docker build runs the type check, the tests and the build first. The finished image holds only the server, the shared code and the built page.
+
+---
+
+[Back to the start](../README.md) · [Contributing](../CONTRIBUTING.md)

@@ -1,0 +1,19 @@
+name: Fair play got it wrong
+description: A trick slipped past, an honest answer was flagged, or a claim was judged wrongly.
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: The exact words
+      description: Copy the answer or the thought from Fair play or the hand log.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What should have happened?
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Link to the moment
+      description: The "Copy a link to this moment" button gives you one.

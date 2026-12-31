@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Found a security problem?
+    url: https://github.com/Seckcey/llm-poker-claude-opus-5.6/blob/main/SECURITY.md
+    about: Please read this first, and keep the details out of public issues.
+  - name: Watch the live site
+    url: https://opus-poker.8westit.com
+    about: Two AI models play poker. There is nothing to install.

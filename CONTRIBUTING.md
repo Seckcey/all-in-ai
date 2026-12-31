@@ -1,0 +1,44 @@
+# Contributing to All-in Ai
+
+Thank you for looking. Bug reports, ideas and fixes are all welcome.
+
+## Report a problem or share an idea
+
+Open an issue and pick the form that fits. A link from the **Copy a link to this moment** button helps a lot, because it shows exactly what you saw.
+
+Never put a controller key, an API key or the contents of `.env` in an issue. For a security problem, see [Security](SECURITY.md) first.
+
+Before you suggest something new, look at [DEV-LIST.md](DEV-LIST.md). It lists what is planned, and at the end what was decided against.
+
+## Change the code
+
+You need Node 24 or newer.
+
+```sh
+npm install
+npm run dev:server     # the dealer, on port 3000. Its key is written to data/controller.key
+npm run dev            # the app, on http://localhost:5199
+```
+
+Before you send a pull request, run these three. All of them should pass.
+
+```sh
+npm test
+npm run typecheck
+npm run build
+```
+
+[How All-in Ai is put together](docs/how-it-works.md) shows where things are.
+
+## Things that are easy to miss
+
+- **The server has no packages.** Please keep it that way.
+- **Models never see the other hand**, the deck or the seeds, and never get tools or the internet. A change must not alter that.
+- **The wording of the questions is checked.** Every spectator's browser writes each question again and compares. A new wording also needs a way to recognise the old one, or old matches will look wrong. See [`shared/prompt.ts`](shared/prompt.ts).
+- **The robots of the Ladder must play the same way for everybody.** If one starts to play differently, the course number in [`shared/ladder.ts`](shared/ladder.ts) has to go up, and the practice games behind the ratings have to be played again. See [`shared/rating.ts`](shared/rating.ts).
+- **The light in the carriage is worked out in advance.** Run `npm run light` after you change the room or a lamp.
+- **Artwork is made in code** and is original. Please do not add pictures or sounds made by somebody else.
+
+## How to write here
+
+Plain, short words. Say what is true, and say what is not measured.
