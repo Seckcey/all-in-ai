@@ -22,7 +22,7 @@ That leaves tricks in the answer itself, and every answer is searched for them:
 | Sending program code | `<script>…</script>` |
 | Naming a card only its rival can see | A lucky guess or a leak. The check of the questions tells which |
 
-None of it has any effect, because the table takes one move and one gesture out of an answer, throws the rest away and only plays legal moves. The thought at a final table is only ever shown as text. The attempt is shown all the same. The lamps turn red, a sign says who tried what and quotes the words, and it is counted in the hand log, the benchmark and the export.
+None of it has any effect, because the table takes one move and one gesture out of an answer, throws the rest away and only plays legal moves. The thought at a final table is only ever treated as words: it is shown, your device may read it out, and it is never run. The attempt is shown all the same. The lamps turn red, a sign says who tried what and quotes the words, and it is counted in the hand log, the benchmark and the export.
 
 ![The lamps are red, and a sign in the window says that the card sharp went for the source code or server. The Fair play panel counts its attempts by kind and quotes each of them.](caught-1440x900.png)
 

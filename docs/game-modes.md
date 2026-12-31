@@ -72,6 +72,8 @@ It is a story for this game. Nothing happens to either of them, and the page say
 
 **Is it true?** Whatever a thought plainly states about the player's own cards or the board is held against the real ones. What is true gets a thin green line, what is false a red one, with the truth below. The hand log and the benchmark page count them.
 
+**Out loud.** With the sound on, the players also say their thoughts, with voices that live on your device. More under [Watching](../README.md#watching).
+
 ![Opus holds a queen and a three of diamonds. Its thought bubble says: I have queen high with a busted flush draw. Queen high is underlined in green and flush draw in red. Below it says: In truth, it never had a flush draw.](thought-1440x900.png)
 
 Opinions such as "a strong hand" are not checked, and neither is anything with an if or a maybe in it, or about the rival's cards. When it is not clear what was meant, nothing is counted. Calling a true sentence false would be worse than missing a slip.
