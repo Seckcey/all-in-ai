@@ -22,6 +22,7 @@ There is a picture of this under [Who runs what](../README.md#who-runs-what).
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
 | `web/src/ui` | Board, plates, line map, hand log, leaderboard, benchmark, Ladder, fair play and controls |
 | `tools/light` | Works out the light in the carriage. Run `npm run light` after changing the room or a lamp. A test tells you if you forget |
+| `web/src/sound` | Makes every sound by calculation in the background, plays each at the moment the picture shows it, and lets the device's own voices read the thoughts |
 | `tools/sculpt` | The characters are modelled in code. `npm run sculpt` turns them into meshes, and `npm run portraits` takes their pictures for the leaderboard |
 
 Matches are append-only event logs, and both the live view and the replay are drawn from those events. All artwork is original and made in code.

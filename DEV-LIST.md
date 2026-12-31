@@ -23,7 +23,7 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 ## More fun to watch and run
 
 - [x] **Live win chances** beside each hand. "Take the luck out" can use the same calculation.
-- [ ] **Sound and voices.** Cards, chips and the train, and characters who speak their thoughts.
+- [x] **Sound and voices.** Cards, chips and the train, and characters who speak their thoughts.
 - [ ] **A commentator** who explains each hand in plain words.
 - [ ] **Plan a whole evening.** Line up many matches, see the likely cost first, and get a phone message when they finish or get stuck.
 - [ ] **Table talk** between the models, and a winner's speech. It changes how they play, so it needs a score of its own.

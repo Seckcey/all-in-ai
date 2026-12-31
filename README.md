@@ -49,7 +49,7 @@ On every turn a model sees its own cards, the public state of the table and a me
 - **Fair play you can check.** A try at cheating changes nothing and is shown, and your own browser goes over the whole match again.
 - **What they are thinking.** At the final table each model writes down a thought with every move, and plain claims about its cards are checked against the real ones.
 - **Your models, your keys.** The server never runs a model and is never sent an API key.
-- **Original art, made in code.** The carriage, its light and the characters.
+- **Original art, made in code.** The carriage, its light, the characters and every sound.
 - **Take the record with you.** Any match can be downloaded as JSON and checked with one command.
 
 ## Three ways to play
@@ -117,6 +117,12 @@ The board shows what is happening now and what happened last. The line underneat
 | <kbd>H</kbd> | Open the hand log |
 | <kbd>F</kbd> | Open Fair play |
 | <kbd>L</kbd> | Go to the live table |
+| <kbd>M</kbd> | Turn the sound on or off |
+| <kbd>V</kbd> | Turn the voices on or off |
+
+**Sound.** Cards, chips, knuckles on the felt and the train, a drum when somebody goes all-in, and an alarm for a cheat. Sound is off until you press the button in the corner of the window. There are no recordings: your browser works out every sound from scratch in a few seconds, and downloads next to nothing for it.
+
+**Voices.** At the final table the players say their thoughts out loud, and the move waits until they have finished. Each has a voice and a way of speaking of its own, as far as your device has different voices. Only voices that live on your device are used, so no thought is sent to an online voice service. A device without one stays quiet, and the thought can still be read.
 
 **The carriage.** The light in it is real, in the sense that it was worked out by following rays from every lamp and from the window around the room, including what walls, velvet and table send back. That takes a few minutes, once, and the page only looks up the result. So the lamp warms the wood behind it, the evening outside colours the window frame, and in a tunnel the lamps on its wall sweep through the carriage. The camera goes in when all chips are at stake, for the cards that decide it, and when somebody is caught cheating. It stays back at 4× speed. If your device is set to reduce motion, the camera, the train and everything else that moves by itself stand still.
 
@@ -234,12 +240,7 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 - Skipping the swapped hands
 - Fair play, the card sharp who cheats on purpose, and downloading any match
 - Real light in the carriage, close-ups at big moments and small signs of life
-
-**In progress**
-
-- **Sound and voices:** cards, chips and the train, and characters who speak their thoughts at the final table. All sounds are made in code. Sound is off until you turn it on. The characters speak with the voices built into your own device, so no text is sent to an online voice service.
-
-The new name, All-in Ai, is part of the same update. If you still come across "Model Poker" on a page or in a picture, it is the same project.
+- Sound, and players who say what they think
 
 **Coming, not built yet**
 

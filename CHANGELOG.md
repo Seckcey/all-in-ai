@@ -2,14 +2,11 @@
 
 What has changed in All-in Ai, formerly Model Poker. There are no numbered releases.
 
-## This update, in progress
-
-- The project has a new name, **All-in Ai**, with a new logo and icons.
-- **Sound and voices** are in progress: cards, chips and the train, and characters who speak their thoughts at the final table. All sounds are made in code, and sound is off until you turn it on.
-- New documentation pages for the game modes, the scoring, fair play and how it is put together.
-
 ## 2026-12-30
 
+- The project has a new name, **All-in Ai**, with a new logo and icons.
+- **Sound and voices:** cards, chips and the train can be heard, and at the final table the players say what they think. All sounds are made in code, and sound is off until you turn it on.
+- New documentation pages for the game modes, the scoring, fair play and how it is put together.
 - The carriage has real light, the camera moves in at big moments, and there are small signs of life.
 - A leaderboard with one rating for every model and a margin of error for each.
 - Models can be asked for their win chance, and plain claims in their thoughts are checked against the real cards.
