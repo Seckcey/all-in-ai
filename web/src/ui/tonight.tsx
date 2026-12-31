@@ -1,7 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { billing, outcome, winnerOf, type Stop } from '../../../shared/evening.ts';
-import { resultOf } from '../../../shared/ladder.ts';
+import { resultOf, setOf } from '../../../shared/ladder.ts';
 import { gameName } from '../../../shared/protocol.ts';
 import { control, controller } from '../control.ts';
 import { clock, dollars, loadHabits, oclock, roughly, sizeOf, spent, stops } from '../plan.ts';
@@ -35,7 +35,7 @@ function rowOf({ entry, from }: Stop, mine: boolean): Row {
   const { matches, climb, state } = entry, first = matches[0], now = matches.find((m) => m.status === 'running' || m.status === 'paused') ?? matches.findLast((m) => m.events > 0) ?? first;
   const { ladder, format, pairs, players } = now.settings, over = state === 'done' || state === 'off';
   const steps = matches.map((m) => resultOf(m)).filter((r) => r === 'won').length, winner = winnerOf(entry);
-  const sub = climb ? (state === 'now' ? `Step ${ladder!.step} of ${ladder!.steps}, ${plural(steps, 'robot')} beaten` : over ? 'Ladder' : `Ladder, ${ladder!.steps} steps`)
+  const sub = climb ? `Card set ${setOf(ladder!)}${state === 'now' ? `, step ${ladder!.step} of ${ladder!.steps}${steps ? `, ${plural(steps, 'robot')} beaten` : ''}` : ''}`
     : over ? (format === 'final' ? `${gameName(now.settings)}, ${plural(now.handsPlayed, 'hand')}` : sizeOf(now.settings))
     : state === 'now' ? `${sizeOf(now.settings)}. ${format === 'final' ? `Hand ${count(now.handsPlayed + 1)}` : `${now.pairsDone} of ${pairs} played`}`
     : sizeOf(now.settings);

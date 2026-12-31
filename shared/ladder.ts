@@ -2,7 +2,7 @@ import type { MatchStatus, MatchSummary, PlayerId, PlayerInfo } from './protocol
 
 /**
  * The Ladder: one model climbs past a row of robots that play by fixed rules. Every step is a match of its own,
- * so it can be watched, checked and replayed like any other. Every model meets the same robots, and the same cards.
+ * so it can be watched, checked and replayed like any other. Every model meets the same robots and, climb for climb, the same cards.
  */
 export interface Climb {
   /** Shared by all the steps one player took in one go. */
@@ -13,11 +13,19 @@ export interface Climb {
   /** Goes up when a robot starts to play differently. Results only compare within one course. */
   course: number;
   /**
+   * Which cards, counted from 1. Everybody climbs with set 1 first, then with set 2, and so on, so an extra climb brings new cards and
+   * can still be compared. Climbs from before there was a second set do not say, see `setOf`.
+   */
+  set?: number;
+  /**
    * SHA-256 over the seals of all the deals of this step, published before the first card. It is the same for every
-   * player who takes the step, which is the proof that everybody gets the same cards.
+   * player who takes the step with this set, which is the proof that everybody gets the same cards.
    */
   cards: string;
 }
+
+/** Climbs from before there was a second set were all dealt from the first. */
+export const setOf = ({ set = 1 }: Pick<Climb, 'set'>): number => set;
 
 export const COURSE = 1;
 /** Deals on every step, each of them played twice. */
@@ -54,6 +62,8 @@ export function resultOf({ status, adjusted }: Pick<MatchSummary, 'status' | 'ad
 export interface ClimbSummary {
   id: string;
   player: PlayerId;
+  course: number;
+  set: number;
   /** The match of every step, from the first one on. Steps that were called off are missing. */
   steps: (MatchSummary | null)[];
   status: MatchStatus;
@@ -66,7 +76,7 @@ export function climbs(matches: readonly MatchSummary[]): ClimbSummary[] {
     const { ladder, players } = m.settings;
     if (!ladder) continue;
     let climb = found.get(ladder.id);
-    if (!climb) found.set(ladder.id, (climb = { id: ladder.id, player: players.A, steps: Array.from({ length: ladder.steps }, () => null), status: 'queued' }));
+    if (!climb) found.set(ladder.id, (climb = { id: ladder.id, player: players.A, course: ladder.course, set: setOf(ladder), steps: Array.from({ length: ladder.steps }, () => null), status: 'queued' }));
     climb.steps[ladder.step - 1] = m;
   }
   for (const climb of found.values()) {
@@ -75,4 +85,13 @@ export function climbs(matches: readonly MatchSummary[]): ClimbSummary[] {
       : all.length === climb.steps.length && !is('stopped') ? 'finished' : 'stopped';
   }
   return [...found.values()].reverse();
+}
+
+/**
+ * The card set of a player's next climb: the lowest one that it has not climbed with, and is not about to. Nobody can choose. A climb that
+ * was ended early is taken again with the same cards, so in the end everybody has played every set in full. `ahead` counts the climbs it will take before.
+ */
+export function nextSet(player: PlayerId, all: readonly ClimbSummary[], ahead = 0): number {
+  const taken = new Set(all.filter((c) => c.player === player && c.course === COURSE && c.status !== 'stopped').map((c) => c.set));
+  for (let set = 1; ; set++) if (!taken.has(set) && ahead-- === 0) return set;
 }

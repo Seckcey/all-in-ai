@@ -1,4 +1,5 @@
 import type { Gesture } from '../../../shared/protocol.ts';
+import { deckOf } from '../art/skies.ts';
 
 /** Station-sign pictograms, one per gesture. Drawn on a 48 unit square in the current colour. */
 export function GestureSign({ gesture }: { gesture: Gesture }) {
@@ -45,6 +46,18 @@ const ART: Record<Gesture, preact.JSX.Element> = {
     </g>
   ),
 };
+
+/** A card set of the Ladder: the back of a deck, with its number where the cards on the table have a train. */
+export function Deck({ set }: { set: number }) {
+  return (
+    <svg viewBox="0 0 34 44" class="deck" aria-hidden="true">
+      <rect x="6" y="5" width="27" height="38" rx="3.600" fill="#c9bb93" /><rect x="4" y="3" width="27" height="38" rx="3.600" fill="#e6dcc0" /><rect x="1.500" y="1" width="27" height="38" rx="3.600" fill="#fffaec" stroke="#1b211f" stroke-opacity=".28" />
+      <rect x="4" y="3.500" width="22" height="33" rx="1.800" fill={deckOf(set)} />
+      <path d="M15 4.500 25 12 15 19.500 5 12zM15 20.500 25 28 15 35.500 5 28zM4 12v16l5-8zM26 12v16l-5-8z" fill="#fffaec" fill-opacity=".2" /><path d="M4.800 4.300h5l-5 4zM25.200 4.300h-5l5 4zM4.800 35.700h5l-5-4zM25.200 35.700h-5l5-4z" fill="#e9b04a" />
+      <circle cx="15" cy="20" r="9.200" fill="#fffaec" /><text x="15" y={set > 9 ? 24.200 : 25.300} text-anchor="middle" style={{ fontSize: set > 9 ? 12 : 15.500 }}>{set}</text>
+    </svg>
+  );
+}
 
 const line = { fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
 const icon = (body: preact.ComponentChildren) => () => <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">{body}</svg>;

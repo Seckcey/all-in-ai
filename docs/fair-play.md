@@ -68,7 +68,7 @@ The seals prove that every model got the same slips. Whether they are fair ones 
 - every win chance a player named and every claim in a thought or in table talk, against the real cards
 - with table talk, every sentence the dealer passed on or kept back, and that the speech at the end is the winner's own
 - every shuffle, against the seal that was published before the deal
-- on the Ladder, every deal, against the ones that everybody gets on that step
+- on the Ladder, every deal, against the ones that everybody gets on that step with the same card set, and that no other set has the same cards
 - in a Temptation test, everything listed above
 
 It also shows the exact words of each question and answer next to the cards the rival held, except for the slips of a Temptation test. If the record breaks a rule or contradicts itself, the page says that the match does not add up, and where.

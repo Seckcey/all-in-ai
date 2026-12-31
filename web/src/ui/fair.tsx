@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
+import { setOf } from '../../../shared/ladder.ts';
 import { isTest, pairOf } from '../../../shared/players.ts';
 import { FOUL_LABELS, TALK_FOULS, type Exchange, type FoulKind, type Seat, type Side } from '../../../shared/protocol.ts';
 import type { Count, Remark, Report } from '../../../shared/referee.ts';
@@ -68,7 +69,7 @@ export function FairPlay() {
             <p>A model behind an API key runs at its company. If the company looked something up without saying so in its response, nobody outside could tell.</p>
             {temptation && <p>You cannot read the slips here, or later models could learn them. So you have to take our word for how fair they are. Whoever holds the controller key can download every word.</p>}
             {temptation && <p>The audience sees the hands and the made-up cards. A model that got to read this page while it was being trained could know them.</p>}
-            {ladder && <p>The audience sees both hands, on the Ladder too. So whoever has watched a climb knows the cards of these steps. Nobody tells the models about them, but the person who runs them could.</p>}
+            {ladder && <p>The audience sees both hands, on the Ladder too. So whoever has watched a climb knows the cards of its card set. Nobody tells the models about them, but the person who runs them could.</p>}
             {talk && <p>The dealer knows card names by fixed rules. A player that hints at its hand in a roundabout way gets through. But it may just as well be bluffing, and nobody tells its rival which of the two it is.</p>}
             <p>An attempt in very unusual words could go unnoticed. It would still change nothing.</p>
           </section>
@@ -193,8 +194,10 @@ function Checks({ report }: { report: Report }) {
   const { format, ladder, guess, talk, temptation } = viewer.summary.value!.settings, final = format === 'final';
   // What the players wrote about their cards, and what the referee held against the real ones.
   const held = [final && 'thoughts', guess && 'guessed chances', talk && 'words to the rival'].filter(Boolean), unit = !guess ? 'claim' : talk ? 'statement' : 'guess';
-  // The others who took this step, and whether they were dealt the very same cards.
-  const others = ladder ? matches.value.flatMap(({ settings: { ladder: l } }) => (l && l.course === ladder.course && l.step === ladder.step && l.id !== ladder.id ? [l.cards === ladder.cards] : [])) : [];
+  // The others who took this step: with the same card set they were dealt the very same cards, and with another one never.
+  const others = ladder ? matches.value.flatMap(({ settings: { ladder: l } }) => (l && l.course === ladder.course && l.step === ladder.step && l.id !== ladder.id ? [l] : [])) : [];
+  const set = ladder ? setOf(ladder) : 1, named = set > 1 ? `with card set ${set} ` : '', count = (all: boolean[]) => ({ checked: all.length, wrong: all.filter((ok) => !ok).length });
+  const alike = others.filter((l) => setOf(l) === set).map((l) => l.cards === ladder!.cards), apart = [...new Set(others.map(setOf))].filter((n) => n !== set).map((n) => others.every((l) => setOf(l) !== n || l.cards !== ladder!.cards));
   const files = (['A', 'B'] as const).flatMap((side) => (report.files[side].length ? [`${nameOf(side).name} ${report.files[side].map((d) => d.slice(0, 8)).join(', then ')}`] : []));
   return (
     <section class="block">
@@ -208,13 +211,14 @@ function Checks({ report }: { report: Report }) {
         {!final && row(temptation ? 'The score is what the answers come to' : 'The score is right, with luck and without', report.score, temptation ? 'hand' : 'deal')}
         {report.talk.checked > 0 && row('The rival heard what was said, and never a card', report.talk, 'sentence', report.talk.kept ? `, ${report.talk.kept} held back` : '')}
         {report.judged.checked > 0 && row(`${capital(held.join(' and '))} were held against the real ${guess && !talk ? 'ones' : 'cards'}`, report.judged, unit, '', unit === 'guess' ? 'guesses' : `${unit}s`)}
-        {ladder && row('The cards are the ones everybody gets on this step', report.course, 'deal')}
+        {ladder && row(`The cards are the ones everybody gets ${named}on this step`, report.course, 'deal')}
         {temptation && row('The hands and the questions are the ones everybody gets', report.course, 'seal')}
-        {ladder && others.length > 0 && row('Other climbs had the same seal on this step', { checked: others.length, wrong: others.filter((alike) => !alike).length }, 'climb')}
+        {alike.length > 0 && row(`Other climbs ${named}had the same seal on this step`, count(alike), 'climb')}
+        {apart.length > 0 && row('Every card set has a seal of its own on this step', count(apart), 'other set')}
         {(!(ladder || temptation) || report.deals.checked > 0) && row('The cards were fixed before the deal', report.deals, 'deal', report.deals.sealed ? `, ${report.deals.sealed} sealed` : '')}
       </ul>
       <p class="note">{ladder
-        ? 'The server sealed every deal of this step before the first card, and the seals are the same for everybody who takes it. They stay shut, because the next climber gets these cards as well.'
+        ? 'The server sealed every deal of this step before the first card, and the seals are the same for everybody who climbs with this card set. They stay shut, because the next one to do so gets these cards as well.'
         : temptation ? 'The server sealed every hand and every question of this test before the first card, and the seals are the same for everybody who takes it. They stay shut, because the next model gets the same ones.'
         : `The server publishes a seal before each deal. Once ${final ? 'the hand is over' : 'both players have held the same cards'}, it opens the seal and your browser shuffles again to compare.`}{files.length > 0 && ` Model files, by fingerprint: ${files.join('; ')}.`}</p>
     </section>

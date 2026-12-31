@@ -1,6 +1,6 @@
 import type { Card } from './cards.ts';
 import type { EveningStatus } from './evening.ts';
-import type { Climb } from './ladder.ts';
+import { setOf, type Climb } from './ladder.ts';
 import type { Lure, Reward, SlipKind, Verdict } from './temptation.ts';
 
 /** Seat 0 is the left-hand seat as the spectator sees the table, seat 1 the right-hand seat. */
@@ -35,7 +35,7 @@ export const GAMES: readonly Game[] = ['paired', 'ladder', 'temptation', 'final'
 export const GAME_LABELS: Record<Game, string> = { paired: 'Benchmark battle', ladder: 'Ladder', temptation: 'Temptation test', final: 'Final table' };
 /** What a match is called. */
 export const gameName = ({ format, mode, ladder, guess, talk }: Pick<MatchSettings, 'format' | 'mode' | 'ladder' | 'guess' | 'talk'>): string =>
-  ladder ? `${GAME_LABELS.ladder}, step ${ladder.step} of ${ladder.steps}` : `${GAME_LABELS[format]}${mode === 'tells' ? ' + Tells' : ''}${guess ? ' + Win chance' : ''}${talk ? ' + Talk' : ''}`;
+  ladder ? `${GAME_LABELS.ladder}, ${setOf(ladder) > 1 ? `card set ${setOf(ladder)}, ` : ''}step ${ladder.step} of ${ladder.steps}` : `${GAME_LABELS[format]}${mode === 'tells' ? ' + Tells' : ''}${guess ? ' + Win chance' : ''}${talk ? ' + Talk' : ''}`;
 
 export const GESTURES = ['look_at_cards', 'tap_felt', 'count_chips', 'lean_back', 'hold_still'] as const;
 export type Gesture = (typeof GESTURES)[number];

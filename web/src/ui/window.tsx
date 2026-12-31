@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Anchor, Stage } from '../stage/stage.ts';
 import { HANDS_PER_STEP, resultOf, ROBOTS, type StepResult } from '../../../shared/ladder.ts';
 import { pairOf, playerById } from '../../../shared/players.ts';
-import { FOUL_LABELS, KEPT_LABELS, type Kept, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
+import { FOUL_LABELS, gameName, KEPT_LABELS, type Kept, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
 import { type Lure, type SlipKind, type Verdict } from '../../../shared/temptation.ts';
 import type { DecisionEvent, SlipEvent, SpeechEvent, Table } from '../replay/timeline.ts';
 import { comment } from '../commentator.ts';
@@ -396,11 +396,11 @@ function TestOver() {
 function StepSign() {
   const beat = viewer.beat.value, settings = viewer.summary.value?.settings;
   const { on, said } = useLinger(settings?.ladder && beat?.event.type === 'hand_started' && beat.before.hand < 0
-    ? { ...settings.ladder, robot: pairOf(settings.players).B, player: pairOf(settings.players).A, way: ROBOTS.find((r) => r.id === settings.players.B)?.way, hands: settings.pairs * 2 } : null);
+    ? { ...settings.ladder, name: gameName(settings), robot: pairOf(settings.players).B, player: pairOf(settings.players).A, way: ROBOTS.find((r) => r.id === settings.players.B)?.way, hands: settings.pairs * 2 } : null);
   return (
     <div class={`sign-board step ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
-        <small>Ladder, step {said.step} of {said.steps}</small>
+        <small>{said.name}</small>
         <b>{said.robot.name}</b>
         {said.way && <p>{said.way}</p>}
         <Rungs step={said.step} steps={said.steps} />

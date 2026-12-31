@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, test } from 'node:test';
-import { climbs, COURSE, DEALS_PER_STEP, HANDS_PER_STEP, resultOf, ROBOTS } from '../shared/ladder.ts';
+import { climbs, COURSE, DEALS_PER_STEP, HANDS_PER_STEP, nextSet, resultOf, ROBOTS, setOf, type ClimbSummary } from '../shared/ladder.ts';
 import { isPlayer, playerById, SHARP_ID } from '../shared/players.ts';
 import { gameName, type EventOf, type Exchange, type MatchDocument, type MatchEvent, type MatchSummary, type StreamMessage } from '../shared/protocol.ts';
 import { Referee, type Report } from '../shared/referee.ts';
@@ -102,7 +102,7 @@ async function twoClimbs() {
       onEvent: (m, event) => said.push({ type: 'event', match: m.id, event }), onExchange: (m, exchange) => said.push({ type: 'exchange', match: m.id, exchange }),
       onReveal: (m, deal) => said.push({ type: 'reveal', match: m.id, reveals: m.reveals(deal) }),
     });
-    const matches = new Course(dir).climb(player, 'express', 1000).map(({ settings, seed }) => store.create(settings, seed));
+    const matches = new Course(dir).climb(player, 1, 'express', 1000).map(({ settings, seed }) => store.create(settings, seed));
     table.wake();
     await until(() => matches.every((m) => m.isOver), 'the climb ends', 60_000);
     played.push(matches);
@@ -159,7 +159,7 @@ test('everybody gets the same robots and the same cards, and the decks stay secr
 test('the referee notices when somebody gets another ladder than the rest', async () => {
   const { dir, clean } = tempDir();
   const { store, table } = open(dir);
-  const [step] = new Course(dir).climb(Q, 'express', 1000).map(({ settings, seed }) => store.create(settings, seed));
+  const [step] = new Course(dir).climb(Q, 1, 'express', 1000).map(({ settings, seed }) => store.create(settings, seed));
   table.wake();
   await until(() => step.isOver, 'the first step ends', 30_000);
   const honest = copy(step.document());
@@ -178,7 +178,7 @@ test('the referee notices when somebody gets another ladder than the rest', asyn
 test('a cheater on the ladder is caught there too', async () => {
   const { dir, clean } = tempDir();
   const { store, table } = open(dir);
-  const matches = new Course(dir).climb(SHARP_ID, 'express', 1000).map(({ settings, seed }) => store.create(settings, seed));
+  const matches = new Course(dir).climb(SHARP_ID, 1, 'express', 1000).map(({ settings, seed }) => store.create(settings, seed));
   table.wake();
   await until(() => matches[1].isOver, 'two steps end', 30_000);
   for (const match of matches.slice(0, 2)) {
@@ -202,7 +202,7 @@ test('ending a climb calls off the steps that are left, and nothing else', async
     return new Promise((_, no) => signal!.addEventListener('abort', () => no(signal!.reason)));
   };
   const { store, table } = open(dir, engine);
-  const deal = (player: string) => new Course(dir).climb(player, 'express', 1000).map(({ settings, seed }) => store.create(settings, seed));
+  const deal = (player: string) => new Course(dir).climb(player, 1, 'express', 1000).map(({ settings, seed }) => store.create(settings, seed));
   const mine = deal(Q), yours = deal(L), battle = store.create(settings({ pairs: 1 }), 'later');
   table.wake();
   await until(() => held, 'the second step is under way', 30_000);
@@ -221,7 +221,7 @@ test('ending a climb calls off the steps that are left, and nothing else', async
 test('once a course is retired, its seals are opened and can be checked', async () => {
   const { dir, clean } = tempDir();
   const { store, table } = open(dir);
-  const [{ settings: step, seed }] = new Course(dir).climb(Q, 'express', 1000);
+  const [{ settings: step, seed }] = new Course(dir).climb(Q, 1, 'express', 1000);
   const match = store.create({ ...step, ladder: { ...step.ladder!, course: COURSE - 1 } }, seed);
   table.wake();
   await until(() => match.isOver, 'the step ends', 30_000);
@@ -233,12 +233,79 @@ test('once a course is retired, its seals are opened and can be checked', async 
 
 test('the cards of the ladder outlive a restart, and a lost seed is not replaced in silence', () => {
   const { dir, clean } = tempDir();
-  const cards = () => new Course(dir).climb(Q, 'express', 1000).map((m) => m.settings.ladder!.cards);
+  const cards = () => new Course(dir).climb(Q, 1, 'express', 1000).map((m) => m.settings.ladder!.cards);
   const before = cards();
   assert.deepEqual(cards(), before);
   assert.deepEqual(readdirSync(dir), ['ladder-seed.txt']);
   rmSync(join(dir, 'ladder-seed.txt'));
   assert.notDeepEqual(cards(), before, 'another server deals other cards');
+  clean();
+});
+
+test('the first card set is dealt the way it always was, and every other set has cards of its own', () => {
+  const { dir, clean } = tempDir();
+  writeFileSync(join(dir, 'ladder-seed.txt'), '0123456789abcdef'.repeat(2));
+  const seals = (player: string, set: number) => new Course(dir).climb(player, set, 'express', 1000).map(({ settings: { ladder } }) => { assert.equal(ladder!.set, set); return ladder!.cards; });
+  // Written down before there was a second set. If these change, everybody who climbs from now on is dealt other cards than those who have climbed already.
+  assert.deepEqual(seals(Q, 1), [
+    '9d9e6cbe4f7ce5dc54e17e2d24da87428346d22cd6009c3a7c0bfe93b784078f', 'c43b6d5ea5e5dc395bde53c3fd3d45ba7d25d4bdc4079f7cae0d244ec868d04e', 'ca5b502d19eaf9c1d3c2fb7a7c8135e59732a26cf24422458cf9b3dfd63eefd8',
+    'a3d81e341da866ebe31aa87a5a58c853047cf964752cc05b4cf1208df85488f8', '3f6abf894eb291bbe4f28423127779ccf8c6760da838a854928c03c80364e784', '95bfea74eefb7c63a2d8f271802261da50a0e05e87ba63564cf302459f84de8f',
+  ]);
+  const sets = [1, 2, 3, 10, 11, 12].map((set) => seals(Q, set));
+  assert.equal(new Set(sets.flat()).size, 36, 'no step has the cards of another step or of another set');
+  assert.deepEqual([1, 2, 3, 10, 11, 12].map((set) => seals(L, set)), sets, 'and every set is the same for everybody');
+  clean();
+});
+
+test('the next climb gets the first card set that is still missing, and nobody can choose', () => {
+  const list = (...sets: [set: number, status?: ClimbSummary['status'], player?: string, course?: number][]): ClimbSummary[] =>
+    sets.map(([set, status = 'finished', player = Q, course = COURSE], i) => ({ id: String(i), player, course, set, status, steps: [] }));
+  const next = (...sets: Parameters<typeof list>) => nextSet(Q, list(...sets));
+  assert.deepEqual([next(), next([1]), next([2], [1]), next([1], [2], [3])], [1, 2, 3, 4]);
+  assert.deepEqual((['queued', 'running', 'paused', 'finished'] as const).map((status) => next([1, status])), [2, 2, 2, 2]);
+  assert.deepEqual([next([1, 'stopped']), next([2, 'stopped'], [1]), next([2], [2, 'stopped'], [1])], [1, 2, 3], 'a climb that was ended early is taken again with the same cards');
+  assert.deepEqual([next([3], [1]), next([3], [2])], [2, 1], 'a set that was called off is made up for');
+  assert.deepEqual([next([1, 'finished', L]), next([1, 'finished', Q, COURSE - 1])], [1, 1], 'others do not count, and neither do the cards of another course');
+  assert.deepEqual([0, 1, 2, 3].map((ahead) => nextSet(Q, list([1], [3]), ahead)), [2, 4, 5, 6], 'and the climbs in between take theirs first');
+  assert.deepEqual([setOf({}), setOf({ set: 1 }), setOf({ set: 7 })], [1, 1, 7]);
+});
+
+test('a second climb brings new cards, and they are as well kept as the first', async () => {
+  const { dir, clean } = tempDir();
+  const said: StreamMessage[] = [];
+  const { store, table } = open(dir, new FakeEngine(), { onEvent: (m, event) => said.push({ type: 'event', match: m.id, event }), onExchange: (m, exchange) => said.push({ type: 'exchange', match: m.id, exchange }) });
+  const put = (player: string, set: number) => { const { settings, seed } = new Course(dir).climb(player, set, 'express', 1000)[0]; return store.create(settings, seed); };
+  const [one, two, other] = [put(Q, 1), put(Q, 2), put(L, 2)];
+  table.wake();
+  await until(() => [one, two, other].every((m) => m.isOver), 'three first steps end', 60_000);
+  const dealt = (m: MatchRecord) => of(m.events, 'dealt').map((e) => JSON.stringify(e.hole));
+  assert.deepEqual(dealt(two), dealt(other));
+  assert.ok(dealt(two).every((hole, i) => hole !== dealt(one)[i]), 'not one deal is the same');
+  for (const match of [two, other]) {
+    const doc = copy(match.document()), report = review(doc);
+    assert.deepEqual([complaints(report), report.verdict, report.course], [[], 'clean', { checked: DEALS_PER_STEP, wrong: 0 }]);
+    assert.deepEqual([doc.seed, doc.reveals, gameName(doc.summary.settings)], [null, [], 'Ladder, card set 2, step 1 of 6']);
+    const all = JSON.stringify([said, match.summary(), doc, match.export()]);
+    for (const secret of [readFileSync(join(dir, 'ladder-seed.txt'), 'utf8').trim(), match.seed, ...Array.from({ length: DEALS_PER_STEP }, (_, d) => deriveSeed(match.seed, `deal:${d}`))]) assert.ok(!all.includes(secret));
+  }
+  // The cards of the first set under the name of the second are not a climb with the second.
+  const doc = copy(two.document());
+  Object.assign(doc, { events: copy(one.document()).events, exchanges: copy(one.document()).exchanges });
+  assert.ok(complaints(review(doc)).includes('This is not the deal that everybody gets on this step'));
+  clean();
+});
+
+test('climbs from before there was a second set are read as climbs with the first', async () => {
+  const { dir, clean } = tempDir();
+  const { store } = open(dir);
+  for (const set of [1, 2]) for (const { settings: s, seed } of new Course(dir).climb(Q, set, 'express', 1000)) {
+    const { set: number, ...old } = s.ladder!;
+    store.create({ ...s, ladder: number === 1 ? old : s.ladder }, seed);
+  }
+  const all = store.matches.map((m) => m.summary());
+  assert.ok(!('set' in all[0].settings.ladder!), 'and they are handed out the way they were saved');
+  assert.deepEqual(climbs(all).map((c) => [c.set, c.course, c.steps.length]), [[2, COURSE, 6], [1, COURSE, 6]]);
+  assert.deepEqual([all[2], all[8]].map((m) => gameName(m.settings)), ['Ladder, step 3 of 6', 'Ladder, card set 2, step 3 of 6']);
   clean();
 });
 

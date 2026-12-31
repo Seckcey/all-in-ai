@@ -62,6 +62,8 @@ export const spread = ({ low, high }: { low: number; high: number }): number => 
 
 export const seconds = (ms: number): string => (ms < 950 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+/** "Qwen 2.5, Llama 3.2 and Opus 5.6" */
+export const listed = (all: readonly (string | number)[]): string => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
 
 export const why = (e: DecisionEvent): string => (e.cause ? CAUSE_LABELS[e.cause] : '');
 

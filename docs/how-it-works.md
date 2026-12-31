@@ -15,7 +15,7 @@ There is a picture of this under [Who runs what](../README.md#who-runs-what).
 | Folder | What is in it |
 | --- | --- |
 | `server/poker` | Deck, betting rules, menu of legal moves |
-| `server/match` | The table that runs all four games, the cards of the Ladder, the machinery of the Temptation test, storage, scoring, the leaderboard |
+| `server/match` | The table that runs all four games, the card sets of the Ladder, the machinery of the Temptation test, storage, scoring, the leaderboard |
 | `server/players` | Asking for a decision, the baseline bot, the robots of the Ladder, the card sharp, the line to the PC running the models |
 | `server/evening.ts` | Watches over an evening: remembers what is on, notices when the table is stuck, and tries again by itself when a company turned a model away |
 | `server/push.ts` | Messages to phones: the list of devices, the encryption (RFC 8291) and the four services that deliver them. `web/public/sw.js` shows them on the phone |

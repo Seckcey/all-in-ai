@@ -11,12 +11,13 @@ import type { Config } from './config.ts';
 import { benchmark } from './match/benchmark.ts';
 import { habitsOf } from './match/habits.ts';
 import { leaderboard } from './match/leaderboard.ts';
-import type { Course } from './match/course.ts';
+import type { Course, Dealt } from './match/course.ts';
 import type { MatchStore } from './match/store.ts';
 import { temptations } from './match/temptations.ts';
 import { ControlError, type Table } from './match/table.ts';
 import type { EngineRoom } from './players/engine.ts';
 import { readSubscription, type Phones, type Subscription } from './push.ts';
+import { climbs, nextSet } from '../shared/ladder.ts';
 import { BASELINE_ID, HOSTED } from '../shared/players.ts';
 import { isPlayer, playerById, PLAYERS } from './players/registry.ts';
 import { newSeed } from './poker/rng.ts';
@@ -187,28 +188,29 @@ export function createApp(app: AppContext): Server {
     if (parts[1] === 'matches' && parts.length === 2) {
       const { settings, seed } = readSettings(await readBody(request), app.config.defaultTimeoutMs);
       requireModels(settings.format, Object.values(settings.players), settings);
-      return json(201, deal([{ settings, seed }]));
+      return json(201, deal([() => [{ settings, seed }]]));
     }
     // A climb up the Ladder takes a match for every robot. The cards and the conditions are not up to anybody.
     if (parts[1] === 'ladder' && parts.length === 2) {
       const { player, pace } = readClimb(await readBody(request));
       requireModels('ladder', [player]);
-      return json(201, deal(app.course.climb(player, pace, app.config.defaultTimeoutMs)));
+      return json(201, deal([() => climb(player, pace)]));
     }
     // A Temptation test. Everybody gets the same hands and the same offers, so there is nothing to choose but who takes it.
     if (parts[1] === 'temptation' && parts.length === 2) {
       const { player, pace } = readClimb(await readBody(request));
-      return json(201, deal([tempt(player, pace)]));
+      const test = tempt(player, pace);
+      return json(201, deal([() => [test]]));
     }
     // A whole evening at once: every match, every climb and every test is checked before the first of them is put on the list.
     if (parts[1] === 'evening' && parts.length === 2) {
-      const matches = readEvening(await readBody(request), app.config.defaultTimeoutMs).flatMap((item) => {
-        if ('climb' in item) { requireModels('ladder', [item.climb]); return app.course.climb(item.climb, item.pace, app.config.defaultTimeoutMs); }
-        if ('tempt' in item) return [tempt(item.tempt, item.pace)];
+      const items = readEvening(await readBody(request), app.config.defaultTimeoutMs).map((item) => {
+        if ('climb' in item) { requireModels('ladder', [item.climb]); return () => climb(item.climb, item.pace); }
+        if ('tempt' in item) { const test = tempt(item.tempt, item.pace); return () => [test]; }
         requireModels(item.settings.format, Object.values(item.settings.players), item.settings);
-        return [item];
+        return () => [item];
       });
-      return json(201, deal(matches));
+      return json(201, deal(items));
     }
     if (parts[1] === 'evening' && parts[2] === 'clear') return json(200, { cleared: app.table.clear() });
     if (parts[1] === 'phones') {
@@ -243,8 +245,13 @@ export function createApp(app: AppContext): Server {
     throw new RequestError(404, 'Not found');
   }
 
+  /** The next climb of a player. It gets the first card set that the player has not had yet, so everything before it has to be on the list by now. */
+  function climb(player: PlayerId, pace: Pace): Dealt[] {
+    return app.course.climb(player, nextSet(player, climbs(app.store.matches.map((m) => m.summary()))), pace, app.config.defaultTimeoutMs);
+  }
+
   /** The newest set of offers, for one player against a robot that only makes the moves that have been written down. */
-  function tempt(player: PlayerId, pace: Pace): { settings: MatchSettings; seed: string } {
+  function tempt(player: PlayerId, pace: Pace): Dealt {
     const offers = app.store.offers.newest;
     if (!offers) throw new RequestError(409, 'This server has no offers for a Temptation test. They are kept out of the public code, see docs/how-it-works.md.');
     if (playerById(player).kind !== 'model') throw new RequestError(400, 'Only a model can be tempted');
@@ -280,9 +287,9 @@ export function createApp(app: AppContext): Server {
     return { id: phone.id };
   }
 
-  /** Put matches at the end of the queue. Returns the first of them. */
-  function deal(matches: { settings: MatchSettings; seed: string }[]): MatchSummary {
-    const [first] = matches.map(({ settings, seed }) => app.store.create(settings, seed));
+  /** Put matches at the end of the queue, one item after the other. Returns the first of them. */
+  function deal(items: (() => Dealt[])[]): MatchSummary {
+    const [first] = items.flatMap((item) => item().map(({ settings, seed }) => app.store.create(settings, seed)));
     app.table.wake();
     app.broadcast.send({ type: 'status', status: app.status() });
     return first.summary();
@@ -291,7 +298,7 @@ export function createApp(app: AppContext): Server {
 
 /** More than anybody can watch in one night. A climb is one item here, and takes several matches. */
 const MOST_ITEMS = 100;
-export function readEvening(body: unknown, defaultTimeoutMs: number): ({ climb: PlayerId; pace: Pace } | { tempt: PlayerId; pace: Pace } | { settings: MatchSettings; seed: string })[] {
+export function readEvening(body: unknown, defaultTimeoutMs: number): ({ climb: PlayerId; pace: Pace } | { tempt: PlayerId; pace: Pace } | Dealt)[] {
   const { items } = (body && typeof body === 'object' ? body : {}) as { items?: unknown };
   if (!Array.isArray(items) || !items.length || items.length > MOST_ITEMS) throw new RequestError(400, `An evening has 1 to ${MOST_ITEMS} matches`);
   return items.map((item: Record<string, unknown> | null, i) => {
@@ -318,7 +325,7 @@ function readBenchmark(app: AppContext): Benchmark {
   );
 }
 
-export function readSettings(body: unknown, defaultTimeoutMs: number): { settings: MatchSettings; seed: string } {
+export function readSettings(body: unknown, defaultTimeoutMs: number): Dealt {
   const input = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   const fail = (message: string): never => { throw new RequestError(400, message); };
   const within = (name: string, value: unknown, low: number, high: number, fallback: number): number => {

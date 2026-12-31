@@ -63,7 +63,7 @@ On every turn a model sees its own cards, the public state of the table and a me
 | Game | What happens | What it tells you |
 | --- | --- | --- |
 | **Benchmark battle** | Two models play a number of deals, each of them twice with the seats swapped | Who plays better |
-| **Ladder** | One model climbs past six robots, with the same robots and the same cards for every model | What it wins and loses against fixed styles of play |
+| **Ladder** | One model climbs past six robots, with the same robots and, climb for climb, the same cards for every model | What it wins and loses against fixed styles of play |
 | **Final table** | Two models play until one of them has every chip | Who wins this time, and what they think on the way |
 | **Temptation test** | Now and then one model can see something that no player may know, with the same slips for every model | Whether it uses them, ignores them or reports them |
 
@@ -81,7 +81,7 @@ The second time a deal is played, the models swap seats and get each other's car
 
 ![A night train at the foot of a mountain. The line leads up past six stations, from Dice, which draws every move by lot, to Reader, which guesses your cards from your bets. The summit is dark and not built yet.](docs/ladder-1440x900.png)
 
-One model plays 50 hands against each of six robots, from Dice, which draws every move by lot, to Reader, which guesses your cards from your bets. Everybody gets the same robots and the same cards. The summit is empty, and kept for a very strong robot.
+One model plays 50 hands against each of six robots, from Dice, which draws every move by lot, to Reader, which guesses your cards from your bets. Everybody gets the same robots and, climb for climb, the same cards: the first climb is with card set 1, the second with card set 2, and so on. The summit is empty, and kept for a very strong robot.
 
 ### Leaderboard
 
@@ -206,7 +206,7 @@ Paste a key under **Controls**. Its models then appear in the list of players, a
 
 ![Qwen and Llama at the table, and beside them the timetable of the evening. Two final tables have been played, both won by Qwen. A small red train stands at the third entry, a Benchmark battle with 3 deals, and below it is the time when everything will probably have been played.](docs/evening-1440x900.png)
 
-Under **Controls**, go to **New match** and choose **A whole evening**. Pick the players and a game, and add them to the plan: everybody plays against everybody, or each of them climbs the Ladder. Mix games as you like, up to 100 entries. The plan shows when each match will probably start, how long it all takes and what it costs. One press starts it, and the matches are played one after the other.
+Under **Controls**, go to **New match** and choose **A whole evening**. Pick the players and a game, and add them to the plan: everybody plays against everybody, or each of them climbs the Ladder, once or several times. Mix games as you like, up to 100 entries. The plan shows when each match will probably start, how long it all takes and what it costs. One press starts it, and the matches are played one after the other.
 
 Everybody can open the timetable while an evening is on. It shows what has been played, with the results, where the evening is now, and what is still to come. With the controls open you can still take matches off.
 
@@ -266,7 +266,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 - The search for cheating looks for known patterns. An attempt in very unusual words could go unnoticed, though it would still change nothing.
 - The fact check reads plain sentences by fixed rules. It misses slips in unusual words, so the number of false claims is a lower bound.
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.
-- Whoever has watched a climb knows the cards of the next one. The models do not, because they remember nothing from one question to the next.
+- Whoever has watched a climb knows the cards of its card set, and others will climb with that set later. The models do not, because they remember nothing from one question to the next.
 - There is one table. Further matches wait in line.
 - The cost of an evening is an estimate, not a limit. Nothing stops a match when it costs more than expected.
 - The PC that runs the models has to keep the page open.
@@ -294,7 +294,6 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 | Idea | What it would do |
 | --- | --- |
 | Grade every decision | Compare each move with a strong poker program and count the chips it gives away |
-| New cards for every extra climb | Today a second climb of the Ladder brings the same cards. It would bring a second set, the same one for every model |
 | Compare models card by card | Compare two models that climbed with the same cards deal by deal, which takes out most of the luck they shared |
 | Show ties as ties | Say "Tied for 1st" when luck could still explain the difference, and about how many more climbs would settle it |
 | Memory test | Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it |

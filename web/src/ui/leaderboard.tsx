@@ -32,7 +32,7 @@ export function LeaderboardPage() {
         <h2>How the rating works</h2>
         <p>The six robots of the Ladder are the yardstick, because they never change. A rating says what a player wins from them per 100 hands, on average, with lucky cards taken out. Zero is as good as the average robot. After one climb the rating is simply the average of its six steps.</p>
         <p>A Benchmark battle counts as well. It shows how far apart two players are, so it can rate somebody who has never climbed, through an opponent who has a rating. That is less sure: a player can do well against one style and badly against another. How much that matters was measured in {PRACTICE.matches} practice matches of 1,000 deals each, and it is part of the margin.</p>
-        <p>Only plain poker with 200 chips each counts, so that every number means the same. Tells, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out. A second climb brings the same cards again, so it counts as a second look at the same deals. A rating takes at least {DEALS_FOR_RATING} deals, and a place a margin of {MARGIN_FOR_PLACE} or less, which one climb is enough for.</p>
+        <p>Only plain poker with 200 chips each counts, so that every number means the same. Tells, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out. Every extra climb brings new cards, so it counts in full and makes the ± smaller. Only a climb that was ended early is taken again with the same cards, and that counts as a second look at the same deals. A rating takes at least {DEALS_FOR_RATING} deals, and a place a margin of {MARGIN_FOR_PLACE} or less, which one climb is enough for.</p>
       </section>
     </main>
   );

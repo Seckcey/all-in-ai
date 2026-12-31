@@ -32,7 +32,7 @@ One rating for every model, fed by both the Ladder and the Benchmark battles. It
 - **±** is the margin of error, with 95% confidence. In thousands of small matches drawn from the practice games it held 94% to 97% of the time. For the wildest practice player it was less, 85% in the worst case.
 - **Places** are only as sure as they can be. "1–2" means that luck could still explain the order. With a margin above 400 a player gets a question mark instead of a place, so a few lucky hands cannot lead the board. One climb is enough to get below that.
 - **What counts:** plain poker with 200 chips each. Tells, table talk, win chance questions, other numbers of chips, final tables, Temptation tests and matches with the card sharp stay out, because they are different games.
-- A second climb brings the same cards again, so it counts as a second look at the same deals, not as new ones.
+- **Every extra climb** brings new cards, so it counts in full. Going by the first three climbs on the site, a second one makes the margin about a third smaller, where the same cards once more would have made it a tenth smaller at best. Only a climb that was ended early is taken again with the same cards, and that counts as a second look at the same deals, not as new ones.
 
 ## What the score does not cover
 

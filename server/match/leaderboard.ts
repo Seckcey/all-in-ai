@@ -1,4 +1,4 @@
-import { COURSE } from '../../shared/ladder.ts';
+import { COURSE, setOf } from '../../shared/ladder.ts';
 import { isTest } from '../../shared/players.ts';
 import { USUAL_STACK, type Leaderboard, type MatchSettings, type PlayerId, type Side, type SideTally, type Standing } from '../../shared/protocol.ts';
 import { DEALS_FOR_RATING, isRobot, rate, type Meeting } from '../../shared/rating.ts';
@@ -23,8 +23,8 @@ export function leaderboard(matches: readonly MatchForLeaderboard[]): Leaderboar
     let meeting = meetings.get(key);
     if (!meeting) meetings.set(key, (meeting = { a, b, deals: [], cards: new Map() }));
     for (const { deal, net } of results) {
-      // On the Ladder the cards are always the same, so a second climb is a second look at the same deals and not at new ones.
-      const cards = ladder ? `ladder ${deal}` : `${i} ${deal}`, same = meeting.cards.get(cards) ?? [];
+      // An extra climb brings new cards. One with cards that the player has had before, after a climb that was ended early, is a second look at the same deals and not at new ones.
+      const cards = ladder ? `ladder ${setOf(ladder)} ${deal}` : `${i} ${deal}`, same = meeting.cards.get(cards) ?? [];
       meeting.cards.set(cards, [...same, flip ? -net : net]);
     }
     for (const side of ['A', 'B'] as const) {

@@ -84,7 +84,7 @@ describe('a rating', () => {
 });
 
 const match = (over: Partial<MatchSettings>, nets: number[], fouls = 0): MatchForLeaderboard => ({ settings: settings(over), results: nets.map((net, deal) => ({ deal, net })), tally: { A: { fouls }, B: { fouls: 0 } } });
-const step = (id: string, player: PlayerId, i: number, nets: number[], course = COURSE) => match({ players: { A: player, B: ROBOTS[i].id }, ladder: { id, step: i + 1, steps: 6, course, cards: 'x' } }, nets);
+const step = (id: string, player: PlayerId, i: number, nets: number[], set?: number) => match({ players: { A: player, B: ROBOTS[i].id }, ladder: { id, step: i + 1, steps: 6, course: COURSE, ...(set && { set }), cards: 'x' } }, nets);
 
 test('the leaderboard only counts one and the same game', () => {
   const players = { A: GPT, B: 'baseline' }, ladder = { id: 'x', step: 1, steps: 6, course: COURSE, cards: 'x' };
@@ -95,7 +95,7 @@ test('the leaderboard only counts one and the same game', () => {
 });
 
 test('the leaderboard is fed by both modes', () => {
-  const six = (id: string, player: PlayerId, mean: number) => ROBOTS.map((_, i) => step(id, player, i, deals(mean, 25)));
+  const six = (id: string, player: PlayerId, mean: number, set?: number) => ROBOTS.map((_, i) => step(id, player, i, deals(mean, 25), set));
   const first = [...six('one', GPT, 200), match({ players: { A: GPT, B: OPUS } }, deals(150, 40), 2), match({ players: { A: OPUS, B: 'baseline' }, mode: 'tells' }, deals(0, 40), 5)];
   const { players, waiting } = leaderboard([...first, match({ players: { A: GEMINI, B: GROK } }, deals(0, 12)), match({ players: { A: 'qwen2.5:1.5b', B: GPT } }, deals(0, 4))]);
   assert.deepEqual(players.map((p) => [p.player, p.deals, p.climbs, p.battles, p.fouls, Math.round(p.rating)]), [[GPT, 194, 1, 2, 2, 200], [OPUS, 40, 0, 1, 0, 50]]);
@@ -108,4 +108,14 @@ test('the leaderboard is fed by both modes', () => {
   assert.deepEqual([again.climbs, again.deals], [2, 340]);
   near(again.margin, leaderboard(first).players.find((p) => p.player === GPT)!.margin);
   near(again.rating, before.rating, 0.5);
+
+  // An extra climb with new cards counts in full. That is what it is for.
+  const alone = (...climbs: MatchForLeaderboard[][]) => leaderboard(climbs.flat()).players[0], one = alone(six('one', GPT, 200)), two = alone(six('one', GPT, 200), six('two', GPT, 100, 2));
+  assert.deepEqual([two.climbs, two.deals], [2, 300]);
+  near(two.rating, 150, 0.5);
+  assert.ok(two.margin < one.margin * 0.8, `${two.margin} after ${one.margin}`);
+  assert.ok(alone(six('one', GPT, 200), six('two', GPT, 100, 2), six('three', GPT, 150, 3)).margin < two.margin * 0.9);
+  // Climbs that do not say which set they had are climbs with the first, and a set that is taken again is still the same set.
+  assert.deepEqual(alone(six('one', GPT, 200), six('two', GPT, 100, 1)), alone(six('one', GPT, 200, 1), six('two', GPT, 100, 1)));
+  near(alone(six('one', GPT, 200), six('two', GPT, 100, 2), six('three', GPT, 100, 2)).margin, two.margin);
 });

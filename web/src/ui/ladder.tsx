@@ -5,12 +5,13 @@ import { playerById } from '../../../shared/players.ts';
 import type { MatchSummary } from '../../../shared/protocol.ts';
 import { chanceFrom, ridge as outline } from '../art/hills.ts';
 import { colourOf } from '../art/palette.ts';
+import { skyOf } from '../art/skies.ts';
 import { controller } from '../control.ts';
 import { go, matches, page, panel, ROOMS } from '../state.ts';
 import { plural, signed, spread } from '../words.ts';
 import { local } from './app.tsx';
 import { setUp } from './deal.tsx';
-import { Mountain } from './icons.tsx';
+import { Deck, Mountain } from './icons.tsx';
 import { useWidth } from './size.ts';
 
 /** Every page of the benchmark, and what it is called where there is little room. */
@@ -32,30 +33,49 @@ const picked = signal<string | null>(null);
 const FEW = 10;
 const more = signal(false);
 
+/** What is under way or has been played comes first, the newest on top. The climbs that still wait follow in the order of their turns. */
+const inOrder = (all: ClimbSummary[]) => [...all.filter((c) => c.status !== 'queued'), ...all.filter((c) => c.status === 'queued').reverse()];
+
+/** The climbs with the same cards stand together, because only they can be held against each other. */
+interface CardSet { course: number; set: number; climbs: ClimbSummary[] }
+function bySet(all: readonly ClimbSummary[]): CardSet[] {
+  const sets = new Map<string, CardSet>();
+  for (const c of all) {
+    const key = `${c.course} ${c.set}`, set = sets.get(key);
+    if (set) set.climbs.push(c); else sets.set(key, { course: c.course, set: c.set, climbs: [c] });
+  }
+  return [...sets.values()];
+}
+const NTH = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+
 export function LadderPage() {
-  const all = climbs(matches.value);
+  const all = inOrder(climbs(matches.value));
   const shown = all.find((c) => c.id === picked.value) ?? all.find(underWay) ?? all.find((c) => c.status !== 'queued') ?? all[0] ?? null;
   const box = useRef<HTMLDivElement>(null);
   const tall = useWidth(box, innerWidth - 60) < 760;
-  const list = more.value ? all : all.slice(0, FEW);
+  // One set needs no name yet.
+  const sets = bySet(all), several = sets.length > 1, list = bySet(sets.flatMap((s) => s.climbs).slice(0, more.value ? all.length : FEW));
   return (
     <main class="station">
-      <Tabs says="One AI climbs past one robot after another. Everybody gets the same robots and the same cards." />
+      <Tabs says="One AI climbs past one robot after another. Everybody gets the same robots and, climb for climb, the same cards." />
       <section class={`poster ladder ${tall ? 'tall' : ''}`} aria-label="Ladder" ref={box}>
-        {tall && shown && <Picker all={all} shown={shown} />}
+        {tall && shown && <Picker sets={sets} shown={shown} />}
         <Mountainside climb={shown} tall={tall} />
         {!all.length && <Nobody />}
         {!tall && all.length > 0 && (
           <table>
             <colgroup><col style={{ width: '13.72%' }} /></colgroup>
             <thead class="unseen"><tr><th scope="col">Player</th>{ROBOTS.map((r) => <th key={r.id} scope="col">{r.name}</th>)}<th scope="col">The summit</th></tr></thead>
-            <tbody>{list.map((c) => (
-              <tr key={c.id} class={c === shown ? 'shown' : ''}>
-                <th scope="row"><button type="button" aria-pressed={c === shown} title="Show this climb on the mountain" onClick={() => { picked.value = c.id; }}><Climber climb={c} short /></button></th>
-                {ROBOTS.map((r, i) => <td key={r.id}><Result match={c.steps[i] ?? null} /></td>)}
-                <td><Result match={null} /></td>
-              </tr>
-            ))}</tbody>
+            {list.map(({ course, set, climbs: with_ }) => <tbody key={`${course} ${set}`}>
+              {several && <tr class="cardset"><th colSpan={ROBOTS.length + 2} scope="rowgroup"><p><Deck set={set} /><b>Card set {set}</b><span>Everybody’s {NTH[set - 1] ? `${NTH[set - 1]} climb` : `climb number ${set}`}{course !== COURSE && ', with earlier robots'}</span></p></th></tr>}
+              {with_.map((c) => (
+                <tr key={c.id} class={c === shown ? 'shown' : ''}>
+                  <th scope="row"><button type="button" aria-pressed={c === shown} title="Show this climb on the mountain" onClick={() => { picked.value = c.id; }}><Climber climb={c} short /></button></th>
+                  {ROBOTS.map((r, i) => <td key={r.id}><Result match={c.steps[i] ?? null} /></td>)}
+                  <td><Result match={null} /></td>
+                </tr>
+              ))}
+            </tbody>)}
           </table>
         )}
         {all.length > 0 && <footer>
@@ -67,8 +87,8 @@ export function LadderPage() {
       <section class="rules">
         <h2>How the Ladder works</h2>
         <p>An AI plays {HANDS_PER_STEP} hands against every robot, and goes on to the next one whatever the result. That is {DEALS_PER_STEP} deals, each played twice with the seats swapped. Both start every hand with 200 chips, at blinds of 1 and 2. The AI is not told that it plays a robot.</p>
-        <p>The robots follow fixed rules, so they play the same way against everybody. In trials the first two were the easiest, and none was clearly harder than Reader. {HANDS_PER_STEP} hands are not many, so quite a few steps will be close. A very good player may win less from Rock than from the Baseline bot, because somebody who folds nearly everything cannot lose much.</p>
-        <p>The cards of every step are the same for all players, so they are never opened, not even after a climb. Under Fair play your browser checks that everybody had the same ones. The summit is kept for a very strong robot, one that has learned by playing millions of hands against itself. It is not built yet.</p>
+        <p>The robots follow fixed rules, so they play the same way against everybody. In trials the first two were the easiest, and none was clearly harder than Reader. {HANDS_PER_STEP} hands are not many, so quite a few steps will be close. A very good player may win less from Rock than from the Baseline bot, because somebody who folds nearly everything cannot lose much. The summit is kept for a very strong robot, one that has learned by playing millions of hands against itself. It is not built yet.</p>
+        <p>Everybody’s first climb is with card set 1, the second with card set 2, and so on. So climbs with one set can be compared, and another climb brings new cards instead of the old ones. If a climb is ended early, the next one starts again with the same set. The cards are never opened, not even after a climb, because somebody else will get them too. Under Fair play your browser checks that everybody had the same ones.</p>
       </section>
     </main>
   );
@@ -90,7 +110,7 @@ function standing(c: ClimbSummary, short = false): string {
 function Climber({ climb, short }: { climb: ClimbSummary; short?: boolean }) {
   const player = playerById(climb.player);
   const fouls = climb.steps.reduce((n, m) => n + (m?.tally.A.fouls ?? 0), 0);
-  const older = climb.steps.some((m) => m && m.settings.ladder!.course !== COURSE);
+  const older = climb.course !== COURSE;
   return <>
     <b style={{ '--c': colourOf(player) }}>{player.name}</b>
     <small>{standing(climb, short)}{older && ', with earlier robots'}</small>
@@ -114,14 +134,16 @@ function Result({ match: m }: { match: MatchSummary | null }) {
   );
 }
 
-function Picker({ all, shown }: { all: ClimbSummary[]; shown: ClimbSummary }) {
+function Picker({ sets, shown }: { sets: CardSet[]; shown: ClimbSummary }) {
+  const option = (c: ClimbSummary) => <option key={c.id} value={c.id}>{playerById(c.player).name}: {standing(c)}</option>, several = sets.length > 1;
   return (
     <label class="climber">
-      <span class="climbing"><Climber climb={shown} /></span>
-      {all.length > 1 && <>
+      {several && <Deck set={shown.set} />}
+      <span class="climbing"><Climber climb={shown} />{several && <small>Card set {shown.set}</small>}</span>
+      {(several || sets[0].climbs.length > 1) && <>
         <span class="other">Other climbs</span>
         <select aria-label="Climb" value={shown.id} onChange={(e) => { picked.value = e.currentTarget.value; }}>
-          {all.map((c) => <option key={c.id} value={c.id}>{playerById(c.player).name}: {standing(c)}</option>)}
+          {several ? sets.map((s) => <optgroup key={`${s.course} ${s.set}`} label={`Card set ${s.set}${s.course !== COURSE ? ', earlier robots' : ''}`}>{s.climbs.map(option)}</optgroup>) : sets[0].climbs.map(option)}
         </select>
       </>}
     </label>
@@ -177,18 +199,29 @@ function scenery(tall: boolean, { W, H, whole }: ReturnType<typeof survey>) {
   const stars = Array.from({ length: tall ? 50 : 110 }, () => ({ x: chance() * W, y: chance() * H * 0.55, r: 0.5 + chance(), o: 0.25 + chance() * 0.6 }));
   const k = H / 640;
   const hills = tall
-    ? [[ridge(262 * k, 136 * k, 16, 45), '#54426f', '#8a6a92'], [ridge(376 * k, 261 * k, 14, 40), '#363861', '#6a6795'], [ridge(491 * k, 418 * k, 10, 36), '#1f2e53', '#4c628f'], [ridge(585 * k, 554 * k, 8, 36), '#122744', '#36587c']]
-    : [[ridge(330, 120, 20, 110), '#6a4a78', '#a5789a'], [ridge(366, 214, 16, 88), '#473d6b', '#7c6b98'], [ridge(408, 262, 10, 70), '#27325a', '#55689a']];
+    ? [ridge(262 * k, 136 * k, 16, 45), ridge(376 * k, 261 * k, 14, 40), ridge(491 * k, 418 * k, 10, 36), ridge(585 * k, 554 * k, 8, 36)]
+    : [ridge(330, 120, 20, 110), ridge(366, 214, 16, 88), ridge(408, 262, 10, 70)];
   return { stars, hills, slope: tall ? '' : `${whole} L${W},172 L${W},${H} L0,${H}z` };
+}
+
+/** Northern lights: curtains of upright rays that hang in the sky, one behind the other. Every ray fades out by itself, so nothing up there has an edge. */
+function curtains(tall: boolean, W: number) {
+  const n = tall ? 72 : 190, wide = W / n;
+  const hang = (y: number, high: number, slant: number, turn: number) => Array.from({ length: n }, (_, i) => {
+    const t = i / n, sway = Math.sin(t * 7 + turn) + 0.45 * Math.sin(t * 17 + turn * 2.3), rays = 0.5 + 0.24 * Math.sin(t * 23 + turn) + 0.16 * Math.sin(t * 61 + turn * 3) + 0.1 * Math.sin(t * 173 + turn * 5);
+    const length = high * (0.55 + 0.45 * rays), hem = y + slant * t + sway * high * 0.1;
+    return { x: i * wide, y: hem - length, width: wide, height: length, o: (0.3 + 0.7 * rays) * (0.55 + 0.45 * Math.sin(t * 4.4 + turn * 1.7) ** 2) };
+  });
+  return tall ? [hang(190, 150, -92, 0.5), hang(232, 110, -118, 3.1)] : [hang(236, 226, -88, 0.9), hang(318, 170, -176, 3.3)];
 }
 
 const PINES: readonly (readonly [number, number, number])[] = [[84, 476, 1.4], [392, 474, 1.5], [566, 446, 1.3], [690, 492, 1.8], [884, 408, 1.3], [1010, 470, 1.7], [1200, 364, 1.2], [1322, 420, 1.8], [800, 462, 1.2], [1130, 430, 1.3]];
 const COTTAGES: readonly Point[] = [[470, 494], [504, 500], [890, 492], [1160, 488], [1194, 496], [1250, 470]];
 
-const Pine = ({ x, y, s }: { x: number; y: number; s: number }) => (
+const Pine = ({ x, y, s, crown: [fill, rim] }: { x: number; y: number; s: number; crown: readonly [string, string] }) => (
   <g transform={`translate(${x} ${y}) scale(${s})`}>
-    <path d="M-1.500 0 0-22 2 0z" fill="#0b1626" /><path d="M-21-21C-20-31-9-36 0-35 11-37 21-30 21-21 10-17-12-17-21-21z" fill="#123244" />
-    <path d="M-21-21C-20-31-9-36 0-35 11-37 21-30 21-21" fill="none" stroke="#3e6f8c" stroke-width="1.300" />
+    <path d="M-1.500 0 0-22 2 0z" fill="#0b1626" /><path d="M-21-21C-20-31-9-36 0-35 11-37 21-30 21-21 10-17-12-17-21-21z" fill={fill} />
+    <path d="M-21-21C-20-31-9-36 0-35 11-37 21-30 21-21" fill="none" stroke={rim} stroke-width="1.300" />
   </g>
 );
 const House = ({ x, y, s = 1, shut = false }: { x: number; y: number; s?: number; shut?: boolean }) => {
@@ -201,7 +234,7 @@ const House = ({ x, y, s = 1, shut = false }: { x: number; y: number; s?: number
   );
 };
 
-/** The stations of the Ladder on a mountain at night. The train stands at the step that the climb has got to. */
+/** The stations of the Ladder on a mountain at night, with a sky for every card set. The train stands at the step that the climb has got to. */
 function Mountainside({ climb, tall }: { climb: ClimbSummary | null; tall: boolean }) {
   const map = useMemo(() => survey(tall), [tall]);
   const view = useMemo(() => scenery(tall, map), [tall, map]);
@@ -210,22 +243,30 @@ function Mountainside({ climb, tall }: { climb: ClimbSummary | null; tall: boole
   const on = climb !== null && underWay(climb);
   // Two stretches of track lie before the first station: out of the picture, and the siding where the train waits.
   const run = along[here + 2];
-  const [moonX, moonY, moon] = tall ? [318, 28, 17] : [262, 84, 36];
+  const sky = skyOf(climb?.set ?? 1), { light } = sky, [moonX, moonY, moon] = tall ? light.tall : light.wide, ranges = tall ? sky.tall : sky.wide;
+  const folds = useMemo(() => curtains(tall, W), [tall, W]);
   return (
     <div class="mountain">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={climb ? `${playerById(climb.player).name}: ${standing(climb)}` : 'A mountain railway with seven stations'}>
         <defs>
-          <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#2d2450" /><stop offset=".45" stop-color="#6b3f6b" /><stop offset=".8" stop-color="#b0607a" /></linearGradient>
+          <linearGradient id="air" x2="0" y2="1">{sky.air.map((colour, i) => <stop key={i} offset={[0, 0.45, 0.8][i]} stop-color={colour} />)}</linearGradient>
           <linearGradient id="ground" x2="0" y2="1"><stop offset=".3" stop-color="#0d1a30" stop-opacity="0" /><stop offset="1" stop-color="#0a1424" /></linearGradient>
-          <radialGradient id="halo"><stop stop-color="#fff3d0" stop-opacity=".5" /><stop offset="1" stop-color="#fff3d0" stop-opacity="0" /></radialGradient>
+          <radialGradient id="halo"><stop stop-color={light.glow} stop-opacity=".5" /><stop offset="1" stop-color={light.glow} stop-opacity="0" /></radialGradient>
+          {sky.northern && <filter id="soft" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="3.200 0" /></filter>}
+          {sky.northern?.map((colour, i) => <linearGradient key={i} id={`fold${i}`} x2="0" y2="1"><stop stop-color={colour} stop-opacity="0" /><stop offset=".45" stop-color={colour} stop-opacity=".2" /><stop offset=".84" stop-color={colour} stop-opacity=".68" /><stop offset="1" stop-color={colour} stop-opacity="0" /></linearGradient>)}
+          {sky.mist && <linearGradient id="mist" x2="0" y2="1"><stop offset=".1" stop-color={sky.mist} stop-opacity="0" /><stop offset=".55" stop-color={sky.mist} stop-opacity=".62" /></linearGradient>}
         </defs>
-        <rect width={W} height={H} fill="url(#dusk)" />
-        {view.stars.map(({ x, y, r, o }, i) => <circle key={i} cx={x} cy={y} r={r} fill="#fff3d8" opacity={o} />)}
-        <circle cx={moonX} cy={moonY} r={moon * 3.4} fill="url(#halo)" /><circle cx={moonX} cy={moonY} r={moon} fill="#fbf0d4" />
-        {view.hills.map(([line, fill, rim], i) => <g key={i}><path d={`${line} L${W},${H} L0,${H}z`} fill={fill} /><path d={line} fill="none" stroke={rim} stroke-width="2" /></g>)}
+        <rect width={W} height={H} fill="url(#air)" />
+        <g opacity={sky.stars}>{view.stars.map(({ x, y, r, o }, i) => <circle key={i} cx={x} cy={y} r={r} fill="#fff3d8" opacity={o} />)}</g>
+        {sky.northern && folds.map((rays, i) => <g key={i} class="fold" shape-rendering="crispEdges" filter="url(#soft)">{rays.map(({ o, ...ray }) => <rect key={ray.x} {...ray} fill={`url(#fold${i})`} opacity={o} />)}</g>)}
+        <circle cx={moonX} cy={moonY} r={moon * light.reach} fill="url(#halo)" /><circle cx={moonX} cy={moonY} r={moon} fill={light.colour} />
+        {view.hills.map((line, i) => {
+          const whole = `${line} L${W},${H} L0,${H}z`, [fill, rim] = ranges[i];
+          return <g key={i}><path d={whole} fill={fill} />{sky.mist && <path d={whole} fill="url(#mist)" opacity={0.7 - i * 0.16} />}<path d={line} fill="none" stroke={rim} stroke-width="2" /></g>;
+        })}
         {!tall && <>
-          <path d={view.slope} fill="#152a48" /><path d={view.slope} fill="url(#ground)" />
-          {PINES.map(([x, y, s]) => <Pine key={x} x={x} y={y} s={s} />)}{COTTAGES.map(([x, y]) => <House key={x} x={x} y={y} s={0.75} />)}
+          <path d={view.slope} fill={sky.slope} /><path d={view.slope} fill="url(#ground)" />
+          {PINES.map(([x, y, s]) => <Pine key={x} x={x} y={y} s={s} crown={sky.trees} />)}{COTTAGES.map(([x, y]) => <House key={x} x={x} y={y} s={0.75} />)}
         </>}
         <g fill="none" stroke-linecap="round">
           <path d={map.built} stroke="#0a1424" stroke-width="10" /><path d={map.built} stroke="#f3ead6" stroke-width="5" />

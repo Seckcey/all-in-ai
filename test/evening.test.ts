@@ -107,7 +107,7 @@ test('a match that breaks off by itself is worth a message', async () => {
 
 test('calling off the rest does not cut a climb in half', async () => {
   const { dir, clean } = tempDir(), { engine, go } = hanging(3), { store, table, evening } = watched(dir, engine), course = new Course(dir);
-  for (const { settings: s, seed } of [...course.climb(QWEN, 'express', 1000), ...course.climb('llama3.2:1b', 'express', 1000)]) store.create(s, seed);
+  for (const { settings: s, seed } of [...course.climb(QWEN, 1, 'express', 1000), ...course.climb('llama3.2:1b', 1, 'express', 1000)]) store.create(s, seed);
   table.wake();
   await until(() => engine.requests.length >= 3, 'the first climb has begun');
   assert.equal(programme(evening.status!.matches, store.matches.map((m) => m.summary())).length, 2);

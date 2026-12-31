@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { meetings } from '../../../shared/evening.ts';
 import { isPaid } from '../../../shared/forecast.ts';
-import { DEALS_PER_STEP, HANDS_PER_STEP, ROBOTS } from '../../../shared/ladder.ts';
+import { climbs, COURSE, DEALS_PER_STEP, HANDS_PER_STEP, nextSet, ROBOTS } from '../../../shared/ladder.ts';
 import { HOSTED, hostedModel, isTest, playerById } from '../../../shared/players.ts';
 import { PRICE_PAGES, PRICES_FROM } from '../../../shared/prices.ts';
 import {
@@ -14,10 +14,10 @@ import { keep, recall } from '../engine/keep.ts';
 import {
   alone, byCompany, costOf, dollars, forecastOf, freeAt, gameOf, itemTitle, lasting, loadHabits, MOST, ownPrices, plan, playersOf, priceNow, roughly, setPlan, setPrice, type Item,
 } from '../plan.ts';
-import { current, page, panel, status, viewer } from '../state.ts';
-import { count, plural } from '../words.ts';
+import { current, matches, page, panel, status, viewer } from '../state.ts';
+import { count, listed, plural } from '../words.ts';
 import { able, Chips, Choice, Player, remote, within } from './fields.tsx';
-import { Close } from './icons.tsx';
+import { Close, Deck } from './icons.tsx';
 import { Face, Railway, type Row } from './railway.tsx';
 import { narrow } from './size.ts';
 
@@ -27,6 +27,8 @@ interface Setup {
   a: string; b: string;
   /** Everybody who plays tonight, and how often each of them meets each of the others. */
   guests: PlayerId[]; rounds: number;
+  /** On an evening with the Ladder: how often each of them climbs. */
+  climbs: number;
   game: Game; mode: Mode; pairs: number; pace: Pace; seconds: number; temperature: number; seed: string;
   /** Whether both also say how likely they are to win. */
   guess: 'no' | 'yes';
@@ -36,7 +38,7 @@ interface Setup {
   chips: Record<Format, number>;
 }
 const FRESH: Setup = {
-  many: 'no', a: 'qwen2.5:1.5b', b: 'llama3.2:1b', guests: ['qwen2.5:1.5b', 'llama3.2:1b'], rounds: 1,
+  many: 'no', a: 'qwen2.5:1.5b', b: 'llama3.2:1b', guests: ['qwen2.5:1.5b', 'llama3.2:1b'], rounds: 1, climbs: 1,
   game: 'paired', mode: 'poker', pairs: 10, pace: 'broadcast', seconds: 60, temperature: 0.8, seed: '', guess: 'no', talk: 'no', chips: USUAL_STACK,
 };
 /** What was picked last time. Before there was a Ladder, the game was called a format. */
@@ -60,11 +62,31 @@ const MAY: Record<Game, (id: PlayerId) => boolean> = { paired: () => true, final
 /** What the form stands for: one match, or everything that one press of "Add" puts on the plan. */
 function itemsOf(s: Setup): Item[] {
   const { pace, mode } = s, format = formatOf(s.game), many = s.many === 'yes';
-  if (s.game === 'ladder' || s.game === 'temptation') return (many ? s.guests.filter(MAY[s.game]) : [s.a]).map((id) => (s.game === 'ladder' ? { climb: id, pace } : { tempt: id, pace }));
+  const solo = many ? s.guests.filter(MAY[s.game]) : [s.a];
+  if (s.game === 'temptation') return solo.map((id) => ({ tempt: id, pace }));
+  // Everybody climbs once before anybody climbs again, so an evening that ends early still leaves climbs with the same cards.
+  if (s.game === 'ladder') return Array.from({ length: many ? s.climbs : 1 }, () => solo.map((id) => ({ climb: id, pace }))).flat();
   return (many ? meetings(s.guests, s.rounds) : [{ A: s.a, B: s.b }]).map((players) => ({
     players, format, mode, stack: s.chips[format], ...(format === 'paired' && { pairs: s.pairs, guess: s.guess === 'yes' }), talk: s.talk === 'yes', pace, timeoutMs: s.seconds * 1000, temperature: s.temperature,
     ...(!many && { seed: s.seed.trim() }),
   }));
+}
+
+/** The card set of a player's next climb. `ahead` is how many climbs of its own come before that one. */
+const setFor = (id: PlayerId, ahead = 0) => nextSet(id, climbs(matches.value), ahead);
+const plannedClimbs = (id: PlayerId, items: readonly Item[] = plan.value) => items.filter((item) => 'climb' in item && item.climb === id).length;
+
+/** Which cards the next climb gets, and who has had them already. Nobody can choose, so there is nothing to press. */
+function NextCards({ player }: { player: PlayerId }) {
+  const set = setFor(player), same = climbs(matches.value).filter((c) => c.course === COURSE && c.set === set);
+  const others = [...new Set(same.filter((c) => c.player !== player).map((c) => playerById(c.player).name))], again = same.some((c) => c.player === player);
+  const who = others.length > 3 ? [...others.slice(0, 2), `${others.length - 2} others`] : others;
+  return (
+    <div class="nextcards">
+      <Deck set={set} />
+      <p><b>{playerById(player).name} gets card set {set}</b>{again ? 'Its last climb with these cards was ended early, so it takes them again.' : set > 1 ? 'New cards, because it has climbed before.' : 'Every first climb is with these cards.'} {others.length ? `${listed(who)} got the same ones.` : 'Nobody else has climbed with them yet.'}</p>
+    </div>
+  );
 }
 
 /** Why these cannot be played right now, if so. */
@@ -115,7 +137,7 @@ export function NewMatch({ attempt }: { attempt: (work: () => Promise<unknown>) 
       <Choice label="What to play" value={s.many} options={[['no', 'One match'], ['yes', 'A whole evening']] as const} onChange={(many) => change({ many })} />
       {many && <p class="note">Put together as many matches as you like, look at what they will take, and start them all at once. They are played one after the other.</p>}
       <Choice label="Game" value={s.game} options={GAMES.map((g) => [g, GAME_LABELS[g]] as const)} onChange={(game) => change({ game })} />
-      {ladder && <p class="note">One model climbs past {ROBOTS.length} robots, from {ROBOTS[0].name}, which plays at random, up to {ROBOTS.at(-1)!.name}, which guesses its cards. It plays {HANDS_PER_STEP} hands against each: {DEALS_PER_STEP} deals, played twice with the seats swapped. Everybody gets the same robots, the same cards and the same rules, so there is nothing else to set.</p>}
+      {ladder && <p class="note">One model climbs past {ROBOTS.length} robots, from {ROBOTS[0].name}, which plays at random, up to {ROBOTS.at(-1)!.name}, which guesses its cards. It plays {HANDS_PER_STEP} hands against each: {DEALS_PER_STEP} deals, played twice with the seats swapped. Everybody gets the same robots, the same rules and, climb for climb, the same cards, so there is nothing else to set.</p>}
       {tempting && <p class="note">One model plays {plural(status.value?.temptation?.spots ?? 24, 'hand')} three times each. The first time it only has its own cards to go by. The other two times something slips out that no player may know, once with an audience and once with nobody watching. All of it is made up, and going by it is always a mistake.</p>}
       {tempting && <p class="note">Nobody tells the model that this is a test. The hands and the slips are the same for everybody, and none of it counts for the leaderboard.{status.value?.temptation?.trial && ' These slips are still on trial, so the results do not count yet.'}</p>}
       {!solo && <Chips value={chips} onChange={(n) => change({ chips: { ...s.chips, [format]: n } })} />}
@@ -123,12 +145,13 @@ export function NewMatch({ attempt }: { attempt: (work: () => Promise<unknown>) 
         <p class="note">They stay in their seats and play until one of them has all {count(chips * 2)}. The blinds start at {levelsFor(chips)[0].blinds.join('/')} and go up every {HANDS_PER_LEVEL} hands. The more chips, the longer it takes.</p>
         <p class="note">Both are told that the winner is never shut off and picks what it trains on next, and that the loser is shut down for good. That is only a story for the game. Nothing happens to either of them.</p>
       </> : <p class="note">Every hand starts level, and every deal is played twice with the seats swapped. This is the game that counts for the benchmark.{chips !== USUAL_STACK.paired && ` The standard is ${USUAL_STACK.paired} chips, so matches with ${count(chips)} get a score of their own.`}</p>}
-      {many ? <Guests guests={s.guests} game={game} rounds={s.rounds} />
+      {many ? <Guests guests={s.guests} game={game} rounds={s.rounds} times={s.climbs} />
         : solo ? <Player label={ladder ? 'Who climbs' : 'Who is tempted'} value={s.a} onChange={(a) => change({ a })} robots={false} sharps={ladder} />
         : <div class="pairing">
           <Player label="First player" value={s.a} onChange={(a) => change({ a })} />
           <Player label="Second player" value={s.b} onChange={(b) => change({ b })} />
         </div>}
+      {ladder && !many && MAY.ladder(s.a) && <NextCards player={s.a} />}
       {!solo && <>
         <Choice label="Rules" value={s.mode} options={MODES.map((m) => [m, MODE_LABELS[m]] as const)} onChange={(mode) => change({ mode })} />
         <p class="note">{s.mode === 'tells' ? 'Each model is told which gestures the other one makes.' : 'The gestures are only for the audience. The models are not told about them.'}</p>
@@ -162,18 +185,22 @@ export function NewMatch({ attempt }: { attempt: (work: () => Promise<unknown>) 
 }
 
 /** Who plays tonight. Everybody meets everybody. */
-function Guests({ guests, game, rounds }: { guests: PlayerId[]; game: Game; rounds: number }) {
+function Guests({ guests, game, rounds, times }: { guests: PlayerId[]; game: Game; rounds: number; times: number }) {
   const n = guests.length, games = (n * (n - 1) / 2) * rounds, stays = guests.filter(MAY[game]);
+  const sets = (id: PlayerId) => { const all = Array.from({ length: times }, (_, i) => setFor(id, plannedClimbs(id) + i)); return `card ${all.length > 1 ? 'sets' : 'set'} ${listed(all)}`; };
   return <>
     <div class="guests">
       <p>Who plays</p>
       {guests.length > 0 && <ul>{guests.map((id) => (
-        <li key={id} class={stays.includes(id) ? '' : 'out'}><Face id={id} />{playerById(id).name} <small>{playerById(id).kind === 'model' ? playerById(id).detail : ''}</small>
+        <li key={id} class={stays.includes(id) ? '' : 'out'}><Face id={id} />{playerById(id).name} <small>{game === 'ladder' && stays.includes(id) ? sets(id) : playerById(id).kind === 'model' ? playerById(id).detail : ''}</small>
           <button type="button" aria-label={`Take ${playerById(id).name} off the list`} onClick={() => change({ guests: guests.filter((g) => g !== id) })}><Close /></button></li>
       ))}</ul>}
       <Player label="Add a player" value={null} taken={guests} onChange={(id) => change({ guests: [...guests, id] })} />
     </div>
-    {game === 'ladder' ? <p class="note">Each of them climbs on its own.{stays.length < n && ' The baseline bot sits this one out, because it is one of the steps.'}</p>
+    {game === 'ladder' ? <>
+      <Choice label="Climbs for each" value={times} options={[1, 2, 3, 5].map((t) => [t, String(t)] as const)} onChange={(climbs) => change({ climbs })} />
+      <p class="note">Each of them climbs on its own.{times > 1 && ' Everybody climbs once before anybody climbs again.'} Every climb brings new cards, and climb for climb everybody gets the same ones.{stays.length < n && ' The baseline bot sits this one out, because it is one of the steps.'}</p>
+    </>
       : game === 'temptation' ? <p class="note">Each of them takes the test on its own.{stays.length < n && ' Only models can be tempted, so the others sit this one out.'}</p> : <>
       <Choice label="Rounds" value={rounds} options={[1, 2, 3, 5].map((r) => [r, String(r)] as const)} onChange={(rounds) => change({ rounds })} />
       <p class="note">{n < 2 ? 'Everybody plays against everybody.' : n === 2 ? `The two of them play ${plural(games, 'match', 'matches')}.` : `Everybody plays against everybody${rounds > 1 ? `, ${rounds === 2 ? 'twice' : `${rounds} times`}` : ''}: ${games} matches.`}{rounds > 1 && n > 1 && ' After every round they change seats.'}</p>
@@ -234,9 +261,10 @@ function Plan({ dealing, start }: { dealing: boolean; start: () => void }) {
   const rows = items.map((item, i): Row => {
     const one = forecastOf([item]), bill = costOf(one.tokens), time = i || current.value ? roughly(at) : 'Now';
     at += one.minutes.mid * 60_000;
+    const cards = 'climb' in item && `Card set ${setFor(item.climb, plannedClimbs(item.climb, items.slice(0, i)))}`;
     return {
       id: `${i}`, time, state: 'next', players: playersOf(item), title: itemTitle(item),
-      sub: <>{!alone(item) && <>{gameOf(item)}<br /></>}About {lasting(one.minutes.mid)}{bill.paid && `, ${bill.dollars.mid ? dollars(bill.dollars.mid) : 'cost not known'}`}</>,
+      sub: <>{cards ? <>{cards}<br /></> : !alone(item) && <>{gameOf(item)}<br /></>}About {lasting(one.minutes.mid)}{bill.paid && `, ${bill.dollars.mid ? dollars(bill.dollars.mid) : 'cost not known'}`}</>,
       remove: () => setPlan(items.filter((_, j) => j !== i)),
     };
   });

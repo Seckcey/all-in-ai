@@ -355,6 +355,21 @@ test('one call deals a climb up the whole ladder, on the same terms for everybod
   assert.equal((await post(`/api/control/matches/${first.id}/stop`)).status, 200);
   await until(() => steps[0].isOver, 'the climb stops');
   assert.deepEqual(store.matches.slice(before).map((m) => m.id), [first.id], 'and takes the steps after it along');
+
+  // A climb that was ended early is taken again with the same cards. The one after it gets new ones, and nobody can ask for a set.
+  const start = async () => { const { settings: { ladder } } = (await (await post('/api/control/ladder', { ...climb, set: 9, ladder: { set: 9 } })).json()) as MatchSummary; return ladder!; };
+  const stop = async (id: string) => { assert.equal((await post(`/api/control/matches/${store.matches.findLast((m) => m.settings.ladder?.id === id)!.id}/stop`)).status, 200); };
+  const [again, second, third] = [await start(), await start(), await start()];
+  assert.deepEqual([first.settings.ladder!, again, second, third].map((l) => l.set), [1, 1, 2, 3]);
+  assert.equal(again.cards, first.settings.ladder!.cards);
+  assert.equal(new Set([again, second, third].map((l) => l.cards)).size, 3);
+  // The second one is called off before it has begun, so its cards are next. The third one keeps its own.
+  await stop(second.id);
+  const [made, last] = [await start(), await start()];
+  assert.deepEqual([made.set, made.cards, last.set], [2, second.cards, 4]);
+  for (const { id } of [third, made, last]) await stop(id);
+  assert.equal((await post(`/api/control/matches/${store.matches.find((m) => m.settings.ladder?.id === again.id)!.id}/stop`)).status, 200);
+  await until(() => store.matches.every((m) => m.isOver), 'the table is empty again');
   pc.close(); await pc.done;
 });
 
@@ -416,7 +431,7 @@ test('a whole evening is checked first and dealt then, and the rest of it can be
   const count = store.matches.length;
   for (const [items, wrong] of [
     [[], /1 to 100/], [undefined, /1 to 100/], [Array(101).fill(robots), /1 to 100/], [[robots, { ...robots, pairs: 0 }], /^Match 2: /], [[robots, null], /^Match 2: /],
-    [[robots, { climb: 'baseline' }], /^Match 2: /], [[robots, { climb: 'qwen2.5:1.5b', pace: 'express' }], /./],
+    [[robots, { climb: 'baseline' }], /^Match 2: /], [[robots, { climb: 'qwen2.5:1.5b', pace: 'express' }], /./], [[{ climb: 'qwen2.5:1.5b', pace: 'express' }, { climb: 'gpt', pace: 'express' }], /^Match 2: /],
   ] as const) {
     const response = await post('/api/control/evening', { items });
     assert.ok(response.status === 400 || response.status === 409, `${response.status}`);
@@ -425,12 +440,14 @@ test('a whole evening is checked first and dealt then, and the rest of it can be
   assert.equal(store.matches.length, count, 'nothing is dealt unless all of it can be');
 
   const pc = await connectPc(['qwen2.5:1.5b'], firstCheap);
-  assert.equal((await post('/api/control/evening', { items: [robots, final, { climb: 'qwen2.5:1.5b', pace: 'express' }, robots] })).status, 201);
+  assert.equal((await post('/api/control/evening', { items: [robots, final, ...Array(2).fill({ climb: 'qwen2.5:1.5b', pace: 'express' }), robots] })).status, 201);
   const status = async () => (await (await fetch(`${base}/api/status`)).json()) as ServerStatus;
   const planned = (await status()).evening!;
-  assert.deepEqual([planned.over, planned.matches.length], [false, 9]);
+  assert.deepEqual([planned.over, planned.matches.length], [false, 15]);
+  const ladders = planned.matches.map((id) => store.get(id)!.settings.ladder);
+  assert.deepEqual([2, 7, 8, 13].map((i) => [ladders[i]!.step, ladders[i]!.set]), [[1, 1], [6, 1], [1, 2], [6, 2]], 'whoever climbs twice in one evening gets new cards the second time');
   assert.deepEqual(planned.matches.map((id) => store.get(id)!.settings.format).slice(0, 2), ['paired', 'final']);
-  assert.deepEqual(await (await post('/api/control/evening/clear')).json(), { cleared: 8 });
+  assert.deepEqual(await (await post('/api/control/evening/clear')).json(), { cleared: 14 });
   const { evening, current } = await status();
   assert.deepEqual(evening!.matches, [current]);
   await post(`/api/control/matches/${current}/stop`);

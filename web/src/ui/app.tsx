@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks';
+import { setOf } from '../../../shared/ladder.ts';
 import { gameName, type MatchSettings } from '../../../shared/protocol.ts';
 import { toggleCommentator } from '../commentator.ts';
 import { toggleSound, toggleVoices } from '../sound/sound.ts';
@@ -23,9 +24,10 @@ export const local = (to: Page) => (e: MouseEvent) => {
   go(to);
 };
 
-/** What is being played. The longest name only fits on a phone without the word "battle". */
+/** What is being played. The longest name only fits on a phone without the word "battle", and a climb with another card set has a short name for next to the evening's badge. */
 function Playing({ settings }: { settings: MatchSettings }) {
-  const [game, extras] = gameName(settings).split(' battle');
+  const [game, extras] = gameName(settings).split(' battle'), { ladder } = settings;
+  if (ladder && setOf(ladder) > 1) return <span><span class="full">{game}</span><span class="brief">Card set {setOf(ladder)}, step {ladder.step}</span></span>;
   return <span>{game}{extras !== undefined && <><span class={settings.guess || settings.talk ? 'roomy' : ''}> battle</span>{extras}</>}</span>;
 }
 
@@ -42,7 +44,7 @@ function Service() {
       {outdated.value && link.value !== 'lost' && <button type="button" class="warned fresh" onClick={() => location.reload()}><i class="lamp ok" />Reload for the new version</button>}
       {viewer.failed.value && <span>{viewer.failed.value}</span>}
       {summary && <><b>Match {summary.number}</b><Playing settings={summary.settings} /></>}
-      {summary && table.hand >= 0 && <span>{table.level ? `Hand ${table.hand + 1}, ${blindsOf(table.level)}` : <>Deal {table.deal + 1}<span class={table.tempting ? 'roomy' : ''}> of {summary.settings.pairs}</span><span class="leg">, {legOf(table.leg, table.tempting)}</span></>}</span>}
+      {summary && table.hand >= 0 && <span>{table.level ? `Hand ${table.hand + 1}, ${blindsOf(table.level)}` : <>Deal {table.deal + 1}<span class={table.tempting ? 'roomy' : 'outof'}> of {summary.settings.pairs}</span><span class="leg">, {legOf(table.leg, table.tempting)}</span></>}</span>}
     </p>
   );
 }
