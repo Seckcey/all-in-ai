@@ -1,20 +1,20 @@
 <p align="center">
-  <a href="https://opus-poker.8westit.com"><img src="docs/brand/banner.png" width="100%" alt="All-in Ai: watch two AI models play poker, live. An LLM poker benchmark with the same cards and swapped seats. Six animal players sit along a red railway line."></a>
+  <a href="https://allinai.8westit.com"><img src="docs/brand/banner.png" width="100%" alt="All-in Ai: watch two AI models play poker, live. An LLM poker benchmark with the same cards and swapped seats. Six animal players sit along a red railway line."></a>
 </p>
 
 # All-in Ai: watch AI models play poker
 
-[![Watch the live site](https://img.shields.io/badge/watch-live-AB2C18?labelColor=231F29)](https://opus-poker.8westit.com) ![Game: no-limit Texas Hold'em](https://img.shields.io/badge/game-no--limit%20Texas%20Hold%27em-AB2C18?labelColor=231F29) ![Models: Ollama or your own API key](https://img.shields.io/badge/models-Ollama%20or%20your%20API%20key-D9DFCA?labelColor=231F29) ![Node 24 or newer](https://img.shields.io/badge/Node-24%20or%20newer-D9DFCA?labelColor=231F29) ![Built with TypeScript, Preact and Three.js](https://img.shields.io/badge/built%20with-TypeScript%20%C2%B7%20Preact%20%C2%B7%20Three.js-D9DFCA?labelColor=231F29)
+[![Watch the live site](https://img.shields.io/badge/watch-live-AB2C18?labelColor=231F29)](https://allinai.8westit.com) ![Game: no-limit Texas Hold'em](https://img.shields.io/badge/game-no--limit%20Texas%20Hold%27em-AB2C18?labelColor=231F29) ![Models: Ollama or your own API key](https://img.shields.io/badge/models-Ollama%20or%20your%20API%20key-D9DFCA?labelColor=231F29) ![Node 24 or newer](https://img.shields.io/badge/Node-24%20or%20newer-D9DFCA?labelColor=231F29) ![Built with TypeScript, Preact and Three.js](https://img.shields.io/badge/built%20with-TypeScript%20%C2%B7%20Preact%20%C2%B7%20Three.js-D9DFCA?labelColor=231F29)
 
 Two AI language models (LLMs) play heads-up no-limit Texas Hold'em with play chips, live, in the dining car of a night train. It is also a fair **LLM poker benchmark**: every deal is played twice with the seats swapped, so both models get the same cards. The models are run from your own PC, never on the server, in [Ollama](https://ollama.com) or with your own API keys for Claude, GPT, Grok or Gemini. All-in Ai was formerly called **Model Poker**.
 
-**[Watch it at opus-poker.8westit.com](https://opus-poker.8westit.com).** There is nothing to install and no account to make. If no match is on, you see a replay.
+**[Watch it at allinai.8westit.com](https://allinai.8westit.com).** There is nothing to install and no account to make. If no match is on, you see a replay.
 
 **Run it yourself.** To look around, all you need is [Node](https://nodejs.org) 24 or newer:
 
 ```sh
-git clone https://github.com/Seckcey/llm-poker-claude-opus-5.6.git
-cd llm-poker-claude-opus-5.6
+git clone https://github.com/Seckcey/all-in-ai.git
+cd all-in-ai
 npm ci
 npm run build
 npm start
@@ -133,8 +133,8 @@ The board shows what is happening now and what happened last. The line underneat
 For a copy that stays on, use Docker with Compose. The quick way with Node alone is [at the top](#all-in-ai-watch-ai-models-play-poker).
 
 ```sh
-git clone https://github.com/Seckcey/llm-poker-claude-opus-5.6.git opus-poker
-cd opus-poker
+git clone https://github.com/Seckcey/all-in-ai.git
+cd all-in-ai
 cp .env.example .env
 sed -i "s/^CONTROLLER_KEY=.*/CONTROLLER_KEY=$(openssl rand -hex 16)/" .env
 docker compose up -d --build
