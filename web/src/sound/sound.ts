@@ -1,5 +1,6 @@
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import { playerById } from '../../../shared/players.ts';
+import { nextRemark, remark } from '../commentator.ts';
 import { keep, recall } from '../engine/keep.ts';
 import { page, viewer } from '../state.ts';
 import type { Player } from './player.ts';
@@ -12,6 +13,8 @@ export const held = signal(sound.value);
 export const voices = signal(recall('voices') !== 'off');
 /** Whether this device has a voice of its own that can speak English. Null as long as nobody has asked. */
 export const canSpeak = signal<boolean | null>(null);
+/** Whether what is said can be heard and not just read. */
+export const aloud = computed(() => sound.value && !held.value && voices.value && canSpeak.value === true);
 
 const synth = 'speechSynthesis' in window ? speechSynthesis : null;
 const speaker = synth && new Speaker(synth);
@@ -64,7 +67,7 @@ if (held.peek()) {
 // Nobody wants to look for the tab that is making a noise.
 document.addEventListener('visibilitychange', () => {
   if (!context || !sound.peek()) return;
-  if (document.hidden) { speaker?.stop(); viewer.speaking = null; void context.suspend(); } else void context.resume();
+  if (document.hidden) { speaker?.stop(); viewer.until = null; void context.suspend(); } else void context.resume();
 });
 addEventListener('pagehide', () => speaker?.stop());
 
@@ -73,16 +76,19 @@ export const talking = () => speaker?.talking ?? null;
 
 /** Called once for every picture, right after the match has moved on. */
 export function hear(jolted: boolean): void {
-  if (!context || !sound.peek() || document.hidden) { viewer.speaking = null; return; }
+  if (!context || !sound.peek() || document.hidden) { viewer.until = null; return; }
   const near = page.peek() === 'table', found = viewer.timeline.at(viewer.time), players = viewer.summary.peek()?.settings.players;
   if (speaker && players) {
-    const seats = found?.beat.after.seats ?? ['A', 'B'];
-    viewer.speaking = speaker.follow({
+    const seats = found?.beat.after.seats ?? ['A', 'B'], note = remark.peek();
+    // Where the players speak for themselves, the commentator only speaks up when it matters. The rest can be read.
+    const crowded = viewer.summary.peek()!.settings.format === 'final' && viewer.peek.peek();
+    viewer.until = speaker.follow({
       match: viewer.id.peek() ?? '', beat: found?.beat ?? null, into: found?.into ?? 0, playing: viewer.playing.peek() && near && voices.peek(), speed: viewer.speed.peek(), peek: viewer.peek.peek(),
       hurried: viewer.live.peek() && viewer.timeline.duration - viewer.time > 10, cast: [playerById(players[seats[0]]).character, playerById(players[seats[1]]).character],
+      time: viewer.time, remark: note && crowded && note.weight < 2 ? null : note, next: nextRemark,
     });
   }
   player?.follow({
-    timeline: viewer.timeline, time: viewer.time, playing: viewer.playing.peek(), speed: viewer.speed.peek(), peek: viewer.peek.peek(), emergedAt: viewer.emergedAt, near, jolted, talking: talking() !== null,
+    timeline: viewer.timeline, time: viewer.time, playing: viewer.playing.peek(), speed: viewer.speed.peek(), peek: viewer.peek.peek(), emergedAt: viewer.emergedAt, near, jolted, talking: speaker?.busy ?? false,
   });
 }

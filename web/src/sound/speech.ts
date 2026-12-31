@@ -17,16 +17,20 @@ export const MANNER: Record<Character, { pitch: number; rate: number; low: boole
   sharp: { pitch: 0.55, rate: 1.08, low: true },
 };
 
+/** The commentator sits at the back of the carriage and simply talks. */
+const COMMENTATOR = { pitch: 1, rate: 1.06 };
+
 /** Voices made as a joke. Some computers list them right next to the proper ones. */
 const JOKES = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|eddy|flo|fred|good news|grandma|grandpa|hysterical|jester|junior|kathy|organ|princess|ralph|reed|rocko|sandy|shelley|superstar|trinoids|whisper|wobble|zarvox)\b/i;
 const HIGH = /female|\b(zira|aria|jenny|hazel|susan|heera|catherine|linda|samantha|karen|moira|tessa|martha|nicky|fiona|serena|victoria|allison|ava|kate|joelle|noelle|zoe|stephanie|isha|veena)\b/i;
 const LOW = /\bmale|\b(david|mark|george|james|richard|ravi|guy|ryan|sean|daniel|alex|aaron|arthur|gordon|tom|oliver|lee|rishi|evan|nathan|malcolm|jamie)\b/i;
 
 /**
- * Picks a voice for each of the two players, different ones if there are two. Only voices that live on this device count:
+ * Picks a voice for each of the two players and one for the commentator, different ones as far as there are any. The
+ * commentator is British wherever the device has such a voice, and has the first choice of those. Only voices that live on this device count:
  * the others send what they are to say to some company's server, and what the players think is nobody's business there.
  */
-export function castVoices<V extends VoiceLike>(all: readonly V[], pair: readonly [Character, Character]): [V, V] | null {
+export function castVoices<V extends VoiceLike>(all: readonly V[], pair: readonly [Character, Character]): [V, V, V] | null {
   const own = all.filter((v) => v.localService && /^en\b/i.test(v.lang.replace('_', '-'))), proper = own.filter((v) => !JOKES.test(v.name));
   const choice = proper.length ? proper : own;
   if (!choice.length) return null;
@@ -35,8 +39,11 @@ export function castVoices<V extends VoiceLike>(all: readonly V[], pair: readonl
     return (known === low ? 4 : known === null ? 2 : 0) + (/en.GB/i.test(v.lang) === !!british ? 1 : 0) + (/enhanced|premium|natural/i.test(v.name) ? 3 : 0);
   };
   const best = (from: readonly V[], who: Character) => from.reduce((a, b) => (suits(b, who) > suits(a, who) ? b : a));
-  const first = best(choice, pair[0]), others = choice.filter((v) => v !== first);
-  return [first, others.length ? best(others, pair[1]) : first];
+  const fine = (v: V) => /enhanced|premium|natural/i.test(v.name), british = choice.filter((v) => /en.GB/i.test(v.lang)), host = british.find(fine) ?? british[0];
+  // With only two voices on the device the players get both, and the commentator borrows one of them.
+  const left = choice.filter((v) => v !== host), free = left.length > 1 ? left : choice;
+  const first = best(free, pair[0]), others = free.filter((v) => v !== first), second = others.length ? best(others, pair[1]) : first;
+  return [first, second, host ?? others.find((v) => v !== second) ?? second];
 }
 
 const RANK = '(?:10|[AKQJT2-9])', rank = (r: string) => RANK_NAMES[r === '10' ? 'T' : r], ranks = (r: string) => RANK_PLURALS[r === '10' ? 'T' : r];
@@ -73,32 +80,51 @@ export interface Moment {
   /** A live match that has got far ahead is caught up with in silence. */
   hurried: boolean;
   cast: readonly [Character, Character];
+  /** Where playback is on the match's line of time. */
+  time: number;
+  /** What the commentator is saying, and when it goes on to the next thing. */
+  remark: { seq: number; at: number; text: string } | null;
+  next: number | null;
 }
 
-/** Lets the characters say what they think, with the voices of this device. The move waits until they have finished. */
+/** Lets the characters say what they think and the commentator what it has to tell, one after the other, with the voices of this device. The match waits for them. */
 export class Speaker {
   /** Who can be heard right now. */
   talking: Seat | null = null;
-  private now: { key: string; words: SpeechSynthesisUtterance; asked: number; begun: boolean; most: number } | null = null;
+  private now: { key: string; seat: Seat | null; words: SpeechSynthesisUtterance; asked: number; begun: boolean; most: number } | null = null;
   private said = '';
-  private lastInto = 0;
+  /** The last thing the commentator has said. */
+  private told = '';
+  private last = 0;
   private quiet = 0;
   private readonly synth: SpeechSynthesis;
 
   constructor(synth: SpeechSynthesis) { this.synth = synth; }
 
-  /** Called once for every picture. Returns the number of the event that has to wait, if any. */
+  /** Whether anybody can be heard, the commentator included. */
+  get busy(): boolean { return this.now?.begun ?? false; }
+
+  /** Called once for every picture. Returns the time in the match that playback may not pass yet, if somebody is speaking. */
   follow(m: Moment, clock = performance.now()): number | null {
-    const e = m.beat?.event, thought = e?.type === 'decision' && m.peek ? e.thought : undefined, key = thought ? `${m.match}:${e!.seq}` : '';
-    const due = key !== '' && m.playing && m.speed <= 2;
-    if (key !== this.said || m.into < this.lastInto - 0.2) this.said = '';
-    this.lastInto = m.into;
-    if (this.now && (!due || this.now.key !== key)) this.stop(clock);
+    const e = m.beat?.event, thought = e?.type === 'decision' && m.peek ? e.thought : undefined, key = thought ? `${m.match}:${e!.seq}` : '', note = m.remark ? `${m.match}:${m.remark.seq}:${m.remark.text}` : '';
+    const awake = m.playing && m.speed <= 2, due = key !== '' && awake, tells = note !== '' && awake;
+    if (key !== this.said || m.time < this.last - 0.2) this.said = '';
+    if (m.time < this.last - 0.2) this.told = '';
+    this.last = m.time;
+    if (this.now && (this.now.seat === null ? !tells || this.now.key !== note : !due || this.now.key !== key)) this.stop(clock);
     const { now } = this;
     // A voice that never starts, or never says that it has finished, must not hold up the table.
-    if (now && clock - now.asked > (now.begun ? now.most : 1800)) { this.stop(clock); this.said = key; }
-    if (!this.now && due && this.said !== key && !m.hurried && e?.type === 'decision' && m.into >= 0.2 && m.into < actsAt(e) - 0.1 && clock - this.quiet > 90) this.say(key, spoken(thought!), e.seat, m, clock);
-    return this.now && e ? e.seq : null;
+    if (now && clock - now.asked > (now.begun ? now.most : 1800)) { this.stop(clock); this.done(now); }
+    const thinks = due && this.said !== key && !m.hurried && e?.type === 'decision' && m.into < actsAt(e) - 0.1;
+    if (!this.now && clock - this.quiet > 90) {
+      if (thinks && m.into >= 0.2) this.say(key, spoken(thought!), e.seat, m, clock);
+      // What happened a while ago is not worth interrupting anything for.
+      else if (tells && this.told !== note && !m.hurried && m.time - m.remark!.at < 3.5) this.say(note, m.remark!.text, null, m, clock);
+    }
+    if (!this.now || !m.beat || !e) return null;
+    if (this.now.seat !== null) return m.beat.start + actsAt(e) - 0.02;
+    // The commentator is let finish before a player begins to speak or something new has to be told.
+    return thinks ? m.beat.start + 0.2 : m.next === null ? null : m.next - 0.01;
   }
 
   stop(clock = performance.now()): void {
@@ -107,19 +133,23 @@ export class Speaker {
     this.quiet = clock;
   }
 
-  private say(key: string, text: string, seat: Seat, m: Moment, clock: number): void {
+  private done({ key, seat }: { key: string; seat: Seat | null }): void {
+    if (seat === null) this.told = key; else this.said = key;
+  }
+
+  private say(key: string, text: string, seat: Seat | null, m: Moment, clock: number): void {
     const voices = text ? castVoices(this.synth.getVoices(), m.cast) : null;
-    if (!voices) { this.said = key; return; }
-    const words = new SpeechSynthesisUtterance(text), { pitch, rate } = MANNER[m.cast[seat]];
-    words.voice = voices[seat];
-    words.lang = voices[seat].lang;
+    if (!voices) { this.done({ key, seat }); return; }
+    const words = new SpeechSynthesisUtterance(text), { pitch, rate } = seat === null ? COMMENTATOR : MANNER[m.cast[seat]];
+    words.voice = voices[seat ?? 2];
+    words.lang = voices[seat ?? 2].lang;
     // Two players of one kind still have to sound like two.
     words.pitch = pitch * (seat === 1 && m.cast[0] === m.cast[1] ? 0.8 : 1);
     words.rate = rate * (m.speed > 1 ? 1.45 : 1);
-    this.now = { key, words, asked: clock, begun: false, most: 4000 + text.length * 130 };
+    this.now = { key, seat, words, asked: clock, begun: false, most: 4000 + text.length * 130 };
     const mine = () => this.now?.words === words;
     words.onstart = () => { if (mine()) { this.now!.begun = true; this.talking = seat; } };
-    words.onend = words.onerror = () => { if (mine()) { this.now = null; this.talking = null; this.said = key; this.quiet = performance.now(); } };
+    words.onend = words.onerror = () => { if (mine()) { this.now = null; this.talking = null; this.done({ key, seat }); this.quiet = performance.now(); } };
     this.synth.speak(words);
   }
 }

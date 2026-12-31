@@ -158,6 +158,7 @@ a { color: inherit; }
 .ears button { height: 38px; min-width: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0; border-radius: 19px; color: var(--cream); font-size: 14px; font-weight: 640;
   background: rgb(14 30 26 / .72); box-shadow: inset 0 0 0 1.5px rgb(243 234 214 / .38), 0 2px 7px rgb(0 0 0 / .4); }
 .ears button:hover { background: rgb(39 73 63 / .92); } .ears button.asks { padding: 0 14px 0 11px; } .ears .icon { width: 21px; height: 21px; }
+.tellers { display: flex; gap: 7px; }
 .heard { padding: 4px 12px 5px; border-radius: 8px; background: rgb(14 30 26 / .82); color: var(--cream); font-size: 14px; font-weight: 600; white-space: nowrap; transition: opacity .2s; } .heard.off { opacity: 0; }
 
 /* What a player is thinking comes out beside its head, for the audience alone. */
@@ -185,6 +186,11 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
   background: linear-gradient(180deg, #27493f, var(--bottle) 34%, #16302a);
   box-shadow: 0 -4px 0 var(--vermilion), 0 -6px 0 var(--ivory);
 }
+/* What the commentator says, like the line below a film. It always takes up the same room, or the picture above would jump. */
+.band.told { padding-top: 9px; }
+.caption { display: grid; place-content: center; height: 28px; margin-bottom: 9px; text-align: center; text-wrap: balance; font: 540 clamp(16.5px, 1.36cqw, 21px)/1.3 var(--slab); letter-spacing: -.005em; color: #fbf3e0; }
+.caption span { animation: utter .3s ease-out; } .caption .icon { display: inline-block; width: 1.12em; height: 1.12em; margin-right: .5em; vertical-align: -.17em; color: #ffc46b; }
+@keyframes utter { from { opacity: 0; transform: translateY(5px); } }
 .scoreline { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: stretch; }
 
 .plate {
@@ -326,6 +332,7 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
 }
 @container car (max-width: 1265px) and (min-width: 761px) {
   .scoreline { grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+  .caption { height: 46px; font-size: 17px; }
   .departures { grid-column: 1 / -1; order: -1; justify-content: center; padding-block: 9px; }
   .flap-row i { width: clamp(17px, 2.5cqw, 23px); height: 28px; }
   .band > .line { gap: 18px; }
@@ -353,6 +360,9 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
   .band { margin-top: 15px; padding: 10px 10px 9px; }
   .scoreline { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .departures { grid-column: 1 / -1; order: -1; padding: 7px 9px; gap: 4px 7px; justify-content: center; }
+  .band.told { padding-top: 7px; } .caption { height: 53px; margin-bottom: 7px; font: 540 13.8px/1.27 var(--grot); letter-spacing: 0; } .caption .icon { margin-right: .35em; }
+  /* The commentator tells what has just happened, so a small screen does without the second line of the board. */
+  .told .departures > :nth-child(n + 3) { display: none; }
   .which { font-size: 11.5px; }
   .flap-row { gap: 1px; }
   .flap-row i { width: calc((var(--board) - 82px) / 24 - 1px); max-width: 20px; height: 22px; font-size: 15px; font-stretch: 78%; border-radius: 2px; }
@@ -399,7 +409,7 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
   .tabbar .mark-ok, .tabbar .mark-bad { position: absolute; top: 4px; left: calc(50% + 5px); min-width: 15px; height: 15px; margin: 0; box-shadow: 0 0 0 2px #132a24; }
   .tabbar .mark-ok .icon { width: 11px; height: 11px; stroke-width: 3.4; } .tabbar .mark-bad { font-size: 10.5px; padding: 0 4px; }
   /* Left and right of the board, where no card ever lies. */
-  .ears { left: 6px; right: 6px; bottom: 8px; justify-content: flex-end; } .ears button { height: 36px; min-width: 36px; } .ears button:nth-of-type(1):not(:last-child) { order: -1; margin-right: auto; }
+  .ears { left: 6px; right: 6px; bottom: 8px; justify-content: space-between; align-items: flex-end; pointer-events: none; } .ears button { height: 36px; min-width: 36px; pointer-events: auto; } .tellers { flex-direction: column; }
   .ears button.asks { padding: 0; } .ears button.asks span { display: none; } .heard { position: absolute; right: 2px; bottom: 44px; font-size: 13px; padding: 4px 10px 5px; }
   .enamel { width: min(306px, 82vw); padding: 11px 16px 11px; }
   .deal .enamel, .waiting-sign .enamel, .step .enamel { max-width: 88vw; padding: 9px 14px 11px; } .enamel > small { font-size: 12px; } .deal .enamel > b { font-size: 21px; } .deal .fates { margin-top: 7px; font-size: 12px; } .deal .fates p { padding: 4px 11px 5px; } .deal .fates p b, .deal .fates p + p b { font-size: 14px; }
@@ -440,7 +450,7 @@ mark.false { text-decoration: underline wavy var(--vermilion); text-decoration-t
   .service { display: flex; font-size: 11px; line-height: 1.2; }
   .glass { border-radius: 26px; }
   .under { display: none; }
-  .departures { padding-block: 5px; }
+  .departures { padding-block: 5px; } .told .departures { display: none; }
   .car:not(.indoors) .scoreline { grid-template-columns: minmax(0, 1fr); gap: 7px; }
   .plate { height: 52px; grid-template: 'sign who stack' 24px 'sign words words' 1fr / 46px minmax(0, 1fr) auto; }
   .plate.seat1 { grid-template: 'stack who sign' 24px 'words words sign' 1fr / auto minmax(0, 1fr) 46px; }

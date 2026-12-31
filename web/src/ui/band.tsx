@@ -4,11 +4,12 @@ import type { Card } from '../../../shared/cards.ts';
 import { soFar } from '../../../shared/evaluate.ts';
 import { odds, type Odds } from '../../../shared/odds.ts';
 import type { PlayerInfo, Seat } from '../../../shared/protocol.ts';
+import { explains, remark } from '../commentator.ts';
 import { said, type Table } from '../replay/timeline.ts';
 import { sideOf, status, viewer } from '../state.ts';
 import { board, brief, capital, cardText, count, DONE, did, NOW, percents, seconds, why } from '../words.ts';
 import { fit, Flaps } from './flaps.tsx';
-import { Cards, Check, GestureSign, Left, Link, Next, Pause, Play, Previous, Right, Swap } from './icons.tsx';
+import { Cards, Check, GestureSign, Left, Link, Mic, Next, Pause, Play, Previous, Right, Swap } from './icons.tsx';
 import { Journey, LineMap } from './linemap.tsx';
 import { narrow, useWidth } from './size.ts';
 
@@ -165,9 +166,17 @@ function Extras() {
 }
 
 /** Everything below the window: who is playing, what just happened, and where in the match you are. */
+/** What the commentator is saying. It has a line of its own, so that it never covers anything on the table. */
+function Caption() {
+  const said = remark.value;
+  return <p class="caption" aria-live="polite">{said && <span key={`${said.seq} ${said.text}`}><Mic />{said.text}</span>}</p>;
+}
+
 export function Band() {
+  const told = explains.value;
   return (
-    <div class="band">
+    <div class={`band ${told ? 'told' : ''}`}>
+      {told && <Caption />}
       <div class="scoreline">
         <Plate seat={0} />
         <Departures />

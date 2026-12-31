@@ -71,8 +71,8 @@ class Viewer {
   readonly failed = signal<string | null>(null);
   timeline = new Timeline();
   time = 0;
-  /** The number of the decision whose player is still saying what it thinks. Its move waits until then. */
-  speaking: number | null = null;
+  /** As long as somebody is speaking, the match does not go on past this moment. */
+  until: number | null = null;
   /** Set when the visitor picked a match themselves, so a new one does not pull them away. */
   private pinned = false;
   private loading: string | null = null;
@@ -193,7 +193,7 @@ class Viewer {
     keep('swapped', on ? 'skip' : null);
   }
 
-  private get leftOut(): LeftOut | undefined { return this.skip.peek() ? { except: this.chosen } : undefined; }
+  get leftOut(): LeftOut | undefined { return this.skip.peek() ? { except: this.chosen } : undefined; }
 
   /** Whoever goes to a swapped hand themselves gets to see that one. */
   private choose(): void {
@@ -209,7 +209,7 @@ class Viewer {
   }
 
   advance(dt: number): void {
-    const end = this.timeline.duration, from = this.time, beat = this.beat.peek();
+    const end = this.timeline.duration, from = this.time;
     const last = this.timeline.beats.at(-1);
     if (!last || !this.playing.peek()) return;
     if (this.live.peek()) {
@@ -224,7 +224,7 @@ class Viewer {
         else if (last.event.type === 'match_ended') this.playing.value = false;
       }
     }
-    if (this.speaking !== null && beat?.event.seq === this.speaking) this.time = Math.min(this.time, Math.max(from, beat.start + actsAt(beat.event) - 0.02));
+    if (this.until !== null) this.time = Math.min(this.time, Math.max(from, this.until));
     const { leftOut } = this, to = leftOut ? this.timeline.skipSwapped(this.time, leftOut) : { time: this.time, waiting: false };
     if (to.waiting && this.running.peek()) this.live.value = true;
     if (to.time !== this.time && !to.waiting) this.emergedAt = this.timeline.at(to.time)!.beat.index;

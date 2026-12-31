@@ -75,7 +75,7 @@ test('thoughts are read out the way a person would say them', () => {
 });
 
 const voice = (name: string, localService = true, lang = 'en-US') => ({ name, lang, localService });
-test('only voices that live on this device are used, and two players get two of them', () => {
+test('only voices that live on this device are used, and everybody gets one of their own', () => {
   const windows = [voice('Microsoft David - English (United States)'), voice('Microsoft Mark - English (United States)'), voice('Microsoft Zira - English (United States)'), voice('Google US English', false), voice('Microsoft Ava Online (Natural)', false)];
   const [fox, llama] = castVoices(windows, ['fox', 'llama'])!;
   assert.match(fox.name, /David|Mark/);
@@ -84,25 +84,40 @@ test('only voices that live on this device are used, and two players get two of 
   assert.notEqual(a, b);
   assert.equal(castVoices([voice('Google US English', false), voice('Google UK English Male', false, 'en-GB')], ['fox', 'llama']), null, 'nothing is sent to an online voice');
   assert.equal(castVoices([voice('Anna', true, 'de-DE')], ['fox', 'llama']), null);
-  assert.deepEqual(castVoices([voice('Zarvox'), voice('Bubbles'), voice('Samantha')], ['fox', 'llama'])!.map((v) => v.name), ['Samantha', 'Samantha']);
+  assert.deepEqual(castVoices([voice('Zarvox'), voice('Bubbles'), voice('Samantha')], ['fox', 'llama'])!.map((v) => v.name), ['Samantha', 'Samantha', 'Samantha']);
+
+  // The commentator is British wherever there is such a voice, and the players leave it alone as long as there are others.
+  const names = (all: ReturnType<typeof voice>[], pair: Parameters<typeof castVoices>[1]) => castVoices(all, pair)!.map((v) => v.name.replace(/^Microsoft | - .*$/g, ''));
+  assert.deepEqual(names(windows, ['fox', 'badger']), ['David', 'Mark', 'Zira'], 'without a British voice it takes the one that is left');
+  const george = voice('Microsoft George - English (United Kingdom)', true, 'en-GB'), hazel = voice('Microsoft Hazel - English (United Kingdom)', true, 'en-GB');
+  assert.deepEqual(names([...windows, george], ['fox', 'badger']), ['David', 'Mark', 'George']);
+  assert.deepEqual(names([...windows, george, hazel], ['badger', 'llama']), ['David', 'Zira', 'George']);
+  assert.deepEqual(names([voice('Samantha'), voice('Alex'), voice('Daniel', true, 'en_GB')], ['fox', 'llama']), ['Alex', 'Samantha', 'Daniel']);
+  assert.deepEqual(names([voice('David'), george], ['fox', 'llama']), ['David', 'George', 'George'], 'two players sound different before anything else');
+  assert.equal(castVoices([...windows, voice('Google UK English Male', false, 'en-GB')], ['fox', 'badger'])![2].localService, true, 'an accent is no reason to send anything to a company');
 });
 
-test('the move waits for the voice, but never for one that hangs', async () => {
-  const line = await played(settings(finalWith(20))), beat = line.beats.find((b) => b.event.type === 'decision' && b.event.thought)!, { seq } = beat.event;
-  type Words = { text: string; onstart?: () => void; onend?: () => void; onerror?: () => void };
-  const asked: Words[] = [];
-  let cancelled = 0;
+/** A device that speaks only when it is told to. */
+function mouth() {
+  type Words = { text: string; voice: { name: string }; rate: number; onstart?: () => void; onend?: () => void; onerror?: () => void };
+  const asked: Words[] = [], count = { cancelled: 0 };
   (globalThis as Record<string, unknown>).SpeechSynthesisUtterance = class { text: string; constructor(text: string) { this.text = text; } };
-  const speaker = new Speaker({ getVoices: () => [voice('David'), voice('Zira')], speak: (w: Words) => { asked.push(w); }, cancel: () => { cancelled++; } } as unknown as SpeechSynthesis);
-  const at = (more: Partial<Moment> = {}): Moment => ({ match: 'm', beat, into: 0.5, playing: true, speed: 1, peek: true, hurried: false, cast: ['fox', 'llama'], ...more });
+  const speaker = new Speaker({ getVoices: () => [voice('David'), voice('Zira'), voice('George', true, 'en-GB')], speak: (w: Words) => { asked.push(w); }, cancel: () => { count.cancelled++; } } as unknown as SpeechSynthesis);
+  return { speaker, asked, count };
+}
+
+test('the move waits for the voice, but never for one that hangs', async () => {
+  const line = await played(settings(finalWith(20))), beat = line.beats.find((b) => b.event.type === 'decision' && b.event.thought)!;
+  const { speaker, asked, count } = mouth(), move = beat.start + actsAt(beat.event) - 0.02;
+  const at = (more: Partial<Moment> = {}): Moment => ({ match: 'm', beat, into: 0.5, time: beat.start + (more.into ?? 0.5), playing: true, speed: 1, peek: true, hurried: false, cast: ['fox', 'llama'], remark: null, next: null, ...more });
   const e = beat.event as Extract<typeof beat.event, { type: 'decision' }>;
 
   for (const quiet of [{ into: 0.05 }, { playing: false }, { speed: 4 }, { peek: false }, { hurried: true }, { into: actsAt(e) }]) { assert.equal(speaker.follow(at(quiet), 1000), null); assert.equal(asked.length, 0, JSON.stringify(quiet)); }
-  assert.equal(speaker.follow(at(), 1100), seq, 'the move waits');
+  assert.equal(speaker.follow(at(), 1100), move, 'the move waits');
   assert.equal(speaker.talking, null, 'nobody moves its head before it can be heard');
   asked[0].onstart!();
   assert.equal(speaker.talking, e.seat);
-  assert.equal(speaker.follow(at({ into: 2 }), 2600), seq);
+  assert.equal(speaker.follow(at({ into: 2 }), 2600), move);
   asked[0].onend!();
   assert.equal(speaker.follow(at({ into: 2 }), 2700), null, 'and goes on as soon as it is over');
   assert.equal(asked.length, 1, 'nothing is said twice');
@@ -110,16 +125,57 @@ test('the move waits for the voice, but never for one that hangs', async () => {
   // Stopping in the middle: it is said again from the start, because half a sentence helps nobody.
   speaker.follow(at({ into: 0.3 }), 1e6);
   assert.equal(speaker.follow(at({ into: 0.5, playing: false }), 1e6 + 100), null);
-  assert.equal(cancelled, 1);
+  assert.equal(count.cancelled, 1);
   asked[1].onerror!();
-  assert.equal(speaker.follow(at({ into: 0.5 }), 1e6 + 300), seq);
+  assert.equal(speaker.follow(at({ into: 0.5 }), 1e6 + 300), move);
   assert.equal(asked.length, 3);
   // This one never starts.
   assert.equal(speaker.follow(at({ into: 0.6 }), 1e6 + 2400), null);
   assert.equal(speaker.follow(at({ into: 0.7 }), 1e6 + 2500), null);
   // Neither does this one ever say that it is over.
   speaker.follow(at({ into: 0.25 }), 2e6); asked[3].onstart!();
-  assert.equal(speaker.follow(at({ into: 0.6 }), 2e6 + 3900), seq);
+  assert.equal(speaker.follow(at({ into: 0.6 }), 2e6 + 3900), move);
   assert.equal(speaker.follow(at({ into: 0.6 }), 2e6 + 60_000), null);
   assert.equal(speaker.talking, null);
+});
+
+test('the commentator and the players let each other finish', async () => {
+  const line = await played(settings(finalWith(20))), beat = line.beats.find((b) => b.event.type === 'decision' && b.event.thought)!, { speaker, asked } = mouth(), move = beat.start + actsAt(beat.event) - 0.02;
+  const remark = { seq: 1, at: beat.start - 0.4, text: 'Ann is ahead and wants to be paid.' };
+  const at = (into: number, more: Partial<Moment> = {}): Moment => ({ match: 'm', beat, into, time: beat.start + into, playing: true, speed: 1, peek: true, hurried: false, cast: ['fox', 'llama'], remark, next: null, ...more });
+
+  assert.equal(speaker.follow(at(0.05), 1000), beat.start + 0.2, 'the player does not begin to speak before the commentator is done');
+  assert.equal(asked[0].text, remark.text);
+  assert.equal(asked[0].voice.name, 'George');
+  assert.equal(speaker.busy, false);
+  asked[0].onstart!();
+  assert.equal(speaker.busy, true);
+  assert.equal(speaker.talking, null, 'neither of the players moves its head for it');
+  assert.equal(speaker.follow(at(0.2), 2500), beat.start + 0.2);
+  asked[0].onend!();
+  assert.equal(speaker.follow(at(0.21), 1e6), move);
+  assert.equal(asked.length, 2, 'now the player says what it thinks');
+  asked[1].onstart!();
+  const next = { seq: 2, at: beat.start + 0.6, text: 'Bob folds the better hand!' };
+  assert.equal(speaker.follow(at(1, { remark: next }), 1e6 + 1000), move, 'something new has to wait');
+  assert.equal(asked.length, 2);
+  asked[1].onend!();
+  assert.equal(speaker.follow(at(1.2, { remark: next, next: beat.start + 4 }), 2e6), beat.start + 4 - 0.01, 'and the match waits before the thing after that');
+  assert.equal(asked[2].text, next.text);
+  asked[2].onend!();
+  assert.equal(speaker.follow(at(1.3, { remark: next }), 3e6), null);
+  assert.equal(asked.length, 3, 'nothing is said twice');
+
+  // Whoever stops, fast-forwards, turns the commentator off or moves to another place does not have to hear the rest.
+  for (const [i, change] of [{ playing: false }, { speed: 4 }, { remark: null }, { remark: { ...next, seq: 5, at: 0 } }].entries()) {
+    const again = { ...next, seq: 100 + i, at: beat.start + 1.3 }, clock = 4e6 + i * 1e5;
+    speaker.follow(at(1.4, { remark: again, beat: null }), clock);
+    assert.equal(asked.length, 4 + i);
+    asked[3 + i].onstart!();
+    speaker.follow(at(1.5, { remark: again, beat: null, ...change }), clock + 500);
+    assert.equal(speaker.busy, false);
+  }
+  // What happened a while ago is not brought up again.
+  speaker.follow(at(9, { remark: { ...next, seq: 200 }, beat: null }), 9e6);
+  assert.equal(asked.length, 7);
 });

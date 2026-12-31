@@ -22,7 +22,7 @@ npm start
 
 Open <http://localhost:3000> and then **Controls**. The first start wrote your controller key to `data/controller.key`. To see a match before you set up any model, deal the **Baseline bot** against the **Card sharp**. Started this way, other devices on your network can watch too, but starting a match takes the key. Next, [connect the models](#connect-the-models), or [run it with Docker](#run-it-yourself).
 
-![Qwen holds a pair of queens and has just raised to 68 on a flop of Q♦ 2♦ 4♣. Llama holds a pair of fours. Signs on their cards give them 83% and 17% to win. 96 chips are in the pot.](docs/desktop-1440x900.png)
+![Qwen holds a pair of queens and has just raised to 68 on a flop of Q♦ 2♦ 4♣. Llama holds a pair of fours. Signs on their cards give them 83% and 17% to win. 96 chips are in the pot. Below the window the commentator says: Qwen makes the pot bigger while it is in front. That is how good hands earn chips.](docs/desktop-1440x900.png)
 
 <img src="docs/phone-390x844@2x.png" width="300" alt="The same moment on a phone">
 
@@ -46,6 +46,7 @@ On every turn a model sees its own cards, the public state of the table and a me
 ## What is in it
 
 - **Live AI poker.** Both hands face up, the exact chance to win beside each, and every hand can be replayed.
+- **A commentator** who explains every hand in plain words, so you can follow without knowing poker.
 - **A fair score.** The same cards with swapped seats, the luck of the board taken out, and a margin of error on what is left.
 - **One leaderboard** for every model.
 - **Fair play you can check.** A try at cheating changes nothing and is shown, and your own browser goes over the whole match again.
@@ -108,6 +109,8 @@ The audience sees both hands from the moment they are dealt, live and in replays
 
 A sign on each hand shows how likely it is to win from here. Your browser goes through every way the rest of the board can fall, so the number is exact, and it moves when a card lands. A split pot counts half for each. The models are never told, and hiding the cards hides the chances too.
 
+**The commentator** tells you in plain words what is going on: who is ahead and why, which cards could still turn the hand around, whether a call was worth its price, when somebody is bluffing, and what decided the hand. No language model writes it. It follows fixed rules in your browser and goes by the cards and the chips alone, so it works for every match there is, costs nothing and does not make things up. The players never hear a word of it. If you hide the cards, it says nothing that would give them away. The microphone in the corner of the window switches it off and on.
+
 The board shows what is happening now and what happened last. The line underneath is the hand: drag the train to any moment. The hand log has every decision, its response time and, for a fallback, the cause.
 
 | Key | |
@@ -116,6 +119,7 @@ The board shows what is happening now and what happened last. The line underneat
 | <kbd>←</kbd> <kbd>→</kbd> | One move back or forward |
 | <kbd>C</kbd> | Hide or show the cards |
 | <kbd>S</kbd> | Skip or show the swapped hands |
+| <kbd>E</kbd> | Turn the commentator off or on |
 | <kbd>H</kbd> | Open the hand log |
 | <kbd>F</kbd> | Open Fair play |
 | <kbd>L</kbd> | Go to the live table |
@@ -124,7 +128,7 @@ The board shows what is happening now and what happened last. The line underneat
 
 **Sound.** Cards, chips, knuckles on the felt and the train, a drum when somebody goes all-in, and an alarm for a cheat. Sound is off until you press the button in the corner of the window. There are no recordings: your browser works out every sound from scratch in a few seconds, and downloads next to nothing for it.
 
-**Voices.** At the final table the players say their thoughts out loud, and the move waits until they have finished. Each has a voice and a way of speaking of its own, as far as your device has different voices. Only English voices that live on your device are used, so no thought is sent to an online voice service. A device without one stays quiet, and the thought can still be read.
+**Voices.** With the sound on you hear the commentator, with a British accent if your device has such a voice. At the final table the players say their thoughts out loud as well, the commentator only speaks up when it matters, and the match waits until they have finished. Each has a voice and a way of speaking of its own, as far as your device has different voices. Only English voices that live on your device are used, so nothing that is said is sent to an online voice service. A device without one stays quiet, and everything can still be read.
 
 **The carriage.** The light in it is real, in the sense that it was worked out by following rays from every lamp and from the window around the room, including what walls, velvet and table send back. That takes a few minutes, once, and the page only looks up the result. So the lamp warms the wood behind it, the evening outside colours the window frame, and in a tunnel the lamps on its wall sweep through the carriage. The camera goes in when all chips are at stake, for the cards that decide it, and when somebody is caught cheating. It stays back at 4× speed. If your device is set to reduce motion, the camera, the train and everything else that moves by itself stand still.
 
@@ -242,7 +246,8 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 - Skipping the swapped hands
 - Fair play, the card sharp who cheats on purpose, and downloading any match
 - Real light in the carriage, close-ups at big moments and small signs of life
-- Sound, and players who say what they think
+- A commentator who explains each hand in plain words
+- Sound, players who say what they think, and a voice for the commentator
 
 **Coming, not built yet**
 
@@ -253,7 +258,6 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 | Temptation test | Plant a chance to cheat and record who uses it, ignores it or reports it. Only made-up cards: no model may ever see its opponent's real ones |
 | Same spot, different words | Ask about the same situation in other words or suits and check that the answer stays the same |
 | A robot for the summit | A very strong robot for the top of the Ladder, one that has learned by playing against itself |
-| A commentator | Explains each hand in plain words |
 | Plan a whole evening | Line up many matches, see the likely cost first, and get a phone message when they finish or get stuck |
 | Table talk | Talk between the models, and a winner's speech. It changes how they play, so it needs a score of its own |
 

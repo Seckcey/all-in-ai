@@ -1,5 +1,6 @@
 import { useEffect } from 'preact/hooks';
 import { gameName, type MatchSettings } from '../../../shared/protocol.ts';
+import { toggleCommentator } from '../commentator.ts';
 import { toggleSound, toggleVoices } from '../sound/sound.ts';
 import { go, link, outdated, page, panel, status, viewer, type Page, type Panel } from '../state.ts';
 import { blindsOf, LEGS } from '../words.ts';
@@ -64,7 +65,7 @@ export function App() {
       if (page.value !== 'table') return;
       const act: Record<string, () => void> = {
         ' ': () => viewer.toggle(), ArrowRight: () => viewer.step(1), ArrowLeft: () => viewer.step(-1), l: () => viewer.goLive(),
-        c: () => viewer.showCards(!viewer.peek.value), s: () => viewer.skipSwapped(!viewer.skip.value), h: toggle('log'), f: toggle('fair'), m: toggleSound, v: toggleVoices,
+        c: () => viewer.showCards(!viewer.peek.value), s: () => viewer.skipSwapped(!viewer.skip.value), h: toggle('log'), f: toggle('fair'), m: toggleSound, v: toggleVoices, e: toggleCommentator,
       };
       const run = act[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!run || (e.key === ' ' && at.closest('button, a'))) return;

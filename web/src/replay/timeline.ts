@@ -181,7 +181,7 @@ export function lengthOf(e: MatchEvent, before: Table, ladder = false): number {
 export interface LeftOut { except: number }
 
 /** Whether a beat belongs to a hand that is left out. What the deal came to never does. */
-function passed({ event, after }: Beat, leftOut?: LeftOut): boolean {
+export function passed({ event, after }: Beat, leftOut?: LeftOut): boolean {
   return !!leftOut && after.leg === 1 && after.hand !== leftOut.except && event.type !== 'pair_ended' && event.type !== 'match_ended';
 }
 

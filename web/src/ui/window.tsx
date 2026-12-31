@@ -4,7 +4,8 @@ import { HANDS_PER_STEP, resultOf, ROBOTS, type StepResult } from '../../../shar
 import { pairOf, playerById } from '../../../shared/players.ts';
 import { FOUL_LABELS, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
 import type { DecisionEvent } from '../replay/timeline.ts';
-import { hear, talking } from '../sound/sound.ts';
+import { comment } from '../commentator.ts';
+import { aloud, hear, talking } from '../sound/sound.ts';
 import { page, sideOf, viewer } from '../state.ts';
 import { count, plural, signed, spread, STREETS, uncapital } from '../words.ts';
 import { chances, guesses, seen } from './band.tsx';
@@ -65,6 +66,7 @@ export function CarriageWindow() {
       const dt = Math.min(0.25, (now - last) / 1000);
       last = now;
       viewer.advance(dt);
+      comment(aloud.peek());
       hear(stage?.jolted ?? false);
       if (!stage || page.peek() !== 'table') return;
       stage.calm = calm.matches;

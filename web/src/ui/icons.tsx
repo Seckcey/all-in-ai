@@ -63,6 +63,8 @@ export const Link = icon(<path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.30
 const speaker = <path d="M4 9.500v5h3.500L12.500 19V5L7.500 9.500z" fill="currentColor" stroke="currentColor" stroke-width="1.600" stroke-linejoin="round" />;
 export const Loud = icon(<>{speaker}<path d="M15.800 9.200a4 4 0 0 1 0 5.600M18.300 6.500a7.800 7.800 0 0 1 0 11" {...line} /></>);
 export const Mute = icon(<>{speaker}<path d="M16 9.500l5 5M21 9.500l-5 5" {...line} /></>);
+export const Mic = icon(<g {...line} stroke-width="2"><rect x="8.500" y="3" width="7" height="11.500" rx="3.500" /><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500V21.500M8.500 21.500h7M8.500 7.500h3M8.500 10.300h3" /></g>);
+export const NoMic = icon(<g {...line} stroke-width="2"><path d="M15.500 10V6.500a3.500 3.500 0 0 0-6.600-1.600M8.500 8.500V11a3.500 3.500 0 0 0 5.400 2.900M5 11.500a7 7 0 0 0 11.300 5.500M19 11.500a7 7 0 0 1-.6 2.800M12 18.500V21.500M8.500 21.500h7M3.500 3.500l17 17" /></g>);
 export const Voice = icon(<g {...line} stroke-width="2"><path d="M4 5.500h16v10.500h-8.500L7 20v-4H4z" stroke-linejoin="round" /><path d="M8 9.300h8M8 12.300h5" /></g>);
 export const NoVoice = icon(<g {...line} stroke-width="2"><path d="M8.500 5.500H20v10.500h-1.500M15 16h-3.500L7 20v-4H4V5.500M3.500 3.500l17 17" /></g>);
 export const Check = icon(<path d="M5 12.500 10 17.500 19.500 7" {...line} />);

@@ -4,6 +4,7 @@ What has changed in All-in Ai, formerly Model Poker. There are no numbered relea
 
 ## 2026-12-30
 
+- **A commentator** explains every hand in plain words, in a line below the window and, with the sound on, out loud. It works for every match, old ones included, and can be switched off.
 - The project has a new name, **All-in Ai**, with a new logo and icons.
 - **Sound and voices:** cards, chips and the train can be heard, and at the final table the players say what they think. All sounds are made in code, and sound is off until you turn it on.
 - New documentation pages for the game modes, the scoring, fair play and how it is put together.
