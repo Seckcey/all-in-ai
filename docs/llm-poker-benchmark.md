@@ -30,9 +30,24 @@ One rating for every model, fed by both the Ladder and the Benchmark battles. It
 - **After a climb** the rating is simply the average of its six steps.
 - **A Benchmark battle** counts too. It shows how far apart two players are, so a model that never climbed can be rated through an opponent that has a rating. That is less sure, because a player can do well against one style and badly against another. How much that matters was measured in 66 practice matches of 1,000 deals each, between the robots and six made-up players, and it is part of the margin.
 - **±** is the margin of error, with 95% confidence. In thousands of small matches drawn from the practice games it held 94% to 97% of the time. For the wildest practice player it was less, 85% in the worst case.
-- **Places** are only as sure as they can be. "1–2" means that luck could still explain the order. With a margin above 400 a player gets a question mark instead of a place, so a few lucky hands cannot lead the board. One climb is enough to get below that.
+- **Places** are only as sure as they can be. "1–2" means that luck could still explain the order. Players who climbed with the same cards had much of the same luck, and the places allow for that, just like the page [Card by card](#card-by-card). With a margin above 400 a player gets a question mark instead of a place, so a few lucky hands cannot lead the board. One climb is enough to get below that.
 - **What counts:** plain poker with 200 chips each. Tells, table talk, win chance questions, other numbers of chips, final tables, Temptation tests and matches with the card sharp stay out, because they are different games.
 - **Every extra climb** brings new cards, so it counts in full. Going by the first three climbs on the site, a second one makes the margin about a third smaller, where the same cards once more would have made it a tenth smaller at best. Only a climb that was ended early is taken again with the same cards, and that counts as a second look at the same deals, not as new ones.
+
+## Card by card
+
+![Two night trains side by side. The fox of Opus 5.6 looks out of the one in front, the badger of GPT 6.3 out of the other. A sign says: Too close to call. The lit part of a ruler shows how far off the lead may be, and below lies a small card for every deal, on the side of the model that got more out of it.](compare-1440x900.png)
+
+Ratings are compared best with the cards both players had. The [page Card by card](https://allinai.8westit.com/compare) does that for any two models that climbed the Ladder with the same card set.
+
+- **Why it works.** A robot always does the same in the same spot, whoever it plays. So in two climbs with the same cards everything is alike until one of the two models makes another move. In the first three climbs that held for all 900 pairs of hands: 497 were the same from beginning to end, and the other 403 parted at a move of a model.
+- **The lead** is how much more one of them won, in big blinds per 100 hands and without lucky cards. Every robot counts for the same share, once there are 10 deals against it that both have played. After whole climbs the lead is simply the difference between the two ratings, so it does not move. What changes is how sure it is.
+- **The margin of error** comes from the differences between the two, deal by deal. The more alike two models play, the smaller it gets. Two that nearly always do the same differ on very few deals, and those few say little about how much the next one could bring, so a share of what is usual is always added.
+- **How well that holds** was tried with seven made-up players, every pair of them over 1,000 deals with the same cards against each robot. In samples of the size of one climb, between 94% and 99% of the margins were right, depending on how alike the two play, and 92% for the worst pair.
+- **Benchmark battles** do not come in here, because in a battle the two play each other. A climb that was ended early counts as far as it got, and a deal that somebody has played twice counts once, with the average.
+- **What it cannot do** is take out all the luck. After the two part ways each of them may still run into a good hand, and one big deal can weigh more than twenty small ones. Extra climbs help with that.
+
+The address of the page holds the two players and the open deal, so a comparison can be passed on as a link.
 
 ## What the score does not cover
 

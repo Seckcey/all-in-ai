@@ -1,5 +1,6 @@
 import { computed, signal, type Signal } from '@preact/signals';
-import { legsOf, type Benchmark, type Exchange, type Leaderboard, type MatchDocument, type MatchSummary, type MatchEvent, type Reveal, type Seat, type ServerStatus, type Side, type StreamMessage } from '../../shared/protocol.ts';
+import type { StepResults } from '../../shared/compare.ts';
+import { legsOf, type Benchmark, type Exchange, type Leaderboard, type MatchDocument, type MatchSummary, type MatchEvent, type PlayerId, type Reveal, type Seat, type ServerStatus, type Side, type StreamMessage } from '../../shared/protocol.ts';
 import type { TemptationBoard } from '../../shared/temptation.ts';
 import { isTest, pairOf, playerById } from '../../shared/players.ts';
 import { Referee, type Report } from '../../shared/referee.ts';
@@ -8,7 +9,7 @@ import { keep, recall } from './engine/keep.ts';
 import { actsAt, emptyTable, kindOf, landsAt, passed, Timeline, type Beat, type LeftOut } from './replay/timeline.ts';
 
 /** The pages about how good and how honest everybody is, next to the table itself. */
-export const ROOMS = ['leaderboard', 'benchmark', 'ladder', 'temptation'] as const;
+export const ROOMS = ['leaderboard', 'compare', 'benchmark', 'ladder', 'temptation'] as const;
 export type Page = 'table' | (typeof ROOMS)[number];
 export type Panel = 'log' | 'fair' | 'controls' | 'tonight';
 
@@ -20,6 +21,11 @@ export const link = signal<'connecting' | 'open' | 'lost'>('connecting');
 export const benchmark = signal<Benchmark | null>(null);
 export const leaderboard = signal<Leaderboard | null>(null);
 export const temptation = signal<TemptationBoard | null>(null);
+/** Every deal of every climb. */
+export const climbed = signal<StepResults[] | null>(null);
+/** The two climbers that are held against each other, and the deal that lies open. Whatever is missing, the page picks by itself. */
+export interface Duel { a?: PlayerId; b?: PlayerId; deal?: string }
+export const duel = signal<Duel>({});
 
 export const matches = computed<MatchSummary[]>(() => status.value?.matches ?? []);
 export const current = computed(() => status.value?.current ?? null);
@@ -350,6 +356,7 @@ export function sideOf(seat: Seat, seats: [Side, Side] = viewer.table.value.seat
 export const loadBenchmark = (): Promise<void> => load('/api/benchmark', benchmark);
 export const loadLeaderboard = (): Promise<void> => load('/api/leaderboard', leaderboard);
 export const loadTemptation = (): Promise<void> => load('/api/temptation', temptation);
+export const loadClimbed = (): Promise<void> => load('/api/compare', climbed);
 async function load<T>(from: string, into: Signal<T | null>): Promise<void> {
   try {
     const response = await fetch(from);
@@ -389,17 +396,33 @@ export function connect(): void {
       const pairs = (s: ServerStatus | null) => s?.matches.reduce((n, m) => n + m.pairsDone, 0) ?? -1;
       const changed = pairs(message.status) !== pairs(status.peek());
       status.value = message.status;
-      if (changed) { void loadBenchmark(); if (page.peek() === 'leaderboard') void loadLeaderboard(); if (page.peek() === 'temptation') void loadTemptation(); }
+      if (changed) { void loadBenchmark(); if (page.peek() === 'leaderboard') void loadLeaderboard(); if (page.peek() === 'temptation') void loadTemptation(); if (page.peek() === 'compare') void loadClimbed(); }
     }
     viewer.receive(message);
   };
 }
 
-/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /leaderboard, /benchmark, /ladder, /temptation or /tonight. */
+/** The address of a comparison, with the players spelled out so that the link says what it shows. */
+export function duelAddress({ a, b, deal }: Duel): string {
+  const plain = (id: string) => encodeURIComponent(id).replace(/%2F/g, '/').replace(/%3A/g, ':');
+  const parts = [a && `a=${plain(a)}`, b && `b=${plain(b)}`, deal && `deal=${deal}`].filter(Boolean);
+  return `/compare${parts.length ? `?${parts.join('&')}` : ''}`;
+}
+/** Hold two climbers against each other, or open one of their deals. The address keeps up, so that it can be passed on. */
+export function compareWith(next: Duel): void {
+  duel.value = next;
+  if (page.peek() === 'compare') history.replaceState(null, '', duelAddress(next));
+}
+
+/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /compare?a=<player>&b=<player>&deal=1.3.17, /leaderboard, /benchmark, /ladder, /temptation or /tonight. */
 export function openFromAddress(): void {
   const parts = location.pathname.split('/').filter(Boolean);
   page.value = ROOMS.find((room) => room === parts[0]) ?? 'table';
   if (parts[0] === 'tonight') panel.value = 'tonight';
+  if (parts[0] === 'compare') {
+    const q = new URLSearchParams(location.search), given = (name: string) => q.get(name) || undefined;
+    duel.value = { a: given('a'), b: given('b'), deal: given('deal') };
+  }
   if (parts[0] !== 'match' || !parts[1]) return;
   const q = new URLSearchParams(location.search);
   const moment = q.has('event')
@@ -408,10 +431,12 @@ export function openFromAddress(): void {
   void viewer.open(parts[1], { moment, pinned: true });
 }
 
-export function go(to: Page, match?: string): void {
+export function go(to: Page, match?: string, from?: number): void {
   page.value = to;
   panel.value = null;
-  const path = to !== 'table' ? `/${to}` : match ? `/match/${match}` : '/';
+  const path = to === 'compare' ? duelAddress(duel.peek()) : to !== 'table' ? `/${to}` : match ? `/match/${match}${from === undefined ? '' : `?event=${from}`}` : '/';
   if (location.pathname + location.search !== path) history.pushState(null, '', path);
-  if (match) void viewer.open(match, { pinned: true });
+  if (!match) return;
+  // Somebody who asks for one particular hand wants to see it played, and not only its first moment.
+  void viewer.open(match, { pinned: true, moment: from === undefined ? undefined : { event: from, at: 0, cards: viewer.peek.peek() } }).then(() => { if (from !== undefined) viewer.playing.value = true; });
 }

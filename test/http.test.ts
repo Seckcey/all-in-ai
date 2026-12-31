@@ -111,6 +111,7 @@ test('spectators can read but not control', async () => {
   assert.equal((await fetch(`${base}/api/status`)).status, 200);
   assert.equal((await fetch(`${base}/api/benchmark`)).status, 200);
   assert.deepEqual(await (await fetch(`${base}/api/leaderboard`)).json(), { players: [], waiting: [] });
+  assert.deepEqual(await (await fetch(`${base}/api/compare`)).json(), []);
   for (const path of ['', 'api/health', 'api/status', 'api/stream']) {
     const { status, headers } = await fetch(`${base}/${path}`, { method: 'HEAD' });
     assert.deepEqual([path, status, headers.get('content-type')!.split('/')[0]], [path, 200, path ? 'application' : 'text'], 'monitors may ask for the headers alone');

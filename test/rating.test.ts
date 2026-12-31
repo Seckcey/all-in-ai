@@ -62,6 +62,22 @@ describe('a rating', () => {
     assert.deepEqual(apart.map((r) => [r.player, r.places]), [[GPT, [1, 1]], [OPUS, [2, 3]], [GROK, [2, 3]]]);
   });
 
+  it('is surer about the order of two who had the same cards, and as sure as before about each of them', () => {
+    // Both get the same ups and downs from the cards, and the second one always gets a little less out of them.
+    const steps = (player: PlayerId, less: number, set?: string): Meeting[] => ROBOTS.map((r, i) => ({ a: player, b: r.id, deals: deals(300, 25, 1500).map((x, d) => x - less - (d % 3) / 2), ...(set && { cards: Array.from({ length: 25 }, (_, d) => `${set} ${i} ${d}`) }) }));
+    const own = rate([...steps(GPT, 0, 'one'), ...steps(OPUS, 1, 'two')]), same = rate([...steps(GPT, 0, 'one'), ...steps(OPUS, 1, 'one')]), unsaid = rate([...steps(GPT, 0), ...steps(OPUS, 1)]);
+    assert.deepEqual(own.map((r) => [r.player, r.places]), [[GPT, [1, 2]], [OPUS, [1, 2]]]);
+    assert.deepEqual(same.map((r) => [r.player, r.places]), [[GPT, [1, 1]], [OPUS, [2, 2]]]);
+    assert.deepEqual(unsaid, own, 'cards that nobody can tell apart are not taken for the same');
+    same.forEach((r, i) => { near(r.rating, own[i].rating); near(r.margin, own[i].margin); });
+    // Half of the cards in common is worth something, but less.
+    const half = rate([...steps(GPT, 0, 'one'), ...steps(OPUS, 0.6, 'one').map((m) => ({ ...m, cards: m.cards!.map((c, d) => (d < 12 ? c : `other ${c}`)) }))]);
+    assert.deepEqual([half[0].places, rate([...steps(GPT, 0, 'one'), ...steps(OPUS, 0.6, 'one')])[0].places], [[1, 2], [1, 1]]);
+    // The same cards against each other's opposite numbers in a battle are nothing of the kind.
+    const met = (cards?: string[]) => rate([...steps(GPT, 0, 'one'), { a: OPUS, b: GPT, deals: deals(100, 25), cards }]);
+    assert.deepEqual(met(Array.from({ length: 25 }, (_, d) => `one 0 ${d}`)), met());
+  });
+
   it('keeps a lucky start off the top', () => {
     const board = rate([...climb(GPT, Array(6).fill(100)), { a: OPUS, b: 'baseline', deals: deals(900, 10) }]);
     assert.deepEqual(board.map((r) => [r.player, r.places]), [[GPT, [1, 1]], [OPUS, null]]);

@@ -10,7 +10,13 @@ import type { PlayerId, RatedStanding } from './protocol.ts';
  */
 
 /** What `a` won from `b` in every deal they played, in big blinds per hand, without lucky cards. */
-export interface Meeting { a: PlayerId; b: PlayerId; deals: number[] }
+export interface Meeting {
+  a: PlayerId;
+  b: PlayerId;
+  deals: number[];
+  /** What tells the cards of each of these deals from all others. Two players who met the same robot with the same cards had the same luck. */
+  cards?: readonly string[];
+}
 
 export type Rated = Pick<RatedStanding, 'player' | 'rating' | 'margin' | 'places'>;
 
@@ -36,10 +42,14 @@ export const PRACTICE = {
   /** How much one deal typically differs from the next. */
   deal: 1200,
 };
-/** The practice games say how much deals differ as firmly as this many deals would. */
-const TRUST = 10;
+/**
+ * The practice games say how much deals differ as firmly as this many deals would. How much two players differ who get the same
+ * cards depends on how alike they are, so there they say less. It has to be more than nothing: two who nearly always do the same
+ * differ on few deals, but then by a lot. In practice games of seven made-up players with the same cards, 94% to 99% of such margins were right.
+ */
+const TRUST = { alone: 10, sameCards: 2 };
 /** How many standard deviations hold 95% of all cases. */
-const SURE = 1.96;
+export const SURE = 1.96;
 
 /** Solve M x = b for several b at once, with M symmetric and positive. */
 export function solve(M: number[][], B: number[][]): number[][] {
@@ -58,7 +68,23 @@ export function solve(M: number[][], B: number[][]): number[][] {
 }
 
 export const isRobot = (id: PlayerId) => ROBOTS.some((r) => r.id === id);
-const mean = (x: readonly number[]) => x.reduce((a, b) => a + b, 0) / x.length;
+export const mean = (x: readonly number[]): number => x.reduce((a, b) => a + b, 0) / x.length;
+
+/** How much deals differ from one to the next: the variance of a single one, in big blinds per 100 hands. */
+function variance(deals: readonly number[], typical: number, trust: number): number {
+  const m = mean(deals), off = deals.reduce((sum, x) => sum + ((x - m) * 100) ** 2, 0);
+  return (trust * typical ** 2 + off) / (trust + deals.length - 1);
+}
+/** For what one player won, and for how much more it won than another one with the same cards. */
+export const varianceAlone = (deals: readonly number[], { deal } = PRACTICE): number => variance(deals, deal, TRUST.alone);
+export const varianceApart = (gaps: readonly number[], { deal } = PRACTICE): number => variance(gaps, deal, TRUST.sameCards);
+
+/** What two players won from one robot in the deals that both of them played. */
+function inCommon(s: Meeting, t: Meeting): [number, number][] {
+  if (s.b !== t.b || !isRobot(s.b) || !s.cards || !t.cards) return [];
+  const other = new Map(t.cards.map((c, i) => [c, t.deals[i]]));
+  return s.cards.flatMap((c, i): [number, number][] => { const theirs = other.get(c); return theirs === undefined ? [] : [[s.deals[i], theirs]]; });
+}
 
 /** Whoever has played enough and is linked to the robots, straight or through somebody else. */
 function linked(meetings: readonly Meeting[]): Set<PlayerId> {
@@ -79,7 +105,7 @@ export function rate(meetings: readonly Meeting[], practice = PRACTICE): Rated[]
   const { harder, style, deal } = practice, on = linked(meetings), players = [...on];
   const seen = meetings.filter(({ a, b, deals }) => deals.length > 0 && (on.has(a) || on.has(b)) && [a, b].every((p) => on.has(p) || isRobot(p)))
     // A model always comes first, and what it plays second.
-    .map((m) => (on.has(m.a) ? m : { a: m.b, b: m.a, deals: m.deals.map((x) => -x) }));
+    .map((m): Meeting => (on.has(m.a) ? m : { ...m, a: m.b, b: m.a, deals: m.deals.map((x) => -x) }));
   if (!seen.length) return [];
   const X = seen.map(({ a, b }) => players.map((p) => (p === a ? 1 : p === b ? -1 : 0)));
   const y = seen.map(({ b, deals }) => mean(deals) * 100 + (harder[b] ?? 0));
@@ -91,16 +117,21 @@ export function rate(meetings: readonly Meeting[], practice = PRACTICE): Rated[]
   const A = solve(XWX, players.map((_, p) => W.map((row) => row[p])));
   const ratings = A.map((row) => row.reduce((sum, w, e) => sum + w * y[e], 0));
   // The margins do look at how much the deals really differed.
-  const noise = seen.map(({ deals }) => {
-    const n = deals.length, m = mean(deals), off = deals.reduce((sum, x) => sum + ((x - m) * 100) ** 2, 0);
-    return (TRUST * deal ** 2 + off) / (TRUST + n - 1) / n;
-  });
-  const real = styles.map((row, i) => row.map((v, j) => v + (i === j ? noise[i] : 0)));
+  const alone = seen.map((s) => varianceAlone(s.deals, practice));
+  // Two climbers with the same cards had much of the same luck. That says nothing more about either of them, but it does about which one is better.
+  const luck = (i: number, j: number): number => {
+    if (i === j) return alone[i] / seen[i].deals.length;
+    const both = inCommon(seen[i], seen[j]), most = Math.sqrt(alone[i] * alone[j]);
+    if (!both.length) return 0;
+    const shared = (alone[i] + alone[j] - varianceApart(both.map(([x, y]) => x - y), practice)) / 2;
+    return (Math.max(-most, Math.min(most, shared)) * both.length) / seen[i].deals.length / seen[j].deals.length;
+  };
+  const real = styles.map((row, i) => row.map((v, j) => v + luck(i, j)));
   const half = A.map((row) => real.map((_, j) => row.reduce((sum, w, e) => sum + w * real[e][j], 0)));
   const cov = half.map((row) => A.map((other) => row.reduce((sum, h, e) => sum + h * other[e], 0)));
   const margins = players.map((_, p) => SURE * Math.sqrt(cov[p][p]));
   const ranked = players.flatMap((_, p) => (margins[p] <= MARGIN_FOR_PLACE ? [p] : []));
-  const ahead = (p: number, q: number) => ratings[p] - ratings[q] > SURE * Math.sqrt(cov[p][p] + cov[q][q] - 2 * cov[p][q]);
+  const ahead = (p: number, q: number) => ratings[p] - ratings[q] > SURE * Math.sqrt(Math.max(0, cov[p][p] + cov[q][q] - 2 * cov[p][q]));
   return players.map((player, p): Rated => ({
     player, rating: ratings[p], margin: margins[p],
     places: ranked.includes(p) ? [1 + ranked.filter((q) => ahead(q, p)).length, ranked.length - ranked.filter((q) => ahead(p, q)).length] : null,

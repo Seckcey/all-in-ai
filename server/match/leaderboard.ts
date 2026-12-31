@@ -1,7 +1,8 @@
-import { COURSE, setOf } from '../../shared/ladder.ts';
+import { cardsOf } from '../../shared/compare.ts';
+import { COURSE } from '../../shared/ladder.ts';
 import { isTest } from '../../shared/players.ts';
 import { USUAL_STACK, type Leaderboard, type MatchSettings, type PlayerId, type Side, type SideTally, type Standing } from '../../shared/protocol.ts';
-import { DEALS_FOR_RATING, isRobot, rate, type Meeting } from '../../shared/rating.ts';
+import { DEALS_FOR_RATING, isRobot, mean, rate, type Meeting } from '../../shared/rating.ts';
 
 export interface MatchForLeaderboard { settings: MatchSettings; results: readonly { deal: number; net: number }[]; tally: Record<Side, Pick<SideTally, 'fouls'>> }
 
@@ -15,17 +16,17 @@ export const counts = ({ mode, format, stack, guess, talk, ladder, players }: Ma
 
 /** Both ways of measuring a model on one scale. */
 export function leaderboard(matches: readonly MatchForLeaderboard[]): Leaderboard {
-  const meetings = new Map<string, Meeting & { cards: Map<string, number[]> }>();
+  const meetings = new Map<string, Pick<Meeting, 'a' | 'b'> & { nets: Map<string, number[]> }>();
   const standings = new Map<PlayerId, Standing & { ids: Set<string> }>();
   matches.forEach(({ settings, results, tally }, i) => {
     if (!results.length || !counts(settings)) return;
     const { players: { A, B }, ladder } = settings, flip = A > B, [a, b] = flip ? [B, A] : [A, B], key = `${a}|${b}`;
     let meeting = meetings.get(key);
-    if (!meeting) meetings.set(key, (meeting = { a, b, deals: [], cards: new Map() }));
+    if (!meeting) meetings.set(key, (meeting = { a, b, nets: new Map() }));
     for (const { deal, net } of results) {
       // An extra climb brings new cards. One with cards that the player has had before, after a climb that was ended early, is a second look at the same deals and not at new ones.
-      const cards = ladder ? `ladder ${setOf(ladder)} ${deal}` : `${i} ${deal}`, same = meeting.cards.get(cards) ?? [];
-      meeting.cards.set(cards, [...same, flip ? -net : net]);
+      const cards = ladder ? cardsOf(ladder, deal) : `${i} ${deal}`, same = meeting.nets.get(cards) ?? [];
+      meeting.nets.set(cards, [...same, flip ? -net : net]);
     }
     for (const side of ['A', 'B'] as const) {
       const player = settings.players[side];
@@ -37,7 +38,7 @@ export function leaderboard(matches: readonly MatchForLeaderboard[]): Leaderboar
       else if (!s.ids.has(ladder.id)) { s.ids.add(ladder.id); s.climbs++; }
     }
   });
-  const rated = rate([...meetings.values()].map(({ a, b, cards }) => ({ a, b, deals: [...cards.values()].map((nets) => nets.reduce((x, y) => x + y, 0) / nets.length) })));
+  const rated = rate([...meetings.values()].map(({ a, b, nets }) => ({ a, b, deals: [...nets.values()].map(mean), cards: [...nets.keys()] })));
   const about = (player: PlayerId): Standing => { const { ids: _, ...s } = standings.get(player)!; return s; };
   return {
     players: rated.map((r) => ({ ...about(r.player), ...r })),

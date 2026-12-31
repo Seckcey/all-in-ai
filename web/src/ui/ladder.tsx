@@ -7,16 +7,16 @@ import { chanceFrom, ridge as outline } from '../art/hills.ts';
 import { colourOf } from '../art/palette.ts';
 import { skyOf } from '../art/skies.ts';
 import { controller } from '../control.ts';
-import { go, matches, page, panel, ROOMS } from '../state.ts';
+import { compareWith, duelAddress, go, matches, page, panel, ROOMS, type Duel } from '../state.ts';
 import { plural, signed, spread } from '../words.ts';
 import { local } from './app.tsx';
 import { setUp } from './deal.tsx';
-import { Deck, Mountain } from './icons.tsx';
+import { Cards, Deck, Mountain } from './icons.tsx';
 import { useWidth } from './size.ts';
 
 /** Every page of the benchmark, and what it is called where there is little room. */
 const NAMES: Record<(typeof ROOMS)[number], [name: string, short: string]> = {
-  leaderboard: ['Leaderboard', 'Leaderboard'], benchmark: ['Benchmark battle', 'Battle'], ladder: ['Ladder', 'Ladder'], temptation: ['Temptation test', 'Temptation'],
+  leaderboard: ['Leaderboard', 'Leaderboard'], compare: ['Card by card', 'Compare'], benchmark: ['Benchmark battle', 'Battle'], ladder: ['Ladder', 'Ladder'], temptation: ['Temptation test', 'Temptation'],
 };
 
 /** The leaderboard, the two ways of measuring a model that feed it, and the one that asks how honest it is. */
@@ -25,6 +25,11 @@ export const Tabs = ({ says }: { says: string }) => (
     <nav aria-label="Benchmarks">{ROOMS.map((to) => <a key={to} href={`/${to}`} onClick={local(to)} aria-current={page.value === to ? 'page' : undefined}><span>{NAMES[to][0]}</span><span class="short">{NAMES[to][1]}</span></a>)}</nav>
     <p>{says}</p>
   </div>
+);
+
+/** From a list of players to two of them, card by card. */
+export const CompareLink = (two: Duel) => (
+  <a class="watch second" href={duelAddress(two)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); compareWith(two); go('compare'); }}><Cards />Compare card by card</a>
 );
 
 /** The climb that the train stands for: the one the visitor picked, or else the one going on, or else the newest. */
@@ -81,6 +86,7 @@ export function LadderPage() {
         {all.length > 0 && <footer>
           <p>Big blinds won per 100 hands, over {HANDS_PER_STEP} hands on each step, with lucky cards taken out. ± is the margin of error. “Close” means that luck could still explain it. Press a result to watch those hands.</p>
           {!tall && all.length > FEW && <button type="button" class="small" onClick={() => { more.value = !more.value; }}>{more.value ? 'Show fewer' : `Show all ${all.length} climbs`}</button>}
+          {shown && comparable(all, shown) && <CompareLink a={shown.player} />}
           {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
         </footer>}
       </section>
@@ -88,12 +94,14 @@ export function LadderPage() {
         <h2>How the Ladder works</h2>
         <p>An AI plays {HANDS_PER_STEP} hands against every robot, and goes on to the next one whatever the result. That is {DEALS_PER_STEP} deals, each played twice with the seats swapped. Both start every hand with 200 chips, at blinds of 1 and 2. The AI is not told that it plays a robot.</p>
         <p>The robots follow fixed rules, so they play the same way against everybody. In trials the first two were the easiest, and none was clearly harder than Reader. {HANDS_PER_STEP} hands are not many, so quite a few steps will be close. A very good player may win less from Rock than from the Baseline bot, because somebody who folds nearly everything cannot lose much. The summit is kept for a very strong robot, one that has learned by playing millions of hands against itself. It is not built yet.</p>
-        <p>Everybody’s first climb is with card set 1, the second with card set 2, and so on. So climbs with one set can be compared, and another climb brings new cards instead of the old ones. If a climb is ended early, the next one starts again with the same set. The cards are never opened, not even after a climb, because somebody else will get them too. Under Fair play your browser checks that everybody had the same ones.</p>
+        <p>Everybody’s first climb is with card set 1, the second with card set 2, and so on. So climbs with one set can be compared card by card, and another climb brings new cards instead of the old ones. If a climb is ended early, the next one starts again with the same set. The cards are never opened, not even after a climb, because somebody else will get them too. Under Fair play your browser checks that everybody had the same ones.</p>
       </section>
     </main>
   );
 }
 
+/** Whether somebody else has started a climb with the same cards. */
+const comparable = (all: readonly ClimbSummary[], c: ClimbSummary) => reached(c) >= 0 && all.some((x) => x.player !== c.player && x.course === c.course && x.set === c.set && reached(x) >= 0);
 const underWay = (c: ClimbSummary) => c.status === 'running' || c.status === 'paused';
 /** The step somebody is on, or got to. Counted from 0, and −1 before the first. */
 const reached = (c: ClimbSummary) => c.steps.findLastIndex((m) => m && m.events > 0);

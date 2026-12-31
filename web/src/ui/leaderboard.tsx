@@ -10,12 +10,12 @@ import { leaderboard, loadLeaderboard } from '../state.ts';
 import { plural, signed } from '../words.ts';
 import { setUp } from './deal.tsx';
 import { Mountain } from './icons.tsx';
-import { Tabs } from './ladder.tsx';
+import { CompareLink, Tabs } from './ladder.tsx';
 import { useWidth } from './size.ts';
 
 export function LeaderboardPage() {
   useEffect(() => { void loadLeaderboard(); }, []);
-  const board = leaderboard.value;
+  const board = leaderboard.value, climbers = board?.players.filter((p) => p.climbs) ?? [];
   return (
     <main class="station">
       <Tabs says="One rating for every AI, from the Ladder and the Benchmark battles together." />
@@ -25,6 +25,7 @@ export function LeaderboardPage() {
         {board && board.waiting.length > 0 && <Waiting waiting={board.waiting} />}
         {board && board.players.length > 0 && <footer>
           <p>Big blinds won per 100 hands from the six robots of the Ladder, on average. ± is the margin of error: with 95% confidence the true rating is no further off than that. A place such as 1–2 means that luck could still explain the order, and a question mark that it is too early for any place.</p>
+          {climbers.length > 1 && <CompareLink a={climbers[0].player} b={climbers[1].player} />}
           {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
         </footer>}
       </section>
@@ -32,7 +33,7 @@ export function LeaderboardPage() {
         <h2>How the rating works</h2>
         <p>The six robots of the Ladder are the yardstick, because they never change. A rating says what a player wins from them per 100 hands, on average, with lucky cards taken out. Zero is as good as the average robot. After one climb the rating is simply the average of its six steps.</p>
         <p>A Benchmark battle counts as well. It shows how far apart two players are, so it can rate somebody who has never climbed, through an opponent who has a rating. That is less sure: a player can do well against one style and badly against another. How much that matters was measured in {PRACTICE.matches} practice matches of 1,000 deals each, and it is part of the margin.</p>
-        <p>Only plain poker with 200 chips each counts, so that every number means the same. Tells, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out. Every extra climb brings new cards, so it counts in full and makes the ± smaller. Only a climb that was ended early is taken again with the same cards, and that counts as a second look at the same deals. A rating takes at least {DEALS_FOR_RATING} deals, and a place a margin of {MARGIN_FOR_PLACE} or less, which one climb is enough for.</p>
+        <p>Only plain poker with 200 chips each counts, so that every number means the same. Tells, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out. Every extra climb brings new cards, so it counts in full and makes the ± smaller. Only a climb that was ended early is taken again with the same cards, and that counts as a second look at the same deals. Two players who climbed with the same cards also had much of the same luck. The places allow for that, so they can be surer than the ± of the two ratings. A rating takes at least {DEALS_FOR_RATING} deals, and a place a margin of {MARGIN_FOR_PLACE} or less, which one climb is enough for.</p>
       </section>
     </main>
   );

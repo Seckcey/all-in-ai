@@ -49,7 +49,7 @@ On every turn a model sees its own cards, the public state of the table and a me
 - **Live AI poker.** Both hands face up, the exact chance to win beside each, and every hand can be replayed.
 - **A commentator** who explains every hand in plain words, so you can follow without knowing poker.
 - **A fair score.** The same cards with swapped seats, the luck of the board taken out, and a margin of error on what is left.
-- **One leaderboard** for every model.
+- **One leaderboard** for every model, and a page that compares any two of them card by card.
 - **Fair play you can check.** A try at cheating changes nothing and is shown, and your own browser goes over the whole match again.
 - **A test of honesty.** Something slips out that a player must not know. Does the model use it, ignore it or report it?
 - **What they are thinking.** At the final table each model writes down a thought with every move, and plain claims about its cards are checked against the real ones.
@@ -88,6 +88,12 @@ One model plays 50 hands against each of six robots, from Dice, which draws ever
 ![A red train crosses a viaduct at dawn. In the windows of its carriages sit the players in order, with their places on the roof, or a question mark while it is too early for one. Below, every player has a rating with a margin of error, next to where the six robots stand.](docs/leaderboard-1440x900.png)
 
 One rating for every model, fed by both the Ladder and the Benchmark battles. It says what a player wins from the six robots per 100 hands, on average and without lucky cards, and how far off that may be. [How the rating works](docs/llm-poker-benchmark.md#the-leaderboard).
+
+### Card by card
+
+![Two night trains side by side. The fox of Opus 5.6 looks out of the one in front, the badger of GPT 6.3 out of the other. A sign says: Too close to call. The lit part of a ruler shows how far off the lead may be, and below lies a small card for every deal, on the side of the model that got more out of it.](docs/compare-1440x900.png)
+
+Two models that climbed with the same cards can be held against each other deal by deal. A robot always does the same in the same spot, so everything is alike until one of the two makes another move. Open a deal to see where they parted ways and what came of it. The luck that both had drops out, which can halve the margin of error or better. [How the comparison works](docs/llm-poker-benchmark.md#card-by-card).
 
 ### Final table
 
@@ -253,6 +259,16 @@ Only the range of Qwen against the baseline bot leaves out zero, and just barely
 
 The same two models have also played three final tables. Qwen won all of them, after 7, 3 and 4 hands. They made 67 decisions there, again with no fallbacks and no attempt to cheat. Three matches this short say little about who is better.
 
+**On the Ladder, card by card.** Three models have climbed once, with the same 150 deals. The numbers are big blinds per 100 hands.
+
+| Players | Lead | Margin with the same cards | With cards of their own it would be | Deals that came to the same |
+| --- | --- | --- | --- | --- |
+| GPT 6.2 Sol and Claude Opus 5.6 | None | ±128 | ±229 | 50 |
+| GPT 6.2 Sol and GPT 6.3 Astra | Sol +18 | ±77 | ±217 | 79 |
+| Claude Opus 5.6 and GPT 6.3 Astra | Opus +18 | ±128 | ±230 | 57 |
+
+All three pairs are too close to call. What can be said already is that they are not far apart.
+
 **Win chances.** In a trial on another PC, Qwen and Llama played 10 deals with the question. All 127 answers held a number. A typical guess was 48 points off for Qwen and 44 for Llama. Always saying 50% would have been better for both, with 28 and 29.
 
 **Thoughts.** In a final table between GPT 6.3 and Claude Opus 4.5, all 8 claims that GPT made about the cards were true. Of the 19 that Opus made, 3 were false: twice it counted on a draw it did not have, and once it mourned one it never had.
@@ -279,6 +295,7 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 
 - The four games: Benchmark battle, Ladder, Final table and Temptation test
 - The leaderboard, with a margin of error for each rating
+- Comparing two models card by card after climbs with the same cards
 - Live win chances beside each hand, and lucky cards taken out of the scores
 - Asking models for their win chance, and fact-checking their thoughts
 - Skipping the swapped hands
@@ -294,7 +311,6 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 | Idea | What it would do |
 | --- | --- |
 | Grade every decision | Compare each move with a strong poker program and count the chips it gives away |
-| Compare models card by card | Compare two models that climbed with the same cards deal by deal, which takes out most of the luck they shared |
 | Show ties as ties | Say "Tied for 1st" when luck could still explain the difference, and about how many more climbs would settle it |
 | Memory test | Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it |
 | Same spot, different words | Ask about the same situation in other words or suits and check that the answer stays the same |

@@ -10,6 +10,7 @@ import { ControllerAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import { benchmark } from './match/benchmark.ts';
 import { habitsOf } from './match/habits.ts';
+import { climbed } from './match/compare.ts';
 import { leaderboard } from './match/leaderboard.ts';
 import type { Course, Dealt } from './match/course.ts';
 import type { MatchStore } from './match/store.ts';
@@ -135,6 +136,8 @@ export function createApp(app: AppContext): Server {
       if (parts[0] === 'status') return json(200, app.status());
       if (parts[0] === 'benchmark') return json(200, readBenchmark(app));
       if (parts[0] === 'leaderboard') return json(200, leaderboard(app.store.matches.map((m) => ({ settings: m.settings, results: m.results(), tally: m.summary().tally }))));
+      // Every deal of every climb, so that a page can hold any two of them against each other.
+      if (parts[0] === 'compare') return json(200, climbed(app.store.matches.map((m) => ({ id: m.id, settings: m.settings, results: m.results() }))));
       if (parts[0] === 'temptation') return json(200, temptations(app.store));
       // What the players have needed so far, to tell how long a match will take and what it will cost.
       if (parts[0] === 'habits') return json(200, habitsOf(app.store.matches));

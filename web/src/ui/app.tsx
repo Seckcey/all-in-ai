@@ -7,6 +7,7 @@ import { go, link, outdated, page, panel, status, viewer, type Page, type Panel 
 import { blindsOf, legOf } from '../words.ts';
 import { Band } from './band.tsx';
 import { BenchmarkPage } from './benchmark.tsx';
+import { ComparePage } from './compare.tsx';
 import { Controls } from './controls.tsx';
 import { FairMark, FairPlay } from './fair.tsx';
 import { Chart, Lever, Log, Shield, Table } from './icons.tsx';
@@ -92,7 +93,7 @@ export function App() {
       </header>
       {/* The table stays put behind the benchmark, so coming back to it is instant. */}
       <CarriageWindow />
-      {showing === 'table' ? <Band /> : showing === 'leaderboard' ? <LeaderboardPage /> : showing === 'ladder' ? <LadderPage /> : showing === 'temptation' ? <TemptationPage /> : <BenchmarkPage />}
+      {showing === 'table' ? <Band /> : showing === 'leaderboard' ? <LeaderboardPage /> : showing === 'compare' ? <ComparePage /> : showing === 'ladder' ? <LadderPage /> : showing === 'temptation' ? <TemptationPage /> : <BenchmarkPage />}
       <nav class="tabbar" aria-label="Main"><Doors /></nav>
     </div>
     {panel.value === 'log' && <HandLog />}

@@ -43,7 +43,7 @@ One model plays 50 hands against each of six robots, one after another, whatever
 | 6 | Reader | Does that too, and guesses your cards from your bets |
 
 - Everybody gets the same robots, 200 chips and blinds of 1 and 2. Nothing can be set except who climbs and how fast.
-- Everybody's first climb is with card set 1, the second with card set 2, and so on. A set is the same for everybody. So climbs with one set can be compared, and every extra climb still brings new cards. Nobody can choose a set, and a climb that was ended early is taken again with the same cards.
+- Everybody's first climb is with card set 1, the second with card set 2, and so on. A set is the same for everybody. So climbs with one set can be compared [card by card](llm-poker-benchmark.md#card-by-card), and every extra climb still brings new cards. Nobody can choose a set, and a climb that was ended early is taken again with the same cards.
 - The model is not told that it plays a robot.
 - Lucky cards are taken out of the score here as well. A step counts as won or lost only when luck can no longer explain what is left. Otherwise it says "Close". 50 hands are not many, so expect to see that often.
 - The order comes from trials with three simple stand-in players, 800 deals against every robot. Steps 1 and 2 were the easiest for all three, and none of them met a robot that was clearly harder than Reader. In between it depends on the player: a very good one may win less from Rock than from the Baseline bot, because somebody who folds nearly everything cannot lose much.
