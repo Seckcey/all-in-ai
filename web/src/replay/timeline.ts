@@ -33,6 +33,8 @@ export interface Table {
   menu: { id: string; label: string }[];
   /** Each seat's latest decision in this hand. */
   acts: [DecisionEvent | null, DecisionEvent | null];
+  /** How likely each player says it is to win, out of 100. A new card on the board makes that old news. */
+  guesses: [number | null, number | null];
   last: MatchEvent | null;
   showdown: boolean;
   /** What each hand turned out to be worth. */
@@ -50,12 +52,15 @@ export interface Table {
 /** The table before the first hand, with the chips already on it. */
 export const emptyTable = (stack: number = USUAL_STACK.paired): Table => ({
   hand: -1, deal: 0, leg: 0, button: 0, level: null, seats: ['A', 'B'], stacks: [stack, stack], bets: [0, 0], pot: 0, street: 'preflop',
-  board: [], dealt: false, hole: [[], []], folded: [false, false], turn: null, toCall: 0, menu: [], acts: [null, null], last: null,
+  board: [], dealt: false, hole: [[], []], folded: [false, false], turn: null, toCall: 0, menu: [], acts: [null, null], guesses: [null, null], last: null,
   showdown: false, shown: null, award: null, net: null, score: { A: 0, B: 0 }, pairs: 0, over: null, winner: null,
 });
 
 const pair = (v: [number, number], seat: Seat, by: number): [number, number] =>
   seat === 0 ? [v[0] + by, v[1]] : [v[0], v[1] + by];
+
+/** What both players say about their chances once one of them has made a move. */
+export const said = ([a, b]: Table['guesses'], { seat, guess }: DecisionEvent): Table['guesses'] => (seat === 0 ? [guess ?? null, b] : [a, guess ?? null]);
 
 /** The table after one more event. Never changes the table it was given. */
 export function apply(t: Table, e: MatchEvent): Table {
@@ -76,11 +81,11 @@ export function apply(t: Table, e: MatchEvent): Table {
       const acts: Table['acts'] = e.seat === 0 ? [e, t.acts[1]] : [t.acts[0], e];
       const folded: Table['folded'] = e.action === 'fold' ? (e.seat === 0 ? [true, t.folded[1]] : [t.folded[0], true]) : t.folded;
       return {
-        ...t, stacks: pair(t.stacks, e.seat, -e.amount), bets: pair(t.bets, e.seat, e.amount), acts, folded, turn: null, toCall: 0, menu: [], last: e,
+        ...t, stacks: pair(t.stacks, e.seat, -e.amount), bets: pair(t.bets, e.seat, e.amount), acts, guesses: said(t.guesses, e), folded, turn: null, toCall: 0, menu: [], last: e,
       };
     }
     case 'board':
-      return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], street: e.street, board: [...t.board, ...e.cards], turn: null, last: e };
+      return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], street: e.street, board: [...t.board, ...e.cards], guesses: [null, null], turn: null, last: e };
     case 'refund': return { ...t, bets: pair(t.bets, e.seat, -e.amount), stacks: pair(t.stacks, e.seat, e.amount), turn: null, last: e };
     case 'showdown': return { ...t, pot: t.pot + t.bets[0] + t.bets[1], bets: [0, 0], showdown: true, shown: e.shown, turn: null, last: e };
     case 'award':

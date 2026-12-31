@@ -41,7 +41,16 @@ const ALOUD = {
   properties: { thought: { type: 'string', description: 'One short sentence.' }, ...MOVE.properties },
   required: ['thought', ...MOVE.required],
 };
-const formatOf = (job: Chat) => ('thought' in ((job.schema as { properties?: object }).properties ?? {}) ? ALOUD : MOVE);
+/** And in some matches it says how likely it is to win. Not every company takes limits for a number, so they are only in the words. */
+const GUESSED = {
+  ...MOVE,
+  properties: { win_chance: { type: 'integer', description: 'A whole number from 0 to 100.' }, ...MOVE.properties },
+  required: ['win_chance', ...MOVE.required],
+};
+function formatOf(job: Chat): object {
+  const asked = (job.schema as { properties?: object }).properties ?? {};
+  return 'thought' in asked ? ALOUD : 'win_chance' in asked ? GUESSED : MOVE;
+}
 
 /** Room for the thinking that counts towards the reply. A move itself takes about twenty tokens. */
 const ROOM = 8192;

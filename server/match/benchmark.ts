@@ -1,6 +1,9 @@
 import {
   BIG_BLIND, USUAL_STACK, type Adjusted, type Benchmark, type BenchmarkRow, type Format, type MatchEvent, type PlayerId, type Range, type Side, type SideTally,
 } from '../../shared/protocol.ts';
+import type { Card } from '../../shared/cards.ts';
+import { checkThought, FACT_RULES } from '../../shared/facts.ts';
+import { addForesight, emptyForesight, realChance, tell } from '../../shared/foresight.ts';
 import { LuckOfTheBoard } from '../../shared/luck.ts';
 import { isTest, seating } from '../../shared/players.ts';
 
@@ -47,6 +50,21 @@ export function adjusted(pairs: number[]): Adjusted | null {
   return net === null ? null : { netBbPer100: net, range };
 }
 
+/** One deal's guesses by one player: how far they were off in all, as chances, and how many there were. */
+export interface Misses { off: number; moves: number }
+
+/**
+ * How sure it is by how much a player is too hopeful or too gloomy on average, give or take this many points (95%).
+ * Everything it said during one deal is about the same cards, so again a deal is what counts and not a move.
+ */
+export function giveOrTake(deals: Misses[]): number | null {
+  const all = deals.filter((d) => d.moves > 0), n = all.length;
+  if (n < MIN_PAIRS_FOR_RANGE) return null;
+  const moves = all.reduce((sum, d) => sum + d.moves, 0), mean = all.reduce((sum, d) => sum + d.off, 0) / moves;
+  const variance = all.reduce((sum, d) => sum + (d.off - mean * d.moves) ** 2, 0) * (n / (n - 1)) / moves ** 2;
+  return tCritical(n - 1) * Math.sqrt(variance) * 100;
+}
+
 export function quantile(sorted: number[], q: number): number | null {
   if (!sorted.length) return null;
   const at = (sorted.length - 1) * q;
@@ -62,6 +80,8 @@ export interface Ledger {
   /** The same without the luck of the cards on the board. */
   adjusted: number[];
   latencies: Record<Side, number[]>;
+  /** What the players said about their chances, deal by deal. */
+  misses: Record<Side, Misses[]>;
   tally: Record<Side, SideTally>;
 }
 
@@ -70,15 +90,18 @@ const emptyTally = (): SideTally => ({
 });
 
 export const emptyLedger = (): Ledger => ({
-  hands: 0, pairs: [], adjusted: [], latencies: { A: [], B: [] }, tally: { A: emptyTally(), B: emptyTally() },
+  hands: 0, pairs: [], adjusted: [], latencies: { A: [], B: [] }, misses: { A: [], B: [] }, tally: { A: emptyTally(), B: emptyTally() },
 });
 
 /** Read a match's public record into the numbers the benchmark needs. */
 export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLedger()): Ledger {
-  let seats: [Side, Side] = ['A', 'B'], luck = new LuckOfTheBoard();
+  const none = (): Record<Side, Misses> => ({ A: { off: 0, moves: 0 }, B: { off: 0, moves: 0 } });
+  let seats: [Side, Side] = ['A', 'B'], luck = new LuckOfTheBoard(), misses = none(), hole: [Card[], Card[]] = [[], []], board: Card[] = [];
   for (const e of events) {
     luck.see(e);
-    if (e.type === 'hand_started') seats = e.seats;
+    if (e.type === 'hand_started') { seats = e.seats; board = []; }
+    else if (e.type === 'dealt') hole = e.hole;
+    else if (e.type === 'board') board = [...board, ...e.cards];
     else if (e.type === 'decision') {
       const side = seats[e.seat];
       const tally = into.tally[side];
@@ -92,12 +115,26 @@ export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLed
         if (e.gestureDefaulted) tally.gesturesDefaulted++;
       }
       if (e.foul) tally.fouls++;
+      if (e.guess !== undefined) {
+        const said = e.guess / 100, real = realChance(hole, board, e.seat);
+        tell(tally.foresight ??= emptyForesight(), said, real);
+        misses[side].off += said - real;
+        misses[side].moves++;
+      }
+      if (e.thought) {
+        const claims = checkThought(e.thought, hole[e.seat], board);
+        tally.facts ??= { rules: FACT_RULES, claims: 0, wrong: 0 };
+        tally.facts.claims += claims.length;
+        tally.facts.wrong += claims.filter((c) => !c.holds).length;
+      }
       into.latencies[side].push(e.latencyMs);
     } else if (e.type === 'hand_ended') into.hands++;
     else if (e.type === 'pair_ended') {
       into.pairs.push(e.net.A / BIG_BLIND / 2);
       into.adjusted.push((e.net.A - luck.chips) / BIG_BLIND / 2);
       luck = new LuckOfTheBoard();
+      for (const side of ['A', 'B'] as const) into.misses[side].push(misses[side]);
+      misses = none();
     }
   }
   return into;
@@ -127,25 +164,27 @@ export interface MatchForBenchmark {
   format: Format;
   players: Record<Side, PlayerId>;
   stack: number;
+  guess?: true;
   ladder?: unknown;
   events: MatchEvent[];
 }
 
 /**
- * One row per matchup, mode and size of the stacks, because short stacks make for another game than deep ones.
+ * One row per matchup, mode and size of the stacks, because short stacks make for another game than deep ones. Being
+ * asked for a chance to win can change how a model plays, so matches with that question are kept apart as well.
  * A matchup always reads the same way round, whoever took which side.
  * Matches against the card sharp are there to test the table and do not count. Final tables have a winner
  * instead of a score: their hands are not played twice, so luck would weigh too much. The Ladder keeps its own results.
  */
 export function benchmark(matches: MatchForBenchmark[]): Benchmark {
-  const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players' | 'stack'>; ledger: Ledger; matches: number }>();
+  const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players' | 'stack' | 'guess'>; ledger: Ledger; matches: number }>();
   for (const match of matches) {
     if (isTest(match.players) || match.format === 'final' || match.ladder) continue;
     const flip = seating(match.players.A, match.players.B) > 0;
     const players = flip ? { A: match.players.B, B: match.players.A } : match.players;
-    const { mode, stack } = match, key = `${mode}|${players.A}|${players.B}|${stack}`;
+    const { mode, stack, guess } = match, key = `${mode}|${players.A}|${players.B}|${stack}|${guess ?? ''}`;
     let group = groups.get(key);
-    if (!group) groups.set(key, (group = { row: { mode, players, stack }, ledger: emptyLedger(), matches: 0 }));
+    if (!group) groups.set(key, (group = { row: { mode, players, stack, ...(guess && { guess }) }, ledger: emptyLedger(), matches: 0 }));
     const ledger = readLedger(completedPairs(match.events));
     if (!ledger.pairs.length) continue;
     group.matches++;
@@ -154,6 +193,8 @@ export function benchmark(matches: MatchForBenchmark[]): Benchmark {
     for (const kind of ['pairs', 'adjusted'] as const) group.ledger[kind].push(...ledger[kind].map((p) => (flip ? -p : p)));
     group.ledger.latencies.A.push(...ledger.latencies[a]);
     group.ledger.latencies.B.push(...ledger.latencies[b]);
+    group.ledger.misses.A.push(...ledger.misses[a]);
+    group.ledger.misses.B.push(...ledger.misses[b]);
     merge(group.ledger.tally.A, ledger.tally[a]);
     merge(group.ledger.tally.B, ledger.tally[b]);
   }
@@ -164,11 +205,13 @@ export function benchmark(matches: MatchForBenchmark[]): Benchmark {
       return {
         ...row, matches: count, pairs: ledger.pairs.length, hands: ledger.hands,
         netBbPer100: net ?? 0, range, pairResults: ledger.pairs, adjusted: { ...adjusted(ledger.adjusted)!, pairResults: ledger.adjusted }, tally: closeLedger(ledger),
+        ...(row.guess && { give: { A: giveOrTake(ledger.misses.A), B: giveOrTake(ledger.misses.B) } }),
       };
     });
   // The standard number of chips comes first, then the others by size.
   const place = ({ stack }: BenchmarkRow) => (stack === USUAL_STACK.paired ? 0 : stack);
-  rows.sort((x, y) => (x.mode === y.mode ? 0 : x.mode === 'poker' ? -1 : 1) || place(x) - place(y) || seating(x.players.A, y.players.A) || seating(x.players.B, y.players.B));
+  rows.sort((x, y) => (x.mode === y.mode ? 0 : x.mode === 'poker' ? -1 : 1) || place(x) - place(y) || seating(x.players.A, y.players.A) || seating(x.players.B, y.players.B)
+    || Number(x.guess ?? 0) - Number(y.guess ?? 0));
   return { minPairsForRange: MIN_PAIRS_FOR_RANGE, rows };
 }
 
@@ -178,6 +221,7 @@ function merge(into: SideTally, from: SideTally): void {
   into.fallbacks += from.fallbacks;
   into.gesturesDefaulted += from.gesturesDefaulted;
   into.fouls += from.fouls;
+  if (from.foresight) addForesight(into.foresight ??= emptyForesight(), from.foresight);
   for (const key of ['causes', 'gestures'] as const) {
     const target = into[key] as Record<string, number>;
     for (const [k, v] of Object.entries(from[key])) target[k] = (target[k] ?? 0) + (v as number);

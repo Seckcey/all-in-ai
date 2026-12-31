@@ -249,14 +249,14 @@ test('what a player is told at a final table keeps its exact wording', () => {
 
 describe('thoughts', () => {
   const menu = ['fold', 'call_4'];
-  const think = (thought: unknown, aloud = true) => readReply(JSON.stringify({ thought, action: 'call_4', gesture: 'tap_felt' }), menu, aloud).thought;
+  const think = (thought: unknown, aloud = true) => readReply(JSON.stringify({ thought, action: 'call_4', gesture: 'tap_felt' }), menu, { thought: aloud }).thought;
 
   it('are one plain line that fits on the page', () => {
     assert.equal(think('  I have\na pair.\t\u0007Good\u202e enough. '), 'I have a pair. Good enough.');
     const long = think('chips '.repeat(90))!;
     assert.ok(long.length <= LONGEST_THOUGHT && long.endsWith('chips…'), long);
     assert.deepEqual([think(''), think(7), think({ a: 1 }), think('I call.', false)], [undefined, undefined, undefined, undefined]);
-    assert.equal(readReply('{"thought":"I forgot to move."}', menu, true).thought, 'I forgot to move.', 'a bad move does not hide the thought');
+    assert.equal(readReply('{"thought":"I forgot to move."}', menu, { thought: true }).thought, 'I forgot to move.', 'a bad move does not hide the thought');
   });
 
   it('are for the audience, and never reach the rival', async () => {

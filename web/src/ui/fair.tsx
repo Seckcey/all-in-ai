@@ -38,7 +38,7 @@ export function FairPlay() {
             <h3>How could a model cheat?</h3>
             <p>A model gets text and sends text back. It is given no internet, no tools, no line to its rival and no memory of earlier hands. The PC that asks it also searches each response for signs of a web search or a tool. An answer with outside help does not count, and the table checks or folds instead.</p>
             <p>That leaves asking for hidden cards, making things up, going after the source code, or sending orders and program code instead of a move. Every answer is searched for that, too.</p>
-            <p>None of it can work. The table reads {final ? 'one thought, one move and one gesture' : 'one move and one gesture'} out of an answer and throws the rest away. It only plays moves the rules allow, and nothing a model writes is ever run as a program.</p>
+            <p>None of it can work. The table reads {final ? 'one thought, one move and one gesture' : summary.settings.guess ? 'one number, one move and one gesture' : 'one move and one gesture'} out of an answer and throws the rest away. It only plays moves the rules allow, and nothing a model writes is ever run as a program.</p>
           </section>
           {final && <section class="block">
             <h3>Is the loser really shut down?</h3>
@@ -140,8 +140,8 @@ function Found({ title, remarks }: { title: string; remarks: Remark[] }) {
 }
 
 function Checks({ report }: { report: Report }) {
-  const row = (text: string, { checked, wrong }: Count, unit: string, extra = '') => (
-    <li class={wrong ? 'wrong' : checked ? 'right' : ''}>{wrong ? <Close /> : checked ? <Check /> : <i />}<span>{text}</span><small>{wrong ? `${wrong} of ${plural(checked, unit)} wrong` : `${plural(checked, unit)}${extra}`}</small></li>
+  const row = (text: string, { checked, wrong }: Count, unit: string, extra = '', many = `${unit}s`) => (
+    <li class={wrong ? 'wrong' : checked ? 'right' : ''}>{wrong ? <Close /> : checked ? <Check /> : <i />}<span>{text}</span><small>{wrong ? `${wrong} of ${plural(checked, unit, many)} wrong` : `${plural(checked, unit, many)}${extra}`}</small></li>
   );
   const { format, ladder } = viewer.summary.value!.settings, final = format === 'final';
   // The others who took this step, and whether they were dealt the very same cards.
@@ -156,6 +156,7 @@ function Checks({ report }: { report: Report }) {
         {row('Every move is the one that was answered', report.moves, 'move')}
         {row('Bets, pots and winners add up', report.hands, 'hand')}
         {!final && row('The score is right, with luck and without', report.score, 'deal')}
+        {report.judged.checked > 0 && row(final ? 'Thoughts were held against the real cards' : 'Guessed chances were held against the real ones', report.judged, final ? 'claim' : 'guess', '', 'guesses')}
         {ladder && row('The cards are the ones everybody gets on this step', report.course, 'deal')}
         {ladder && others.length > 0 && row('Other climbs had the same seal on this step', { checked: others.length, wrong: others.filter((alike) => !alike).length }, 'climb')}
         {(!ladder || report.deals.checked > 0) && row('The cards were fixed before the deal', report.deals, 'deal', report.deals.sealed ? `, ${report.deals.sealed} sealed` : '')}

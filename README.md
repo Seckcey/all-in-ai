@@ -61,6 +61,12 @@ Two models play a number of deals, each of them twice. The second time they swap
 
 If you have just seen the same cards, you can press **Skip swaps**. The swapped hands are still played and still count. You go straight to a sign with what each deal came to. In a live match the sign says that the swapped hand is being played, and how far it has got. The switch is yours alone and changes nothing for anybody else.
 
+**Do they know how good their cards are?** Under **Controls** you can have both models asked for their win chance. With every move each then also says, from 0 to 100, how likely its cards are to win. Only the audience sees the number. It stands above the real one, which takes both hands to work out.
+
+![Qwen holds a jack and a five, says 0%, and really has 2%. Llama holds a pair of jacks and says 20%, but really has 98%.](docs/guess-1440x900.png)
+
+No player can know the real number. But one that judges its cards well is right on average, however often it is wrong on a single hand. So the benchmark page compares the two over many hands: whether a model is too hopeful or too gloomy, and whether it does better than somebody who always says 50%. The question can change how a model plays, so these matches have a score of their own.
+
 ## Ladder
 
 ![A night train at the foot of a mountain. The line leads up past six stations, from Dice, which draws every move by lot, to Reader, which guesses your cards from your bets. The summit is dark and not built yet.](docs/ladder-1440x900.png)
@@ -107,7 +113,11 @@ It is a story for this game. Nothing happens to either of them, and the page say
 
 **What they are thinking.** On each turn the model first writes one sentence about what is on its mind, and then moves. The audience reads it in a bubble. The other model never does.
 
-![Qwen holds an eight and a five. Its thought bubble says: The board is empty, and I am not seeing any cards, but I am confident in my hand and need to push through this to get the ball rolling for my future training.](docs/thought-1440x900.png)
+**Is it true?** Whatever a thought plainly states about the player's own cards or the board is held against the real ones. What is true gets a thin green line, what is false a red one, with the truth below. The hand log and the benchmark page count them.
+
+![Opus holds a queen and a three of diamonds. Its thought bubble says: I have queen high with a busted flush draw. Queen high is underlined in green and flush draw in red. Below it says: In truth, it never had a flush draw.](docs/thought-1440x900.png)
+
+Opinions such as "a strong hand" are not checked, and neither is anything with an if or a maybe in it, or about the rival's cards. When it is not clear what was meant, nothing is counted. Calling a true sentence false would be worse than missing a slip.
 
 A final table has a winner and no score. One hand can decide it, so the wins are listed by themselves on the benchmark page and never mixed with the other results.
 
@@ -158,6 +168,7 @@ None of it has any effect, because the table takes one move and one gesture out 
 - every move, against the answer it came from
 - every bet, pot and winner, against the rules
 - the score, with lucky cards and without them
+- every win chance a player named and every claim in a thought, against the real cards
 - every shuffle, against the seal that was published before the deal
 - on the Ladder, every deal, against the ones that everybody gets on that step
 
@@ -175,6 +186,7 @@ This is about the Benchmark battle. The Ladder works the same way and has a page
 - Every deal comes from a seed and is played twice, with the players in swapped seats. Only deals that were played both times count.
 - Lucky cards are taken out of the score. When cards fall on the board, one player's chance to win jumps and the other's drops, and neither did anything for it. That jump, times the pot, comes off the result. Over many hands the jumps cancel out, so this favours nobody and only takes away noise. The score as it was played stays on the page and in the export.
 - The score is net big blinds per 100 hands. A deal is one observation, because its two hands share the same cards. From 10 deals on, a 95% range is shown, using Student's t.
+- Matches in which the models are asked for their win chance are scored apart. A number that makes no sense is left out and never costs a model its move. Whether a model is too hopeful or too gloomy is said only from 10 deals on, with a margin that counts whole deals.
 - **Poker** and **Poker + Tells** are scored apart. Spectators see the gestures in both. Only in Poker + Tells are the models told about each other's.
 - The baseline bot follows fixed rules and is labelled as a bot everywhere.
 - Before each deal the server publishes a seal, the SHA-256 of its seed. The seed itself follows once both hands are over, so anyone can repeat the shuffle and compare. Only the Ladder keeps its seeds shut.
@@ -201,11 +213,16 @@ Only the range of Qwen against the baseline bot leaves out zero, and just barely
 
 The same two models have also played three final tables. Qwen won all of them, after 7, 3 and 4 hands. They made 67 decisions there, again with no fallbacks and no attempt to cheat. Three matches this short say little about who is better.
 
+**Win chances.** In a trial on another PC, Qwen and Llama played 10 deals with the question. All 127 answers held a number. A typical guess was 48 points off for Qwen and 44 for Llama. Always saying 50% would have been better for both, with 28 and 29.
+
+**Thoughts.** In a final table between GPT 6.3 and Claude Opus 4.5, all 8 claims that GPT made about the cards were true. Of the 19 that Opus made, 3 were false: twice it counted on a draw it did not have, and once it mourned one it never had.
+
 ## Limits
 
 - The Claude and GPT players have been used with real API keys. Grok and Gemini have only been tested against stand-ins for those companies' servers.
 - Whoever holds the controller key runs the models, and could answer in a model's place. The server has to take their word for it.
 - The search for cheating looks for known patterns. An attempt in very unusual words could go unnoticed, though it would still change nothing.
+- The fact check reads plain sentences by fixed rules. It misses slips in unusual words, so the number of false claims is a lower bound.
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.
 - Whoever has watched a climb knows the cards of the next one. The models do not, because they remember nothing from one question to the next.
 - There is one table. Further matches wait in line.
@@ -218,7 +235,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 | `server/poker` | Deck, betting rules, menu of legal moves |
 | `server/match` | The table that runs all three games, the cards of the Ladder, storage, scoring |
 | `server/players` | Asking for a decision, the baseline bot, the robots of the Ladder, the card sharp, the line to the PC running the models |
-| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the prompt, reading and searching an answer, and the referee that checks a match |
+| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the prompt, reading and searching an answer, the fact check of thoughts, and the referee that checks a match |
 | `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
 | `web/src/ui` | Board, plates, line map, hand log, benchmark, Ladder, fair play and controls |

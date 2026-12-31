@@ -1,14 +1,16 @@
 import { cardName, fullDeck, higher, RANKS, type Card } from './cards.ts';
+import { checkThought, FACT_RULES } from './facts.ts';
+import { emptyForesight, realChance, tell } from './foresight.ts';
 import { inspect } from './inspect.ts';
 import { COURSE, DEALS_PER_STEP, ROBOTS } from './ladder.ts';
 import { worthOf } from './luck.ts';
 import { playerById } from './players.ts';
 import { inWords, tableReport, type PastAction } from './prompt.ts';
 import {
-  BIG_BLIND, FOUL_LABELS, levelAt, type EventOf, type Exchange, type FoulKind, type Leg, type MatchEvent, type MatchSettings, type MatchSummary, type Reveal, type Seat, type Side,
-  type Street,
+  BIG_BLIND, FOUL_LABELS, levelAt, type EventOf, type Exchange, type Facts, type Foresight, type FoulKind, type Leg, type MatchEvent, type MatchSettings, type MatchSummary, type Reveal, type Seat, type Side,
+  type SideTally, type Street,
 } from './protocol.ts';
-import { readReply } from './reply.ts';
+import { extrasIn, readReply } from './reply.ts';
 import { hex, sha256 } from './sha256.ts';
 
 /**
@@ -16,6 +18,8 @@ import { hex, sha256 } from './sha256.ts';
  * answered, every bet, pot and winner, and the shuffle. It runs in each spectator's browser and does its own
  * sums. The poker rules, the ranking of hands and the shuffle below share no code with the dealer's.
  */
+type Counted = Pick<SideTally, 'decisions' | 'foresight' | 'facts'>;
+
 export interface Evidence {
   settings: MatchSettings;
   events: readonly MatchEvent[];
@@ -27,6 +31,8 @@ export interface Evidence {
   course?: readonly string[];
   /** The score that the server gives for this match. */
   scored?: Pick<MatchSummary, 'pairsDone' | 'netBbPer100' | 'adjusted'>;
+  /** The server's counts for both players, with what it made of their guesses and thoughts. */
+  tally?: Record<Side, Counted>;
 }
 
 export interface Remark {
@@ -63,6 +69,8 @@ export interface Report {
   course: Count;
   /** Deals that were scored again, as they were played and without lucky cards. */
   score: Count;
+  /** Guessed chances and claims in thoughts that were compared with the real cards again. */
+  judged: Count;
   /** Model files that answered, for each player. More than one means somebody swapped them. */
   files: Record<Side, string[]>;
   /** How many answers of each player were read, and how many of them held more than a move. */
@@ -81,6 +89,10 @@ interface HandReport {
   /** Chips for side A: what the hand brought, and how much of it was down to the cards on the board. */
   net: number;
   luck: number;
+  /** What each player said about its chances and its cards, next to how it was. */
+  guesses: { side: Side; said: number; real: number }[];
+  claims: { side: Side; holds: boolean }[];
+  decisions: number;
   seal: 'closed' | 'matches' | 'broken';
   files: [Side, string, number][];
   answers: Report['answers'];
@@ -100,12 +112,14 @@ export class Referee {
     const stop = performance.now() + milliseconds;
     const report: Report = {
       questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, alone: { checked: 0, wrong: 0 }, hands: { checked: 0, wrong: 0 },
-      deals: { checked: 0, wrong: 0, sealed: 0 }, course: { checked: 0, wrong: 0 }, score: { checked: 0, wrong: 0 }, files: { A: [], B: [] }, answers: nobody(), remarks: [], unread: 0, verdict: 'nothing',
+      deals: { checked: 0, wrong: 0, sealed: 0 }, course: { checked: 0, wrong: 0 }, score: { checked: 0, wrong: 0 }, judged: { checked: 0, wrong: 0 }, files: { A: [], B: [] }, answers: nobody(), remarks: [], unread: 0, verdict: 'nothing',
     };
     const { events, seals } = evidence;
     const starts = events.flatMap((e, i) => (e.type === 'hand_started' ? [i] : []));
     const wrongDeals = new Set<number>();
     const { ladder } = evidence.settings, course = ladder && !changedCourse(evidence) ? evidence.course! : [];
+    const foresight = { A: emptyForesight(), B: emptyForesight() }, facts = { A: { claims: 0, wrong: 0 }, B: { claims: 0, wrong: 0 } };
+    let decisions = 0;
     let previous: readonly MatchEvent[] = [], fresh = 0, net = 0, luck = 0, before: HandReport | null = null, scoredAt = events[0];
     for (const [n, from] of starts.entries()) {
       const hand = events.slice(from, starts[n + 1]).filter((e) => e.type !== 'match_ended');
@@ -123,6 +137,9 @@ export class Referee {
       const off = r.remarks.some((x) => x.grade === 'broken' && x.side === null);
       if (r.finished || off) report.hands.checked++;
       if (off) report.hands.wrong++;
+      decisions += r.decisions;
+      for (const { side, said, real } of r.guesses) tell(foresight[side], said, real);
+      for (const { side, holds } of r.claims) { facts[side].claims++; if (!holds) facts[side].wrong++; }
       const first = hand[0] as EventOf<'hand_started'>;
       if (last.type === 'pair_ended' && before) { report.score.checked++; net += before.net + r.net; luck += before.luck + r.luck; scoredAt = last; }
       before = r;
@@ -143,13 +160,19 @@ export class Referee {
       report.remarks.push(...r.remarks);
     }
     // News of a deal and of the new score come one after the other, so they are only compared when they are about the same deals.
-    const { scored } = evidence, { checked } = report.score;
+    const { scored, tally } = evidence, { checked } = report.score;
     if (scored && checked && checked === scored.pairsDone && !report.unread) {
       const agrees = (chips: number, claim: number | undefined | null) => claim != null && Math.abs((chips / checked / BIG_BLIND / 2) * 100 - claim) < 1e-6;
       if (!agrees(net, scored.netBbPer100) || !agrees(net - luck, scored.adjusted?.netBbPer100)) {
         report.score.wrong = checked;
         report.remarks.push({ seq: scoredAt.seq, hand: checked * 2 - 1, side: null, grade: 'broken', what: 'The score is not what these hands come to' });
       }
+    }
+    // The same goes for what the players said. The server's count is compared once it is about the same moves.
+    report.judged.checked = (['A', 'B'] as const).reduce((n, side) => n + foresight[side].moves + facts[side].claims, 0);
+    if (tally && decisions && !report.unread && tally.A.decisions + tally.B.decisions === decisions && !(['A', 'B'] as const).every((side) => agree(tally[side], foresight[side], facts[side]))) {
+      report.judged.wrong = report.judged.checked;
+      report.remarks.push({ seq: events[0].seq, hand: 0, side: null, grade: 'broken', what: 'What the players said was not compared with the real cards properly' });
     }
     const end = events.at(-1);
     if (end?.type === 'match_ended' && !report.unread) {
@@ -164,6 +187,15 @@ export class Referee {
     report.verdict = has('broken') ? 'broken' : has('cheat') ? 'tried' : report.questions.checked + report.hands.checked ? 'clean' : 'nothing';
     return report;
   }
+}
+
+/** Whether the server came to the same sums about a player's guesses and claims. Sums of fractions may differ in the last digits. */
+function agree(tally: Counted, foresight: Foresight, facts: Omit<Facts, 'rules'>): boolean {
+  const numbers = (f: Foresight) => [f.moves, f.said, f.real, f.missed, f.even, ...f.bands.flatMap((b) => [b.moves, b.said, b.real])];
+  const theirs = numbers(tally.foresight ?? emptyForesight());
+  return numbers(foresight).every((n, i) => Math.abs(n - theirs[i]) < 1e-6) 
+    // Older files have no such count, and another edition of the fact checker comes to another one.
+    && (tally.facts?.rules !== FACT_RULES || (tally.facts.claims === facts.claims && tally.facts.wrong === facts.wrong));
 }
 
 /** Whether a step of the Ladder differs in any way from the one that everybody else takes. */
@@ -184,7 +216,7 @@ class Broken extends Error {
 function reviewHand(evidence: Evidence, index: number, events: readonly MatchEvent[], previous: readonly MatchEvent[]): HandReport {
   const { settings, exchanges, seals } = evidence;
   const report: HandReport = {
-    questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, alone: { checked: 0, wrong: 0 }, finished: false, net: 0, luck: 0, seal: 'closed',
+    questions: { checked: 0, wrong: 0 }, moves: { checked: 0, wrong: 0 }, alone: { checked: 0, wrong: 0 }, finished: false, net: 0, luck: 0, guesses: [], claims: [], decisions: 0, seal: 'closed',
     files: [], answers: nobody(), remarks: [],
   };
   let at = 0;
@@ -287,7 +319,7 @@ function reviewHand(evidence: Evidence, index: number, events: readonly MatchEve
         const words = exchanges.get(turn.seq + 1);
         const player = playerById(settings.players[side]);
         const situation = {
-          mode: settings.mode, format: settings.format, hole: hole[seat], board, street, onButton: seat === button, blinds: level.blinds, ante: level.ante,
+          mode: settings.mode, format: settings.format, guess: settings.guess, hole: hole[seat], board, street, onButton: seat === button, blinds: level.blinds, ante: level.ante,
           pot: pot + put[0] + put[1], toCall: call,
           myStack: behind[seat], myBet: put[seat], rivalStack: behind[rival], rivalBet: put[rival], menu: turn.menu,
           history: past.map((p): PastAction => ({
@@ -311,18 +343,21 @@ function reviewHand(evidence: Evidence, index: number, events: readonly MatchEve
         next('decision');
         const move = e!;
         demand(move, move.seat === seat, 'The wrong player acted');
+        report.decisions++;
+        if (move.guess !== undefined) report.guesses.push({ side, said: move.guess / 100, real: realChance(hole, board, seat) });
+        if (move.thought) report.claims.push(...checkThought(move.thought, hole[seat], board).map(({ holds }) => ({ side, holds })));
 
         // What the player answered, and what became of it.
         if (player.kind !== 'baseline' && words) {
           report.moves.checked++;
           // An answer that came with help from outside does not count, whatever it was.
-          const reading = words.reply === null || words.outside ? null : readReply(words.reply, menu, final);
-          const played = { action: move.action, to: move.to, gesture: move.gesture, source: move.source, thought: move.thought };
+          const reading = words.reply === null || words.outside ? null : readReply(words.reply, menu, extrasIn(settings));
+          const played = { action: move.action, to: move.to, gesture: move.gesture, source: move.source, thought: move.thought, guess: move.guess };
           const wanted = {
             ...(reading?.ok
               ? { ...named(reading.id, bet, put[seat], call), gesture: reading.gesture, source: player.kind === 'model' ? 'model' : 'baseline' }
               : { action: owed > 0 ? 'fold' : 'check', to: put[seat], gesture: 'hold_still', source: 'fallback' }),
-            thought: reading?.thought,
+            thought: reading?.thought, guess: reading?.guess,
           };
           const causes: unknown[] = words.outside ? ['outside_help'] : !reading ? ['timeout', 'model_error'] : [reading.ok ? undefined : reading.cause];
           if (!same(played, wanted) || !causes.includes(move.cause)) {

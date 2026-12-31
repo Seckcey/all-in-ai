@@ -25,8 +25,8 @@ export type Game = Format | 'ladder';
 export const GAMES: readonly Game[] = ['paired', 'ladder', 'final'];
 export const GAME_LABELS: Record<Game, string> = { paired: 'Benchmark battle', ladder: 'Ladder', final: 'Final table' };
 /** What a match is called. */
-export const gameName = ({ format, mode, ladder }: Pick<MatchSettings, 'format' | 'mode' | 'ladder'>): string =>
-  ladder ? `${GAME_LABELS.ladder}, step ${ladder.step} of ${ladder.steps}` : `${GAME_LABELS[format]}${mode === 'tells' ? ' + Tells' : ''}`;
+export const gameName = ({ format, mode, ladder, guess }: Pick<MatchSettings, 'format' | 'mode' | 'ladder' | 'guess'>): string =>
+  ladder ? `${GAME_LABELS.ladder}, step ${ladder.step} of ${ladder.steps}` : `${GAME_LABELS[format]}${mode === 'tells' ? ' + Tells' : ''}${guess ? ' + Win chance' : ''}`;
 
 export const GESTURES = ['look_at_cards', 'tap_felt', 'count_chips', 'lean_back', 'hold_still'] as const;
 export type Gesture = (typeof GESTURES)[number];
@@ -184,6 +184,8 @@ export type MatchEvent = Base &
         foul?: Foul;
         /** What the player said it was thinking. The audience hears it, the rival does not. */
         thought?: string;
+        /** How likely the player said its cards were to win, out of 100. Only the audience and the score get to see it. */
+        guess?: number;
         latencyMs: number;
       }
     | { type: 'board'; street: Exclude<Street, 'preflop'>; cards: Card[] }
@@ -265,6 +267,8 @@ export interface MatchSettings {
   timeoutMs: number;
   temperature: number;
   pace: Pace;
+  /** Set when both players also say how likely they are to win with every move. That can change how they play, so it is scored by itself. */
+  guess?: true;
   /** Set when the match is a step of the Ladder. Side A climbs, side B is the robot. */
   ladder?: Climb;
 }
@@ -285,8 +289,27 @@ export interface SideTally {
   gesturesDefaulted: number;
   /** Decisions that came with an attempt to cheat. */
   fouls: number;
+  /** What the player said about its chances, next to what they were. Missing when it said nothing about them. */
+  foresight?: Foresight;
+  /** What the player claimed about its cards in its thoughts, and how much of that was false. Missing when it claimed nothing. */
+  facts?: Facts;
   medianMs: number | null;
   p90Ms: number | null;
+}
+
+/** Plain statements about the cards in a player's thoughts, and how many of them were not true. `rules` says which edition of the fact checker counted. */
+export interface Facts { rules: number; claims: number; wrong: number }
+
+/** Guesses held against the truth. Everything is a sum, so matches can be added up, and chances run from 0 to 1. */
+export interface Foresight {
+  moves: number;
+  said: number;
+  real: number;
+  /** Squared misses, and what they would have been for somebody who always says 50%. */
+  missed: number;
+  even: number;
+  /** The same moves sorted by what was said: under 20%, then in steps of 20. */
+  bands: { moves: number; said: number; real: number }[];
 }
 
 export interface Range {
@@ -339,6 +362,10 @@ export interface BenchmarkRow {
   players: Record<Side, PlayerId>;
   /** Chips each player had at the start of every hand. */
   stack: number;
+  /** Set when both also said how likely they were to win. */
+  guess?: true;
+  /** How sure it is by how many points a player was too hopeful or too gloomy: give or take this much. */
+  give?: Record<Side, number | null>;
   matches: number;
   pairs: number;
   hands: number;
@@ -383,11 +410,11 @@ export interface EngineHello {
 
 /**
  * Since edition 2 a page leaves room for a thought, and looks for signs of outside help in every answer. Edition 3
- * knows the robots of the Ladder.
+ * knows the robots of the Ladder, and edition 4 can ask a company's model for its chance to win.
  */
-export const EDITION = 3;
+export const EDITION = 4;
 /** The oldest page that can run the models for a game. */
-export const EDITION_FOR: Record<Game, number> = { paired: 1, ladder: 3, final: 2 };
+export const editionFor = (game: Game, guess = false): number => (guess ? 4 : { paired: 1, ladder: 3, final: 2 }[game]);
 
 export type EngineJob =
   | { id: string; kind: 'warm'; model: string; system: string; timeoutMs: number }

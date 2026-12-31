@@ -61,6 +61,18 @@ describe('asking a hosted model for a move', () => {
     });
   }
 
+  for (const provider of HOSTED_PROVIDERS) {
+    it(`${provider}: is asked for a chance to win only when the match wants one, and before the move`, async () => {
+      const sent = pretend([200, said(MOVE)[provider]]);
+      const schema = { properties: { win_chance: { type: 'integer' }, action: {}, gesture: {} } };
+      await askHosted(provider, 'model-g', KEY, { ...job, schema } as typeof job, never());
+      await askHosted(provider, 'model-g', KEY, job, never());
+      const [asked, plain] = sent.map((s) => JSON.stringify(s.body));
+      assert.ok(asked.includes('"required":["win_chance","action","gesture"]') && asked.indexOf('"win_chance"') < asked.indexOf('"action"'), asked);
+      assert.ok(!plain.includes('win_chance'));
+    });
+  }
+
   it('asks again with less when a model does not know an option, and remembers that', async () => {
     const sent = pretend([400, { error: { message: 'This model does not support the effort parameter.' } }], [200, said(MOVE).anthropic]);
     assert.equal((await askHosted('anthropic', 'no-effort', KEY, job, never())).text, MOVE);

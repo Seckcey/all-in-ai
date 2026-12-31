@@ -50,6 +50,9 @@ export function did(e: DecisionEvent): string {
   }
 }
 
+/** The start of a sentence, for the middle of one. Cards such as "Q♠" keep their capital. */
+export const midway = (s: string): string => (/^[A-Z][a-z]/.test(s) ? uncapital(s) : s);
+
 /** A score with its sign: "+585", "−40", "0". */
 export const signed = (n: number): string => (Math.round(n) === 0 ? '0' : `${n > 0 ? '+' : '−'}${count(Math.round(Math.abs(n)))}`);
 /** How far a range reaches to either side of its middle. */

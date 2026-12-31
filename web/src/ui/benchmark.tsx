@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'preact/hooks';
 import {
-  gameName, GESTURES, MODE_LABELS, MODES, USUAL_STACK, type BenchmarkRow, type Gesture, type MatchSummary, type Mode, type PlayerId, type Side, type SideTally,
+  gameName, GESTURES, MODE_LABELS, MODES, USUAL_STACK, type BenchmarkRow, type Foresight, type Gesture, type MatchSummary, type Mode, type PlayerId, type Side, type SideTally,
 } from '../../../shared/protocol.ts';
+import { BANDS, judge } from '../../../shared/foresight.ts';
 import { isTest, pairOf, playerById } from '../../../shared/players.ts';
 import { coloursOf } from '../art/palette.ts';
 import { benchmark, go, loadBenchmark, matches } from '../state.ts';
@@ -32,7 +33,7 @@ export function BenchmarkPage() {
           return (
             <section key={mode} class={`poster ${mode}`} aria-label={MODE_LABELS[mode]}>
               <header><h2>{MODE_LABELS[mode]}</h2><p>{ABOUT[mode]}</p></header>
-              {rows.map((r) => <Matchup key={`${r.players.A}|${r.players.B}|${r.stack}`} row={r} need={data!.minPairsForRange} />)}
+              {rows.map((r) => <Matchup key={`${r.players.A}|${r.players.B}|${r.stack}|${r.guess}`} row={r} need={data!.minPairsForRange} />)}
               {!rows.length && <p class="empty">No deal has been completed in this mode yet.</p>}
             </section>
           );
@@ -45,6 +46,8 @@ export function BenchmarkPage() {
         <p>Every hand starts level, with {USUAL_STACK.paired} chips each unless it says otherwise, and blinds of 1 and 2. Every deal is played twice with the same cards, and the players swap seats in between, so good starting cards help both of them equally. Another number of chips makes for another game, so it is scored by itself.</p>
         <p>Then lucky cards are taken out. Whenever cards fall on the board, one player’s chance to win jumps up and the other’s drops, and neither did anything for it. That jump, times the pot, comes off the score. Over many hands this favours nobody. It only makes the score steadier, so fewer hands are needed to tell two players apart. In practice games that saved about a third of the hands, at best half, and between two of the bots almost none. Some luck stays in, such as a bluff that happens to run into a good hand.</p>
         <p>One deal gives one result: the average of its two hands. The score is the mean of those results, shown per 100 hands. The 95% range uses Student’s t across deals and appears once there are {data?.minPairsForRange ?? 10}. A hand counts only once its swapped hand has been played too.</p>
+        <p>In some matches both also say how likely they are to win with every move. That is held against the real chance, which takes both hands to work out: how often the player would win if nobody folded and the rest of the board came out. No player can know that number. But one that judges its cards well is right on average, however often it is wrong on a single hand. The question can change how a model plays, so those matches have a score of their own. The margin counts whole deals, and appears once there are {data?.minPairsForRange ?? 10}.</p>
+        <p>At a final table the players say what they are thinking, and every plain statement about their own cards or the board is held against the real ones. Opinions such as “a strong hand” do not count, and neither does anything that starts with if or maybe. When it is not clear what was meant, nothing is counted, so a few slips get away.</p>
         <p>A fallback is a decision the model failed to make. The table checks for it when that is free and folds otherwise. Latency runs from asking a model to having its answer, measured on the PC that asked. Loading a local model and the trip to this server are left out. Cheating counts answers that tried to: they change nothing on the table. Matches with the card sharp, which cheats on purpose, are not scored. Neither are final tables: a single hand can decide one, so they only have a record of who won. The Ladder has a page of its own.</p>
       </section>
     </main>
@@ -65,7 +68,7 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
     <article class="matchup">
       <div class="headline">
         <h3>{a.name} <span>against</span> {b.name}</h3>
-        <p>{row.stack !== USUAL_STACK.paired && <><b>{count(row.stack)} chips each</b>, </>}{plural(row.pairs, 'deal')}, {plural(row.hands, 'hand')}</p>
+        <p>{row.guess && <><b>Asked for their win chance</b>, </>}{row.stack !== USUAL_STACK.paired && <><b>{count(row.stack)} chips each</b>, </>}{plural(row.pairs, 'deal')}, {plural(row.hands, 'hand')}</p>
       </div>
       <p class="result">
         <b>{lead(net)}</b> big blinds per 100 hands
@@ -75,6 +78,10 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
         <span>Lucky cards are taken out. As it was played: {lead(row.netBbPer100)}{row.range && `, ±${count(spread(row.range))}`}</span>
       </p>
       <Spread row={row} />
+      {row.guess && (row.tally.A.foresight || row.tally.B.foresight) && <>
+        <h4>How well each of them judged its chances</h4>
+        <div class="judges">{([['A', a, ca], ['B', b, cb]] as const).map(([side, p, colour]) => <Judged key={side} name={p.name} colour={colour} foresight={row.tally[side].foresight} give={row.give?.[side] ?? null} />)}</div>
+      </>}
       <table>
         <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col">Median time</th><th scope="col">90% within</th><th scope="col">Decisions</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th></tr></thead>
         <tbody>
@@ -94,6 +101,45 @@ function Matchup({ row, need }: { row: BenchmarkRow; need: number }) {
       <h4>How often each gesture was chosen</h4>
       <div class="habits">{([['A', a, ca], ['B', b, cb]] as const).map(([side, p, colour]) => <Habits key={side} name={p.name} colour={colour} tally={row.tally[side]} top={top} />)}</div>
     </article>
+  );
+}
+
+const whole = (n: number) => Math.round(Math.abs(n));
+
+/**
+ * What a player said about its chances, next to what they were. Each line stands for all the moves with a guess in
+ * one range: the ring is what it said on average, the dot how it really was, and the longer the line, the worse.
+ */
+function Judged({ name, colour, foresight, give }: { name: string; colour: string; foresight?: Foresight; give: number | null }) {
+  if (!foresight) return <section class="judged"><h5>{name}</h5><p>It never said how likely it was to win.</p></section>;
+  const { said, real, off, miss, even } = judge(foresight);
+  const verdict = give === null ? 'Too early to say' : Math.abs(off) <= give ? 'Not clearly too high or low' : `${whole(off)} points too ${off > 0 ? 'hopeful' : 'gloomy'}`;
+  return (
+    <section class="judged" style={{ '--c': colour }}>
+      <h5>{name}</h5>
+      <p><b>{verdict}</b><span>Said {whole(said)}%, and it was {whole(real)}%{give !== null && `, give or take ${whole(give)}`}</span></p>
+      <ol>
+        {foresight.bands.map((band, i) => {
+          const from = (i * 100) / BANDS, to = from + 100 / BANDS;
+          if (!band.moves) return <li key={i} class="never"><span class="when">{from}–{to}%</span><span class="track" /><small>never</small></li>;
+          const s = (band.said / band.moves) * 100, r = (band.real / band.moves) * 100;
+          const says = `Said ${whole(s)}%, was ${whole(r)}%`;
+          return (
+            <li key={i} aria-label={`${name}, ${plural(band.moves, 'move')} with a guess from ${from} to ${to}%. ${says}`}>
+              <span class="when">{from}–{to}%</span>
+              <span class="track" tabIndex={0} data-tip={says}>
+                <i class="gap" style={{ left: `${Math.min(s, r)}%`, width: `${Math.abs(s - r)}%` }} />
+                <i class="real" style={{ left: `${r}%` }} /><i class="said" style={{ left: `${s}%` }} />
+              </span>
+              <small>{band.moves}×</small>
+            </li>
+          );
+        })}
+      </ol>
+      <div class="scale" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>
+      <p class="key"><i class="said" />What it said<i class="real" />How it was</p>
+      <p class="typical">A typical guess was {whole(miss)} points off. {miss > even + 0.5 ? `Always saying 50% would have been better, with ${whole(even)}.` : `Always saying 50% would have been ${whole(even)} off.`}</p>
+    </section>
   );
 }
 
@@ -134,14 +180,15 @@ function Winners({ players, mode, matches: played }: Rivalry) {
     const id = players[i], player = i === 0 ? pair.A : pair.B;
     const mine = played.map((m) => m.tally[m.settings.players.A === id ? 'A' : 'B']);
     const sum = (what: 'decisions' | 'fallbacks' | 'fouls') => mine.reduce((n, t) => n + t[what], 0);
-    return { id, player, colour: colours[i], won: played.filter((m) => m.settings.players[m.winner!] === id).length, decisions: sum('decisions'), fallbacks: sum('fallbacks'), fouls: sum('fouls') };
+    const facts = mine.reduce((all, { facts: f }) => ({ claims: all.claims + (f?.claims ?? 0), wrong: all.wrong + (f?.wrong ?? 0) }), { claims: 0, wrong: 0 });
+    return { id, player, colour: colours[i], won: played.filter((m) => m.settings.players[m.winner!] === id).length, decisions: sum('decisions'), fallbacks: sum('fallbacks'), fouls: sum('fouls'), facts };
   });
   return (
     <article class="matchup">
       <div class="headline"><h3>{pair.A.name} <span>against</span> {pair.B.name}</h3><p>{mode === 'tells' ? `${MODE_LABELS.tells}, ` : ''}{plural(played.length, 'final table')}</p></div>
       <table>
-        <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col" class="wins">Won, in the order played</th><th scope="col">Decisions</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th></tr></thead>
-        <tbody>{both.map(({ id, player, colour, won, decisions, fallbacks, fouls }) => (
+        <thead><tr><th scope="col"><span class="unseen">Player</span></th><th scope="col" class="wins">Won, in the order played</th><th scope="col">Decisions</th><th scope="col">Fallbacks</th><th scope="col">Cheating</th><th scope="col" title="Statements about the cards in its thoughts that were not true">False claims</th></tr></thead>
+        <tbody>{both.map(({ id, player, colour, won, decisions, fallbacks, fouls, facts }) => (
           <tr key={id}>
             <th scope="row"><i style={{ background: colour }} />{player.name}</th>
             <td class="wins"><span class="won"><b>{won}</b><span class={`lane ${played.length > 9 ? 'long' : ''}`}>{played.slice(-24).map((m) => {
@@ -151,6 +198,7 @@ function Winners({ players, mode, matches: played }: Rivalry) {
             <td>{decisions}</td>
             <td class={fallbacks ? 'warn' : ''}>{fallbacks}<span class="of"> of {decisions}</span></td>
             <td class={fouls ? 'warn' : ''}>{fouls || 'None'}</td>
+            <td class={facts.wrong ? 'warn' : ''} title={facts.claims ? undefined : 'It said nothing about its cards that could be checked'}>{facts.claims ? <>{facts.wrong}<span class="out"> of {facts.claims}</span></> : '–'}</td>
           </tr>
         ))}</tbody>
       </table>

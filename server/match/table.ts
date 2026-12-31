@@ -268,7 +268,7 @@ export class Table {
 
       // One player's side of the table. The rival's cards are not in here, so no question can mention them.
       const turn: Turn = {
-        mode: settings.mode, format: settings.format, hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
+        mode: settings.mode, format: settings.format, ...(settings.guess && { guess: true }), hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
         blinds, ante, pot: hand.pot, toCall: legal.call,
         myStack: hand.stacks[seat], myBet: hand.bets[seat], rivalStack: hand.stacks[rival], rivalBet: hand.bets[rival],
         history: past.map((p): PastAction => ({
@@ -316,6 +316,7 @@ export class Table {
           ...(decision.gestureDefaulted && { gestureDefaulted: true }),
           ...(foul && { foul }),
           ...(decision.thought && { thought: decision.thought }),
+          ...(decision.guess !== undefined && { guess: decision.guess }),
           latencyMs: decision.latencyMs,
         });
       }

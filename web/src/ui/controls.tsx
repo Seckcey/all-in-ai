@@ -190,11 +190,13 @@ function KeyRow({ provider }: { provider: HostedProvider }) {
 
 interface Setup {
   a: string; b: string; game: Game; mode: Mode; pairs: number; pace: Pace; seconds: number; temperature: number; seed: string;
+  /** Whether both also say how likely they are to win. */
+  guess: 'no' | 'yes';
   /** Chips each player starts with. Both games remember their own number, and on the Ladder it is always the same. */
   chips: Record<Format, number>;
 }
 const FRESH: Setup = {
-  a: 'qwen2.5:1.5b', b: 'llama3.2:1b', game: 'paired', mode: 'poker', pairs: 10, pace: 'broadcast', seconds: 60, temperature: 0.8, seed: '', chips: USUAL_STACK,
+  a: 'qwen2.5:1.5b', b: 'llama3.2:1b', game: 'paired', mode: 'poker', pairs: 10, pace: 'broadcast', seconds: 60, temperature: 0.8, seed: '', guess: 'no', chips: USUAL_STACK,
 };
 /** What was picked last time. Before there was a Ladder, the game was called a format. */
 function remembered(): Partial<Setup> {
@@ -239,7 +241,7 @@ function NewMatch() {
       const s = setup.peek(), final = s.game === 'final', format: Format = final ? 'final' : 'paired';
       const busy = current.peek() !== null;
       const match = s.game === 'ladder' ? await control<MatchSummary>('ladder', { player: s.a, pace: s.pace }) : await control<MatchSummary>('matches', {
-        players: { A: s.a, B: s.b }, format, mode: s.mode, stack: s.chips[format], ...(!final && { pairs: s.pairs }), pace: s.pace, timeoutMs: s.seconds * 1000, temperature: s.temperature, seed: s.seed.trim(),
+        players: { A: s.a, B: s.b }, format, mode: s.mode, stack: s.chips[format], ...(!final && { pairs: s.pairs, guess: s.guess === 'yes' }), pace: s.pace, timeoutMs: s.seconds * 1000, temperature: s.temperature, seed: s.seed.trim(),
       });
       change({ seed: '' });
       if (busy) return;
@@ -272,6 +274,8 @@ function NewMatch() {
         <p class="note">{s.mode === 'tells' ? 'Each model is told which gestures the other one makes.' : 'The gestures are only for the audience. The models are not told about them.'}</p>
       </>}
       {!final && !ladder && <>
+        <Choice label="Win chance" value={s.guess} options={[['no', 'Not asked'], ['yes', 'Asked with every move']] as const} onChange={(guess) => change({ guess })} />
+        <p class="note">{s.guess === 'yes' ? 'With every move both also say how likely they are to win, and that is compared with the truth. Only the audience sees it. The question can change how they play, so these matches get a score of their own.' : 'Both only choose a move and a gesture.'}</p>
         <Choice label="Deals" value={s.pairs} options={[...new Set([3, 10, 25, 50, s.pairs])].sort((x, y) => x - y).map((n) => [n, String(n)] as const)} onChange={(pairs) => change({ pairs })} />
         <p class="note">Every deal is two hands. The range of the score appears from 10 deals.</p>
       </>}

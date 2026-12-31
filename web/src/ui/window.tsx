@@ -6,7 +6,8 @@ import { FOUL_LABELS, type PlayerInfo, type Seat, type Side } from '../../../sha
 import type { DecisionEvent } from '../replay/timeline.ts';
 import { page, sideOf, viewer } from '../state.ts';
 import { count, plural, signed, spread, STREETS, uncapital } from '../words.ts';
-import { chances, seen } from './band.tsx';
+import { chances, guesses, seen } from './band.tsx';
+import { Said } from './claims.tsx';
 import { Swap } from './icons.tsx';
 import { PHONE } from './size.ts';
 
@@ -121,25 +122,30 @@ function useLinger<T>(now: T | null): { on: boolean; said: T | null } {
   return { on: now !== null, said: last.current };
 }
 
-/** How likely a player is to win from here, on top of its cards. The number counts its way to the next one. */
+/**
+ * How likely a player is to win from here, on top of its cards. The number counts its way to the next one. If the
+ * player was asked for its own opinion, that stands above it, with a mark on the line below the real number.
+ */
 function Chance({ seat }: { seat: Seat }) {
-  const { on, said } = useLinger(chances.value);
+  const { on, said } = useLinger(chances.value), guess = useLinger(chances.value && guesses.value[seat]);
   const seats = viewer.table.value.seats;
   if (!said) return null;
   const { odds: { wins, ties, all }, percent } = said, share = (wins[seat] + ties / 2) / all, plain = /^\d+%$/.test(percent[seat]);
-  return (
+  return <>
+    {guess.said !== null && <span class={`tag guess ${guess.on ? '' : 'off'}`}>Says <b>{guess.said}%</b></span>}
     <span class={`tag odds ${on ? '' : 'off'} ${ties === all ? 'even' : ''}`} style={{ '--share': share.toFixed(3), '--percent': plain ? parseInt(percent[seat]) : Math.round(share * 100), '--sign': sideOf(seat, seats).colour }}>
-      <b class={plain ? 'rolls' : ''}>{plain ? '' : percent[seat]}</b>{ties < all && <span> to win</span>}<i />
+      <b class={plain ? 'rolls' : ''}>{plain ? '' : percent[seat]}</b>{ties < all && <span> to win</span>}<i />{guess.said !== null && <em class={guess.on ? '' : 'off'} style={{ left: `${guess.said}%` }} />}
     </span>
-  );
+  </>;
 }
 
 /** What a player is thinking, for the audience only. Thoughts tend to give the cards away, so they are hidden along with them. */
 function Thought({ seat }: { seat: Seat }) {
   const e = viewer.beat.value?.event;
   const mine = e?.type === 'decision' && e.seat === seat && viewer.peek.value && !(e.foul && viewer.acting.value);
-  const { on, said } = useLinger(mine && e.thought ? e.thought : null);
-  return <div class={`thought seat${seat} ${said && said.length > 90 ? 'long' : ''} ${on ? '' : 'off'}`}>{said && <p>{said}</p>}</div>;
+  const table = viewer.table.value;
+  const { on, said } = useLinger(mine && e.thought ? { thought: e.thought, hole: table.hole[seat], board: table.board } : null);
+  return <div class={`thought seat${seat} ${said && said.thought.length > 90 ? 'long' : ''} ${on ? '' : 'off'}`}>{said && <Said {...said} />}</div>;
 }
 
 /** Hangs in the window while both sit down to a final table, with what both of them were told. It goes up when the button is drawn. */

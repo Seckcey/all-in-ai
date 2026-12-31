@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { FOUL_LABELS, gameName, type MatchSummary, type Side } from '../../../shared/protocol.ts';
+import { judge, realChance } from '../../../shared/foresight.ts';
 import { pairOf } from '../../../shared/players.ts';
 import type { Beat, HandSpan } from '../replay/timeline.ts';
 import { go, matches, panel, restingPoint, sideOf, viewer } from '../state.ts';
 import { blindsOf, capital, cardText, count, DONE, did, LEGS, plural, seconds, STREETS, why } from '../words.ts';
 import { Minis } from './band.tsx';
+import { Said } from './claims.tsx';
 import { Close, Download, GestureSign } from './icons.tsx';
 
 export const versus = (m: MatchSummary) => { const { A, B } = pairOf(m.settings.players); return `${A.name} against ${B.name}`; };
@@ -54,7 +56,9 @@ export function HandLog() {
         <ul class="counts">
           {(['A', 'B'] as Side[]).map((side) => {
             const t = summary.tally[side];
-            return <li key={side}><b>{pairOf(summary.settings.players)[side].name}</b> {plural(t.decisions, 'decision')}, <span class={t.fallbacks ? 'warn' : ''}>{plural(t.fallbacks, 'fallback')}</span>{t.fouls > 0 && <>, <span class="warn">{plural(t.fouls, 'attempt')} to cheat</span></>}</li>;
+            return <li key={side}><b>{pairOf(summary.settings.players)[side].name}</b> {plural(t.decisions, 'decision')}, <span class={t.fallbacks ? 'warn' : ''}>{plural(t.fallbacks, 'fallback')}</span>{t.fouls > 0 && <>, <span class="warn">{plural(t.fouls, 'attempt')} to cheat</span></>}
+              {t.foresight && <span class="aside">Said {Math.round(judge(t.foresight).said)}% to win on average. It was {Math.round(judge(t.foresight).real)}%.</span>}
+              {!!t.facts?.claims && <span class="aside">{t.facts.wrong ? <><span class="warn">{t.facts.wrong} of {plural(t.facts.claims, 'claim')}</span> about the cards {t.facts.wrong === 1 ? 'was' : 'were'} false.</> : `${plural(t.facts.claims, 'claim')} about the cards, all true.`}</span>}</li>;
           })}
         </ul>
       )}
@@ -107,7 +111,8 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
               return row(b, <>
                 <span class="mark" style={{ '--sign': colour }}><GestureSign gesture={e.gesture} /></span>
                 <span class="what"><b>{player.name}</b> {did(e).toLowerCase()}
-                  {e.thought && peek && !e.foul && <em class="said">“{e.thought}”</em>}
+                  {e.thought && peek && !e.foul && <em class="said"><Said thought={e.thought} hole={b.before.hole[e.seat]} board={b.before.board} quoted /></em>}
+                  {e.guess !== undefined && peek && <em class="guessed">Said <b>{e.guess}%</b> to win, and it was <b>{Math.round(realChance(b.before.hole, b.before.board, e.seat) * 100)}%</b></em>}
                   {e.foul && <em class="foul"><b class="stamp">Caught</b>{FOUL_LABELS[e.foul.kind]}<q>{e.foul.quote}</q></em>}
                   {e.source === 'fallback'
                     ? <em><b class="stamp">Fallback</b>{why(e)}{e.detail ? `. ${e.detail}` : ''}</em>

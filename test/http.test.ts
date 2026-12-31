@@ -267,6 +267,29 @@ test('either game can start with another number of chips', async () => {
   pc.close(); await pc.done;
 });
 
+test('the chance to win is asked for in a benchmark battle and nowhere else, and needs an up-to-date page', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const { pairs, ...rest } = MATCH, final = { ...rest, format: 'final' };
+  const old = await connectPc(['qwen2.5:1.5b', 'llama3.2:1b'], () => null, 3);
+  const refused = await post('/api/control/matches', { ...MATCH, guess: true });
+  assert.equal(refused.status, 409);
+  assert.match(((await refused.json()) as { error: string }).error, /Reload it there, then deal again/);
+  const deal = async (body: object) => {
+    const response = await post('/api/control/matches', body);
+    assert.equal(response.status, 201);
+    const { id, settings } = (await response.json()) as MatchSummary;
+    assert.equal((await post(`/api/control/matches/${id}/stop`)).status, 200);
+    await until(() => store.get(id)!.isOver, 'the match stops');
+    return 'guess' in settings ? settings.guess : 'not asked';
+  };
+  assert.deepEqual([await deal(MATCH), await deal({ ...MATCH, guess: false }), await deal({ ...final, guess: true })], ['not asked', 'not asked', 'not asked'], 'the page from before plays everything else');
+  old.close(); await old.done;
+  await until(() => !engine.online, 'the old page is gone');
+  const pc = await connectPc(['qwen2.5:1.5b', 'llama3.2:1b'], () => null);
+  assert.deepEqual([await deal({ ...MATCH, guess: true }), await deal({ ...MATCH, guess: 'yes' })], [true, 'not asked']);
+  pc.close(); await pc.done;
+});
+
 test('one call deals a climb up the whole ladder, on the same terms for everybody', async () => {
   await until(() => !engine.online, 'the last PC is gone');
   const climb = { player: 'qwen2.5:1.5b', pace: 'express' };

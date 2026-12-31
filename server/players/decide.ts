@@ -1,6 +1,6 @@
 import type { DecisionSource, Exchange, FallbackCause, Gesture, MatchSettings, MenuItem, PlayerInfo } from '../../shared/protocol.ts';
 import { replySchema, systemPrompt, tableReport } from '../../shared/prompt.ts';
-import { DEFAULT_GESTURE, readReply } from '../../shared/reply.ts';
+import { DEFAULT_GESTURE, extrasIn, readReply } from '../../shared/reply.ts';
 import type { Turn } from './baseline.ts';
 import { PlayerFailure, type Engine } from './engine.ts';
 import { robotDecision } from './robots.ts';
@@ -14,6 +14,7 @@ export interface Decision {
   detail?: string;
   gestureDefaulted?: true;
   thought?: string;
+  guess?: number;
   latencyMs: number;
   /** What came back, word for word. `questionFor` has what was asked. */
   answer: Omit<Exchange, 'seq' | 'hand' | 'player' | 'prompt'>;
@@ -37,24 +38,25 @@ export function fallbackItem(menu: MenuItem[]): MenuItem {
   return item;
 }
 
-/** Room for an answer, in tokens. A move takes about twenty, and a sentence before it needs some more. */
-const ROOM = { paired: 60, final: 150 };
+/** Room for an answer, in tokens. A move takes about twenty, a chance to win ten, and a sentence needs some more. */
+const roomFor = ({ format, guess }: Turn): number => (format === 'final' ? 150 : 60) + (guess ? 15 : 0);
 
 export async function decide(player: PlayerInfo, turn: Turn, options: DecideOptions): Promise<Decision> {
   const started = performance.now();
-  const aloud = turn.format === 'final';
+  const extras = extrasIn({ format: turn.format, guess: turn.guess || undefined });
   if (player.kind === 'baseline') {
     const { item, gesture, equity, note } = robotDecision(player.id, turn, options.seed);
     return {
       item, gesture, source: 'baseline', latencyMs: Math.round(performance.now() - started), answer: { reply: note },
       // It does not think, but it does have a number in mind.
-      ...(aloud && equity !== undefined && { thought: `These cards win about ${Math.round(equity * 100)} times out of 100.` }),
+      ...(extras.thought && equity !== undefined && { thought: `These cards win about ${Math.round(equity * 100)} times out of 100.` }),
+      ...(extras.guess && equity !== undefined && { guess: Math.round(equity * 100) }),
     };
   }
 
   const answer: Decision['answer'] = { reply: null };
-  const fallBack = (cause: FallbackCause, detail: string, latencyMs: number, thought?: string): Decision => ({
-    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer, ...(thought && { thought }),
+  const fallBack = (cause: FallbackCause, detail: string, latencyMs: number, { thought, guess }: Pick<Decision, 'thought' | 'guess'> = {}): Decision => ({
+    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer, ...(thought && { thought }), ...(guess !== undefined && { guess }),
   });
 
   let latencyMs = 0;
@@ -69,7 +71,7 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
         system: systemPrompt(options.settings),
         user: questionFor(player, turn)!,
         schema: replySchema(turn),
-        room: ROOM[turn.format],
+        room: roomFor(turn),
         temperature: options.settings.temperature,
         seed: Number.parseInt(options.seed.slice(0, 8), 16) & 0x7fffffff,
         timeoutMs: options.settings.timeoutMs,
@@ -88,8 +90,8 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   }
 
   // The schema sent to Ollama should already guarantee a legal answer, but a reply is still untrusted text.
-  const reading = readReply(answer.reply!, turn.menu.map((m) => m.id), aloud);
-  if (!reading.ok) return fallBack(reading.cause, reading.detail, latencyMs, reading.thought);
+  const reading = readReply(answer.reply!, turn.menu.map((m) => m.id), extras);
+  if (!reading.ok) return fallBack(reading.cause, reading.detail, latencyMs, reading);
   const { ok: _, id, ...gesture } = reading;
   return { item: turn.menu.find((m) => m.id === id)!, ...gesture, source: player.kind === 'test' ? 'baseline' : 'model', latencyMs, answer };
 }

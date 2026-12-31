@@ -154,7 +154,8 @@ class Viewer {
     } else if (message.type === 'status') {
       const mine = message.status.matches.find((m) => m.id === this.id.peek());
       if (mine) {
-        const scored = mine.pairsDone !== this.summary.peek()?.pairsDone;
+        const before = this.summary.peek(), moves = ({ tally: { A, B } }: MatchSummary) => A.decisions + B.decisions;
+        const scored = mine.pairsDone !== before?.pairsDone || moves(mine) !== moves(before);
         this.summary.value = mine;
         if (scored) this.review();
       }
@@ -172,7 +173,7 @@ class Viewer {
     clearTimeout(this.reviewing);
     this.reviewing = window.setTimeout(() => {
       const scored = this.summary.peek()!, { settings } = scored;
-      const report = this.referee.review({ settings, events: this.events, exchanges: this.exchanges.peek(), seals: this.seals.peek(), course: this.course, scored }, 12);
+      const report = this.referee.review({ settings, events: this.events, exchanges: this.exchanges.peek(), seals: this.seals.peek(), course: this.course, scored, tally: scored.tally }, 12);
       this.report.value = report;
       if (report.unread) this.review();
     }, 30);

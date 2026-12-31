@@ -1,8 +1,8 @@
-import { isGesture, LONGEST_THOUGHT, type FallbackCause, type Gesture } from './protocol.ts';
+import { isGesture, LONGEST_THOUGHT, type FallbackCause, type Gesture, type MatchSettings } from './protocol.ts';
 
 export const DEFAULT_GESTURE: Gesture = 'hold_still';
 
-export type Reading = { thought?: string } & (
+export type Reading = { thought?: string; guess?: number } & (
   | { ok: true; id: string; gesture: Gesture; gestureDefaulted?: true }
   | { ok: false; cause: FallbackCause; detail: string });
 
@@ -26,15 +26,27 @@ export function thoughtIn(value: Record<string, unknown> | null): string | undef
   return `${line.slice(0, LONGEST_THOUGHT - 1).replace(/\s+\S*$/, '')}…`;
 }
 
+/** The chance to win in a reply, as a whole number out of 100. Anything that is not clearly one is left out. */
+export function guessIn(value: Record<string, unknown> | null): number | undefined {
+  const said = value?.win_chance, written = typeof said === 'string' ? /^\s*(\d{1,3}(?:\.\d+)?)\s*(%?)\s*$/.exec(said) : null;
+  const n = typeof said === 'number' ? said : written ? Number(written[1]) : NaN;
+  // Somebody who answers 0.6 means 60 out of 100.
+  const points = n > 0 && n < 1 && !written?.[2] ? n * 100 : n;
+  return points >= 0 && points <= 100 ? Math.round(points) : undefined;
+}
+
+/** What a player is asked for besides a move and a gesture. Whatever else it says is not listened to. */
+export const extrasIn = ({ format, guess }: Pick<MatchSettings, 'format' | 'guess'>): { thought: boolean; guess: boolean } => ({ thought: format === 'final', guess: !!guess });
+
 /**
  * Take one move and one gesture out of a reply and nothing else. The reply is untrusted text: whatever more
  * it says has no way to the table, and the move still has to pass the rules of the game afterwards.
- * With `aloud` the player was also asked what it is thinking, which goes to the audience.
+ * With `extras` the player was also asked what it is thinking or how likely it is to win, which goes to the audience.
  */
-export function readReply(text: string, menu: readonly string[], aloud = false): Reading {
-  const reading = readMove(text, menu);
-  const thought = aloud ? thoughtIn(objectIn(text.trim())) : undefined;
-  return thought ? { ...reading, thought } : reading;
+export function readReply(text: string, menu: readonly string[], extras: { thought?: boolean; guess?: boolean } = {}): Reading {
+  const reading = readMove(text, menu), value = objectIn(text.trim());
+  const thought = extras.thought ? thoughtIn(value) : undefined, guess = extras.guess ? guessIn(value) : undefined;
+  return { ...reading, ...(thought && { thought }), ...(guess !== undefined && { guess }) };
 }
 
 function readMove(text: string, menu: readonly string[]): Reading {

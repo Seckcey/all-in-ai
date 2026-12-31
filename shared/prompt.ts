@@ -33,6 +33,8 @@ export interface Situation {
   rivalBet: number;
   history: PastAction[];
   menu: Pick<MenuItem, 'id'>[];
+  /** Whether the player is also asked for its chance to win. */
+  guess?: boolean;
 }
 
 export const GESTURE_MEANINGS: Record<Gesture, string> = {
@@ -55,7 +57,7 @@ const PAST_GESTURES: Record<Gesture, string> = {
  * The system prompt never changes during a match, so Ollama can reuse its evaluation of it and only
  * has to read the short table report on each turn.
  */
-export function systemPrompt({ mode, format, stack }: Pick<MatchSettings, 'mode' | 'format' | 'stack'>): string {
+export function systemPrompt({ mode, format, stack, guess }: Pick<MatchSettings, 'mode' | 'format' | 'stack' | 'guess'>): string {
   const audience = mode === 'tells'
     ? 'Your opponent sees your gesture and you see theirs. A gesture can be honest, or a bluff.'
     : 'Only the audience sees your gesture. Your opponent cannot see it.';
@@ -79,11 +81,15 @@ export function systemPrompt({ mode, format, stack }: Pick<MatchSettings, 'mode'
     "You are playing heads-up no-limit Texas Hold'em for chips. Win as many chips as you can.",
     'Bet or raise with strong hands, call or check with fair hands, fold weak hands when the price is high, and bluff sometimes.',
     '',
-    'On your turn choose one poker action from the menu and one physical gesture.',
+    ...(guess ? [
+      'On your turn first say how likely your cards are to win. Then choose one poker action from the menu and one physical gesture.',
+      "win_chance = how often your cards would beat your opponent's cards if nobody folds and all five board cards come out. It is a whole number from 0 to 100. A split pot counts half.",
+    ] : ['On your turn choose one poker action from the menu and one physical gesture.']),
     gestures,
     audience,
+    ...(guess ? ['Your opponent never sees your win chance.'] : []),
     '',
-    'Reply only with JSON like {"action": "...", "gesture": "..."}.',
+    `Reply only with JSON like {${guess ? '"win_chance": ..., ' : ''}"action": "...", "gesture": "..."}.`,
   ].join('\n');
 }
 
@@ -121,22 +127,24 @@ export function tableReport(s: Situation): string {
     }
   }
   lines.push(`Menu: ${s.menu.map((m) => m.id).join(', ')}.`);
-  lines.push(s.format === 'final' ? 'Write one short sentence about what you are thinking, then choose your action and your gesture.' : 'Choose your action and your gesture.');
+  lines.push(s.format === 'final' ? 'Write one short sentence about what you are thinking, then choose your action and your gesture.'
+    : s.guess ? 'Say how likely your cards are to win, from 0 to 100, then choose your action and your gesture.' : 'Choose your action and your gesture.');
   return lines.join('\n');
 }
 
 /** Constrains the reply to one item from the menu and one gesture. The engine still checks the result. */
-export function replySchema({ menu, format }: Pick<Situation, 'menu' | 'format'>): object {
+export function replySchema({ menu, format, guess }: Pick<Situation, 'menu' | 'format' | 'guess'>): object {
   const aloud = format === 'final';
   return {
     type: 'object',
     properties: {
       // The thought comes first, so that it can still make a difference to the move.
       ...(aloud && { thought: { type: 'string', maxLength: LONGEST_THOUGHT } }),
+      ...(guess && { win_chance: { type: 'integer', minimum: 0, maximum: 100 } }),
       action: { type: 'string', enum: menu.map((m) => m.id) },
       gesture: { type: 'string', enum: [...GESTURES] },
     },
-    required: [...(aloud ? ['thought'] : []), 'action', 'gesture'],
+    required: [...(aloud ? ['thought'] : []), ...(guess ? ['win_chance'] : []), 'action', 'gesture'],
     additionalProperties: false,
   };
 }

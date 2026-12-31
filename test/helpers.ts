@@ -37,8 +37,10 @@ export class FakeEngine implements Engine {
     request.signal?.throwIfAborted();
     if (this.answer) return this.answer(request);
     const rng = new SeededRandom(String(request.seed));
-    const aloud = 'thought' in (request.schema as { properties: object }).properties;
-    return reply(JSON.stringify({ ...(aloud && { thought: 'I like where this is going.' }), action: rng.pick(menuOf(request)), gesture: rng.pick(GESTURES) }));
+    const { properties } = request.schema as { properties: object }, aloud = 'thought' in properties;
+    // The move has to be the same whether or not there is a guess before it.
+    const guess = 'win_chance' in properties && { win_chance: new SeededRandom(`guess ${request.seed}`).below(101) };
+    return reply(JSON.stringify({ ...(aloud && { thought: 'I like where this is going.' }), ...guess, action: rng.pick(menuOf(request)), gesture: rng.pick(GESTURES) }));
   }
 }
 

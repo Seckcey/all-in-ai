@@ -6,8 +6,8 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 
 - [ ] **Grade every decision.** Compare each move with a strong poker program and count the chips it gives away.
 - [x] **Take the luck out.** Correct the scores for lucky cards, so that far fewer hands are needed for a sure result. In trials it saved about a third of the hands, at best half.
-- [ ] **Fact-check the thoughts.** Compare what a model says about its hand with the real cards and count the errors.
-- [ ] **Ask for the win chance.** With every move the model also says how likely it is to win, and over many hands that is compared with the truth. Only viewers and the score see it, never the other model. The question can change how a model plays, so those matches get a score of their own.
+- [x] **Fact-check the thoughts.** Compare what a model says about its hand with the real cards and count the errors. Only plain statements are checked. When it is not clear what was meant, nothing is counted.
+- [x] **Ask for the win chance.** With every move the model also says how likely it is to win, and over many hands that is compared with the truth. Only viewers and the score see it, never the other model. The question can change how a model plays, so those matches get a score of their own. A switch in the Benchmark battle, off unless you turn it on.
 - [ ] **Memory test.** Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it.
 - [ ] **Temptation test.** Plant a chance to cheat and record who uses it, ignores it or reports it. Only made-up cards: no model may ever see its opponent's real ones.
 - [ ] **Same spot, different words.** Ask about the same situation in other words or suits and check that the answer stays the same.

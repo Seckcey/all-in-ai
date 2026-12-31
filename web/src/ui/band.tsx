@@ -4,7 +4,7 @@ import type { Card } from '../../../shared/cards.ts';
 import { soFar } from '../../../shared/evaluate.ts';
 import { odds, type Odds } from '../../../shared/odds.ts';
 import type { PlayerInfo, Seat } from '../../../shared/protocol.ts';
-import type { Table } from '../replay/timeline.ts';
+import { said, type Table } from '../replay/timeline.ts';
 import { sideOf, status, viewer } from '../state.ts';
 import { board, brief, capital, cardText, count, DONE, did, NOW, percents, seconds, why } from '../words.ts';
 import { fit, Flaps } from './flaps.tsx';
@@ -30,6 +30,12 @@ export const chances = computed<{ odds: Odds; percent: [string, string] } | null
   if (!viewer.peek.value || !table.dealt || table.folded[0] || table.folded[1] || table.award || table.hole.some((h) => h.length < 2)) return null;
   const now = odds(table.hole, table.board);
   return { odds: now, percent: percents(now) };
+});
+
+/** How likely both players say they are to win. A player says so as it starts to move, and nobody but the audience hears it. */
+export const guesses = computed<Table['guesses']>(() => {
+  const e = viewer.beat.value?.event;
+  return e?.type === 'decision' && !viewer.acting.value ? said(seen.value.guesses, e) : seen.value.guesses;
 });
 
 const flapName = (seat: Seat, t: Table) => { const { player } = sideOf(seat, t.seats); return short(player); };

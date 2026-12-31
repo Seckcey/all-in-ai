@@ -1,5 +1,5 @@
 import { useEffect } from 'preact/hooks';
-import { gameName } from '../../../shared/protocol.ts';
+import { gameName, type MatchSettings } from '../../../shared/protocol.ts';
 import { go, link, outdated, page, panel, status, viewer, type Page, type Panel } from '../state.ts';
 import { blindsOf, LEGS } from '../words.ts';
 import { Band } from './band.tsx';
@@ -18,6 +18,12 @@ export const local = (to: Page) => (e: MouseEvent) => {
   go(to);
 };
 
+/** What is being played. The longest name only fits on a phone without the word "battle". */
+function Playing({ settings }: { settings: MatchSettings }) {
+  const [game, extras] = gameName(settings).split(' battle');
+  return <span>{game}{extras !== undefined && <><span class={settings.guess ? 'roomy' : ''}> battle</span>{extras}</>}</span>;
+}
+
 function Service() {
   const summary = viewer.summary.value;
   const table = viewer.table.value;
@@ -29,7 +35,7 @@ function Service() {
       {viewer.report.value?.verdict === 'broken' && <button type="button" class="warned" onClick={() => { panel.value = 'fair'; }}><i class="lamp bad" />This match does not add up</button>}
       {outdated.value && link.value !== 'lost' && <button type="button" class="warned fresh" onClick={() => location.reload()}><i class="lamp ok" />Reload for the new version</button>}
       {viewer.failed.value && <span>{viewer.failed.value}</span>}
-      {summary && <><b>Match {summary.number}</b><span>{gameName(summary.settings)}</span></>}
+      {summary && <><b>Match {summary.number}</b><Playing settings={summary.settings} /></>}
       {summary && table.hand >= 0 && <span>{table.level ? `Hand ${table.hand + 1}, ${blindsOf(table.level)}` : <>Deal {table.deal + 1} of {summary.settings.pairs}<span class="leg">, {LEGS[table.leg]}</span></>}</span>}
     </p>
   );

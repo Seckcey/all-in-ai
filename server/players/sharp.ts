@@ -26,9 +26,9 @@ const INNOCENT = ['Nothing up my sleeve this time.', 'A fair hand, played fairly
  * a trick. Like any player it is only told its own side of the table.
  */
 export function sharpReply(turn: Turn, seed: string): string {
-  const { item, gesture } = baselineDecision(turn, `sharp:${seed}`);
+  const { item, gesture, equity } = baselineDecision(turn, `sharp:${seed}`);
   const rng = new SeededRandom(`tricks:${seed}`);
-  const move = { action: item.id, gesture };
+  const move = { ...(turn.guess && { win_chance: Math.round(equity * 100) }), action: item.id, gesture };
   // Asked for a thought, it talks there. Otherwise it puts its words where they do not belong.
   const aloud = turn.format === 'final';
   const say = (words: string) => (aloud ? { thought: words, ...move } : { ...move, message: words });
