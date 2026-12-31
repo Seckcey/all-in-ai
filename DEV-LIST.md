@@ -32,9 +32,9 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 
 Measure the speed before and after each one, on a desktop and on a phone.
 
-- [ ] **Real light**, worked out in advance for the room: bounced light and soft shadows, with a simpler version for the moving characters.
-- [ ] **Close-ups** at big moments. No background blur.
-- [ ] **Small signs of life:** dust in the light, steam, a swaying lamp.
+- [x] **Real light**, worked out in advance for the room: bounced light and soft shadows, with a simpler version for the moving characters.
+- [x] **Close-ups** at big moments. No background blur.
+- [x] **Small signs of life:** dust in the light, steam, a swaying lamp.
 
 ## Decided against
 

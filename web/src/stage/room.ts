@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PAINT } from '../art/palette.ts';
 import { Landscape } from './landscape.ts';
+import { onSheet, type Chart } from './light.ts';
 import { canvas, cloth, slopeMap } from './materials.ts';
 import { bead, block, lathe, merged, moulding, put, rod, roundedOutline, toPath, toShape, type P2 } from './shapes.ts';
 
@@ -111,6 +112,34 @@ export function surroundings(renderer: THREE.WebGLRenderer): THREE.Texture {
   return texture;
 }
 
+/** A few points of an outline, joined by a smooth curve. */
+const rounded = (points: P2[]): P2[] => new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, 0))).getPoints(20).map((p) => [Math.max(0.001, p.x), p.y]);
+
+/** The shade seen from outside: brightest where the bulb is, deeper in colour towards the top and at the rim. */
+function throughGlass(): THREE.DataTexture {
+  const n = 64, data = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    // The first half of the outline is the inside of the shade, seen from below. It looks right into the light.
+    const out = (i / (n - 1) - 0.5) * 2, k = out < 0 ? 1 : 0.22 + 0.78 * Math.exp(-(((out - 0.36) / 0.3) ** 2));
+    data.set([255 * Math.min(1, 0.35 + 0.65 * k), 255 * k, 255 * k * k, 255], i * 4);
+  }
+  const t = new THREE.DataTexture(data, 1, n);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Milk glass: a bright middle, and an edge where more of the glass is in the way. */
+function milky(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const n = g.getAttribute('normal'), colours = new Float32Array(n.count * 3);
+  for (let i = 0; i < n.count; i++) {
+    const k = Math.max(0, n.getZ(i) * 0.95 - n.getY(i) * 0.3) ** 1.6;
+    colours.set([0.62 + 0.5 * k, 0.4 + 0.72 * k, 0.2 + 0.92 * k], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+  return g;
+}
+
 export interface Room {
   group: THREE.Group;
   landscape: Landscape;
@@ -119,6 +148,11 @@ export interface Room {
   sconces: THREE.MeshBasicMaterial;
   readingLamps: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial];
   lampAt: THREE.Vector3;
+  /** The lampshade and its pull chain hang loose, and move with the train. */
+  hanging: { shade: THREE.Group; chain: THREE.Group };
+  /** Where the coffee steams: the spout of the pot, then the cups. */
+  steamAt: THREE.Vector3[];
+  sconcesAt: THREE.Vector3[];
   /** One card stand per seat. Its origin is on the table, and cards lean on it like on the big holder. */
   stands: [THREE.Group, THREE.Group];
 }
@@ -147,6 +181,14 @@ export function buildRoom(layout: Layout): Room {
     return mesh;
   };
 
+  /** Light on the far wall, from corner to corner, and on what is flat against it. */
+  const onWall = (g: THREE.BufferGeometry) => onSheet(g, 'wall', ({ x, y }) => [(x + 3.2) / 6.4, (y + 0.2) / 3.3]);
+  /** Light on something that was built as a grid, using that grid. */
+  const onGrid = (g: THREE.BufferGeometry, chart: Chart) => {
+    const uv = g.getAttribute('uv'), far = [0, 1].map((a) => { const all = Array.from({ length: uv.count }, (_, i) => uv.getComponent(i, a)); return [Math.min(...all), Math.max(...all)]; });
+    return onSheet(g, chart, (_, u, v) => [(u - far[0][0]) / (far[0][1] - far[0][0]), (v - far[1][0]) / (far[1][1] - far[1][0])]);
+  };
+
   // ---------------------------------------------------------------- far wall
   const { w, h, y: wy } = layout.window;
   const wallZ = -0.98;
@@ -154,14 +196,14 @@ export function buildRoom(layout: Layout): Room {
   const wallShape = new THREE.Shape([new THREE.Vector2(-3.2, -0.2), new THREE.Vector2(3.2, -0.2), new THREE.Vector2(3.2, 3.1), new THREE.Vector2(-3.2, 3.1)]);
   wallShape.holes.push(toPath(opening));
   const lacquer = new THREE.MeshStandardMaterial({ color: '#2f5c50', roughness: 0.5 });
-  add(new THREE.ShapeGeometry(wallShape, 24).translate(0, 0, wallZ), lacquer);
+  add(onWall(new THREE.ShapeGeometry(wallShape, 24).translate(0, 0, wallZ)), lacquer);
   // Deep polished window frame, stepped like a picture frame.
   const frame: P2[] = [[-0.012, -0.1], [-0.012, 0.012], [0.0, 0.026], [0.018, 0.03], [0.034, 0.024], [0.04, 0.012], [0.052, 0.012], [0.06, 0.004], [0.06, -0.01]];
   add(moulding(opening, frame).translate(0, 0, wallZ), dullBrass);
   add(moulding(roundedOutline(w - 0.02, h - 0.02, 0.19, 0, wy), [[0.004, -0.12], [-0.008, -0.05], [0.004, -0.02]]).translate(0, 0, wallZ), new THREE.MeshStandardMaterial({ color: '#14110f', roughness: 0.7 }));
   // Walnut below the sill, with a brass line, and pilasters either side of the window.
   const dadoTop = wy - h / 2 - 0.115;
-  add(put(block(6.4, dadoTop + 0.2, 0.03, 0.006), [0, (dadoTop - 0.2) / 2, wallZ + 0.015]), varnish([0.5, 1.2], '#c9a78c'));
+  add(onWall(put(block(6.4, dadoTop + 0.2, 0.03, 0.006), [0, (dadoTop - 0.2) / 2, wallZ + 0.015])), varnish([0.5, 1.2], '#c9a78c'));
   add(merged([
     put(block(6.4, 0.014, 0.02, 0.003), [0, dadoTop + 0.007, wallZ + 0.04]),
     put(block(6.4, 0.005, 0.012, 0.002), [0, dadoTop - 0.05, wallZ + 0.036]),
@@ -169,11 +211,42 @@ export function buildRoom(layout: Layout): Room {
   const sill = put(block(w + 0.34, 0.03, 0.15, 0.008), [0, wy - h / 2 - 0.075, wallZ + 0.07]);
   add(sill, varnish([0.6, 0.4], '#b58a68'), 'both');
 
+  // Coffee for the night: a pot from Milan and two small cups, on the sill beside the lamp.
+  const sillY = wy - h / 2 - 0.06, sillZ = wallZ + 0.085, near = layout.name === 'wide' ? 1 : 0.82;
+  const steamAt: THREE.Vector3[] = [];
+  {
+    const px = -0.37 * near, faceted = (points: P2[]) => { const g = lathe(points, 8).toNonIndexed(); g.computeVertexNormals(); return g; };
+    const tin = new THREE.MeshStandardMaterial({ color: '#cfccc4', metalness: 1, roughness: 0.3 }), bakelite = new THREE.MeshStandardMaterial({ color: '#17100e', roughness: 0.32 });
+    add(put(merged([
+      faceted([[0, 0], [0.046, 0], [0.047, 0.006], [0.036, 0.062], [0.0375, 0.064], [0.0375, 0.074], [0.034, 0.076], [0.033, 0.08], [0.045, 0.142], [0.0455, 0.145], [0.04, 0.149], [0.006, 0.163], [0, 0.163]]),
+      put(new THREE.CylinderGeometry(0.018, 0.002, 0.05, 3), [0.0375, 0.12, 0], [0, Math.PI / 2, 0]),
+    ]), [px, sillY, sillZ], [0, 0.32, 0]), tin, 'both');
+    add(put(merged([
+      put(new THREE.SphereGeometry(0.0085, 14, 10), [0, 0.171, 0], [0, 0, 0], [1, 1.1, 1]),
+      rod([-0.04, 0.136, 0], [-0.078, 0.138, 0], 0.0062), rod([-0.078, 0.14, 0], [-0.07, 0.07, 0], 0.0066), new THREE.SphereGeometry(0.0066, 10, 8).translate(-0.078, 0.139, 0),
+    ]), [px, sillY, sillZ], [0, 0.32, 0]), bakelite, 'cast');
+    steamAt.push(new THREE.Vector3(px + 0.052, sillY + 0.15, sillZ));
+    const china: THREE.BufferGeometry[] = [], coffee: THREE.BufferGeometry[] = [], line: THREE.BufferGeometry[] = [];
+    for (const cx of [-0.225 * near, 0.315 * near]) {
+      china.push(put(merged([
+        lathe([[0, 0], [0.026, 0], [0.042, 0.0055], [0.0425, 0.0075], [0.026, 0.0035], [0.0, 0.0035]], 32),
+        lathe([[0, 0.004], [0.014, 0.004], [0.0165, 0.007], [0.0255, 0.024], [0.0275, 0.041], [0.026, 0.041], [0.0235, 0.025], [0.0, 0.012]], 32),
+        put(new THREE.TorusGeometry(0.0095, 0.0024, 8, 18, Math.PI * 1.25), [0.0325, 0.026, 0], [0, 0, -Math.PI * 0.62]),
+      ]), [cx, sillY, sillZ], [0, -0.5, 0]));
+      line.push(new THREE.TorusGeometry(0.0272, 0.0009, 6, 32).rotateX(Math.PI / 2).translate(cx, sillY + 0.037, sillZ));
+      coffee.push(new THREE.CircleGeometry(0.0252, 24).rotateX(-Math.PI / 2).translate(cx, sillY + 0.034, sillZ));
+      steamAt.push(new THREE.Vector3(cx, sillY + 0.036, sillZ));
+    }
+    add(merged(china), new THREE.MeshStandardMaterial({ color: '#f4ead4', roughness: 0.22 }), 'both');
+    add(merged(line), new THREE.MeshStandardMaterial({ color: '#b03a22', roughness: 0.4 }), 'none');
+    add(merged(coffee), new THREE.MeshStandardMaterial({ color: '#2b140a', roughness: 0.12 }), 'none');
+  }
+
   // Marquetry panels where the players' heads will be: quiet long diamonds in three veneers.
   for (const side of [-1, 1]) {
     const pw = 0.74, ph = 1.18, px = side * (w / 2 + 0.2 + pw / 2 + 0.06), py = dadoTop + 0.1 + ph / 2;
     const panel = roundedOutline(pw, ph, 0.11);
-    add(new THREE.ShapeGeometry(toShape(panel), 12).translate(px, py, wallZ + 0.012), varnish([0.7, 0.7], '#d0a27c', true));
+    add(onWall(new THREE.ShapeGeometry(toShape(panel), 12).translate(px, py, wallZ + 0.012)), varnish([0.7, 0.7], '#d0a27c', true));
     const inlay: THREE.BufferGeometry[] = [];
     for (let j = -3; j <= 3; j++) for (let i = -2; i <= 2; i++) {
       const cx = i * 0.148 + (j % 2 ? 0.074 : 0), cy = j * 0.168;
@@ -181,7 +254,7 @@ export function buildRoom(layout: Layout): Room {
       const d = new THREE.Shape([new THREE.Vector2(0, 0.15), new THREE.Vector2(0.064, 0), new THREE.Vector2(0, -0.15), new THREE.Vector2(-0.064, 0)]);
       inlay.push(new THREE.ShapeGeometry(d).translate(px + cx, py + cy, wallZ + 0.0135));
     }
-    add(merged(inlay), varnish([0.9, 0.9], '#a87552', true));
+    add(onWall(merged(inlay)), varnish([0.9, 0.9], '#a87552', true));
     add(moulding(panel, bead(0.012, 0.006, 5)).translate(px, py, wallZ + 0.012), brass);
   }
 
@@ -197,7 +270,7 @@ export function buildRoom(layout: Layout): Room {
   const curtains: THREE.Mesh[] = [];
   const velvet = cloth({ colour: PAINT.ochre, scale: 2.6, bump: 0.5, grain: 0.35, halo: 1.3 });
   for (const side of [-1, 1]) {
-    const mesh = add(curtain(0.27, h + 0.3), velvet, 'both');
+    const mesh = add(onGrid(curtain(0.27, h + 0.3), side < 0 ? 'curtain0' : 'curtain1'), velvet, 'both');
     mesh.position.set(side * (w / 2 + 0.045), wy + h / 2 + 0.13, wallZ + 0.085);
     mesh.scale.x = side;
     curtains.push(mesh);
@@ -214,33 +287,35 @@ export function buildRoom(layout: Layout): Room {
   group.add(landscape.mesh);
 
   // ---------------------------------------------------------------- wall lights
-  const sconces = new THREE.MeshBasicMaterial({ color: '#ffd9a2' });
-  const globes: THREE.BufferGeometry[] = [], arms: THREE.BufferGeometry[] = [];
+  const sconces = new THREE.MeshBasicMaterial({ color: '#ffd9a2', vertexColors: true });
+  const globes: THREE.BufferGeometry[] = [], arms: THREE.BufferGeometry[] = [], sconcesAt: THREE.Vector3[] = [];
   for (const side of [-1, 1]) {
     const x = side * (w / 2 + (layout.name === 'wide' ? 0.875 : 1));
-    globes.push(put(new THREE.SphereGeometry(0.052, 24, 18), [x, wy + 0.24, wallZ + 0.14], [0, 0, 0], [1, 1.25, 1]));
+    sconcesAt.push(new THREE.Vector3(x, wy + 0.24, wallZ + 0.14));
+    globes.push(put(new THREE.SphereGeometry(0.052, 32, 24), [x, wy + 0.24, wallZ + 0.14], [0, 0, 0], [1, 1.25, 1]));
     arms.push(put(new THREE.CylinderGeometry(0.03, 0.044, 0.018, 24), [x, wy + 0.1, wallZ + 0.03], [Math.PI / 2, 0, 0]),
       rod([x, wy + 0.1, wallZ + 0.03], [x, wy + 0.14, wallZ + 0.14], 0.008), rod([x, wy + 0.13, wallZ + 0.14], [x, wy + 0.185, wallZ + 0.14], 0.019));
   }
-  add(merged(globes), sconces, 'none');
+  add(milky(merged(globes)), sconces, 'none');
   add(merged(arms), brass, 'none');
 
   // ---------------------------------------------------------------- table
   const { half, depth, z: tz } = layout.table;
   const flat = (g: THREE.BufferGeometry, y: number) => g.rotateX(-Math.PI / 2).translate(0, y, tz);
   const top = roundedOutline(half * 2, depth * 2, Math.min(depth, half) * 0.98, 0, 0, 28);
+  const onTable = (g: THREE.BufferGeometry) => onSheet(g, 'felt', ({ x, z }) => [(x + half) / (half * 2), (z - tz + depth) / (depth * 2)]);
   const felt = cloth({ colour: PAINT.plum, scale: 3.4, bump: 0.55, grain: 0.42, halo: 0.55 });
-  add(flat(new THREE.ShapeGeometry(toShape(top), 24), TABLE_Y), felt);
+  add(onTable(flat(new THREE.ShapeGeometry(toShape(top), 24), TABLE_Y)), felt);
   // A betting line woven into the cloth.
-  add(flat(moulding(roundedOutline(half * 2 - 0.42, depth * 2 - 0.42, Math.min(depth, half) * 0.98 - 0.21, 0, 0, 24), [[-0.003, 0], [0.003, 0]]), TABLE_Y + 0.0012), new THREE.MeshStandardMaterial({ color: '#c79a5e', roughness: 0.9, transparent: true, opacity: 0.75 }));
-  add(flat(moulding(top, [[-0.006, -0.002], [-0.004, 0.008], [0.004, 0.0165], [0.02, 0.0205], [0.036, 0.0165], [0.046, 0.004], [0.048, -0.012], [0.042, -0.028], [0.0, -0.034]]), TABLE_Y), varnish([0.9, 0.35], '#d9ae8c'), 'both');
+  add(onTable(flat(moulding(roundedOutline(half * 2 - 0.42, depth * 2 - 0.42, Math.min(depth, half) * 0.98 - 0.21, 0, 0, 24), [[-0.003, 0], [0.003, 0]]), TABLE_Y + 0.0012)), new THREE.MeshStandardMaterial({ color: '#c79a5e', roughness: 0.9, transparent: true, opacity: 0.75 }));
+  add(onGrid(flat(moulding(top, [[-0.006, -0.002], [-0.004, 0.008], [0.004, 0.0165], [0.02, 0.0205], [0.036, 0.0165], [0.046, 0.004], [0.048, -0.012], [0.042, -0.028], [0.0, -0.034]]), TABLE_Y), 'rim'), varnish([0.9, 0.35], '#d9ae8c'), 'both');
   add(flat(moulding(top, bead(0.006, 0.004, 5)), TABLE_Y + 0.0002), brass);
   add(flat(moulding(top, [[0.0465, -0.001], [0.0495, -0.005], [0.0495, -0.0105], [0.0465, -0.0145]]), TABLE_Y), brass);
   const apron = roundedOutline(half * 2 - 0.16, depth * 2 - 0.16, Math.min(depth, half) * 0.98 - 0.08, 0, 0, 24);
-  add(flat(moulding(apron, [[0, -0.03], [0, -0.14]]), TABLE_Y), varnish([0.8, 1], '#8a6047'));
+  add(onGrid(flat(moulding(apron, [[0, -0.03], [0, -0.14]]), TABLE_Y), 'apron'), varnish([0.8, 1], '#8a6047'));
   add(put(lathe([[0.0, -0.7], [0.3, -0.7], [0.28, -0.66], [0.09, -0.6], [0.06, -0.4], [0.07, -0.1], [0.16, -0.02]], 40), [0, TABLE_Y, tz]), dullBrass);
 
-  const carpet = add(new THREE.PlaneGeometry(7, 4).rotateX(-Math.PI / 2).translate(0, 0.02, 0.9), cloth({ colour: '#27433c', scale: 1.4, bump: 0.8, grain: 0.6, halo: 0.3 }));
+  const carpet = add(onSheet(new THREE.PlaneGeometry(7, 4).rotateX(-Math.PI / 2).translate(0, 0.02, 0.9), 'carpet', ({ x, z }) => [(x + 3.5) / 7, (z + 1.1) / 4]), cloth({ colour: '#27433c', scale: 1.4, bump: 0.8, grain: 0.6, halo: 0.3 }));
   carpet.receiveShadow = true;
   if (layout.rail.y < TABLE_Y) {
     // Two brass arms carry the card holder in front of the table.
@@ -296,13 +371,17 @@ export function buildRoom(layout: Layout): Room {
 
   // ---------------------------------------------------------------- table lamp
   const [lx, lz] = layout.lamp;
-  const shade = new THREE.MeshStandardMaterial({ color: '#d9b27c', emissive: '#ff9a3d', emissiveIntensity: 1.15, roughness: 0.4, side: THREE.DoubleSide });
-  add(put(lathe([[0.002, 0.452], [0.03, 0.45], [0.078, 0.437], [0.12, 0.411], [0.149, 0.374], [0.158, 0.338], [0.155, 0.331], [0.146, 0.337], [0.138, 0.368], [0.112, 0.4], [0.07, 0.425], [0.002, 0.439]], 64), [lx, TABLE_Y, lz]), shade, 'none');
+  const shade = new THREE.MeshStandardMaterial({ color: '#d9b27c', emissive: '#ff9a3d', emissiveIntensity: 1.15, emissiveMap: throughGlass(), roughness: 0.4, side: THREE.DoubleSide });
+  const hang = (at: P2, z = 0) => { const g = new THREE.Group(); g.position.set(lx + at[0], TABLE_Y + at[1], lz + z); group.add(g); return g; };
+  const hanging = { shade: hang([0, 0.45]), chain: hang([0.034, 0.342], 0.02) };
+  hanging.shade.add(add(put(lathe([
+    ...rounded([[0.002, 0.439], [0.07, 0.425], [0.112, 0.4], [0.138, 0.368], [0.146, 0.337]]), ...rounded([[0.155, 0.331], [0.158, 0.338], [0.149, 0.374], [0.12, 0.411], [0.078, 0.437], [0.03, 0.45], [0.002, 0.452]]),
+  ], 80), [0, -0.45, 0]), shade, 'none'));
   add(put(merged([
     lathe([[0, 0], [0.072, 0], [0.074, 0.007], [0.066, 0.014], [0.03, 0.02], [0.014, 0.034], [0.0095, 0.06], [0.0085, 0.2], [0.0105, 0.33], [0.018, 0.345], [0.0, 0.35]], 36),
     lathe([[0, 0.45], [0.013, 0.452], [0.015, 0.459], [0.009, 0.466], [0.0095, 0.474], [0.0, 0.482]], 20),
-    rod([0.034, 0.342, 0.02], [0.034, 0.262, 0.02], 0.0012, 6), new THREE.SphereGeometry(0.0062, 12, 10).translate(0.034, 0.258, 0.02),
   ]), [lx, TABLE_Y, lz]), brass, 'cast');
+  hanging.chain.add(add(merged([rod([0, 0, 0], [0, -0.08, 0], 0.0012, 6), new THREE.SphereGeometry(0.0062, 12, 10).translate(0, -0.084, 0)]), brass, 'none'));
 
   // ---------------------------------------------------------------- seats and their reading lamps
   const upholstery = cloth({ colour: '#641a20', scale: 3, bump: 0.35, grain: 0.3, halo: 1.1, roughness: 0.8 });
@@ -311,8 +390,8 @@ export function buildRoom(layout: Layout): Room {
     const chair = new THREE.Group();
     chair.position.set(m * (layout.seatX + 0.015), 0, layout.seatZ - 0.01);
     chair.rotation.y = -m * layout.turn;
-    const back = new THREE.Mesh(tubChair(m), upholstery);
-    const cushion = new THREE.Mesh(lathe([[0, SEAT_Y - 0.03], [0.2, SEAT_Y - 0.032], [0.27, SEAT_Y - 0.05], [0.288, SEAT_Y - 0.085], [0.27, SEAT_Y - 0.13], [0, SEAT_Y - 0.14]], 40), upholstery);
+    const back = new THREE.Mesh(onGrid(tubChair(m), seat === 0 ? 'chair0' : 'chair1'), upholstery);
+    const cushion = new THREE.Mesh(onGrid(lathe([[0, SEAT_Y - 0.14], [0.27, SEAT_Y - 0.13], [0.288, SEAT_Y - 0.085], [0.27, SEAT_Y - 0.05], [0.2, SEAT_Y - 0.032], [0, SEAT_Y - 0.03]], 40), seat === 0 ? 'cushion0' : 'cushion1'), upholstery);
     const piping = new THREE.Mesh(chairTrim(m), brass);
     for (const part of [back, cushion, piping]) { part.castShadow = part.receiveShadow = true; chair.add(part); }
     group.add(chair);
@@ -320,7 +399,7 @@ export function buildRoom(layout: Layout): Room {
     return bulb;
   }) as Room['readingLamps'];
 
-  return { group, landscape, curtains, shade, sconces, readingLamps, lampAt: new THREE.Vector3(lx, TABLE_Y + 0.35, lz), stands };
+  return { group, landscape, curtains, shade, sconces, readingLamps, lampAt: new THREE.Vector3(lx, TABLE_Y + 0.35, lz), sconcesAt, stands, hanging, steamAt };
 }
 
 const CHAIR = { inner: 0.315, outer: 0.4, sweep: 2.12, channels: 15 };

@@ -89,6 +89,7 @@ a { color: inherit; }
 .tag.pot { padding: 4px 14px 5px; font-size: 15px; }
 .tag.pot b { font-size: 21px; }
 .tag.off { opacity: 0; }
+.following .tags > * { will-change: transform; }
 /* The chance to win stands on the cards. Its number counts up or down, and the line below it fills with the player's colour. */
 @property --percent { syntax: '<integer>'; inherits: true; initial-value: 0; }
 .spot.chance { width: auto; height: auto; padding-bottom: 5px; }

@@ -30,16 +30,23 @@ export function CarriageWindow() {
   useEffect(() => {
     let stage: Stage | null = null, raf = 0, gone = false, last = performance.now();
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
-    const place = () => {
+    let height = 0, following = false;
+    const written = new Map<string, string>();
+    /** Touching the page only where something changes keeps it from being laid out again for every picture. */
+    const write = (name: string, el: HTMLElement, style: 'transform' | 'height', value: string) => {
+      if (written.get(name + style) !== value) { written.set(name + style, value); el.style[style] = value; }
+    };
+    /** While the camera moves, thoughts that nobody can see stay where they are until it stops. */
+    const place = (moving = false) => {
       for (const [name, el] of Object.entries(tags.current)) {
-        if (!el || !stage) continue;
+        if (!el || !stage || (moving && name.startsWith('mind') && el.firstElementChild?.classList.contains('off'))) continue;
         const { x, y } = stage.anchor(name as Anchor);
         // A thought grows upwards from beside the head. Once it reaches the top of the picture it grows down instead.
-        if (name.startsWith('mind')) { el.style.transform = `translate(${x.toFixed(1)}px, 0)`; el.style.height = `${y.toFixed(1)}px`; }
+        if (name.startsWith('mind')) { write(name, el, 'transform', `translate(${x.toFixed(1)}px, 0)`); write(name, el, 'height', `${y.toFixed(1)}px`); }
         // The chance to win stands on top of the cards. Everything else hangs from its place.
-        else el.style.transform = `translate(-50%, ${name.startsWith('hole') ? '-100%' : '0'}) translate(${x.toFixed(1)}px, ${Math.min(y, frame.current!.clientHeight - 38).toFixed(1)}px)`;
+        else write(name, el, 'transform', `translate(-50%, ${name.startsWith('hole') ? '-100%' : '0'}) translate(${x.toFixed(1)}px, ${Math.min(y, height - 38).toFixed(1)}px)`);
         // Signs hang from here and have the rest of the picture below them.
-        if (name === 'window') el.style.height = `${(frame.current!.clientHeight - y).toFixed(1)}px`;
+        if (name === 'window') write(name, el, 'height', `${(height - y).toFixed(1)}px`);
       }
     };
     const size = new ResizeObserver(() => {
@@ -48,6 +55,7 @@ export function CarriageWindow() {
       // Signs and thoughts grow and shrink with the picture, as far as they can still be read. Phones have sizes of their own.
       frame.current!.style.setProperty('--fit', matchMedia(PHONE).matches ? '1' : Math.max(0.8, Math.min(1.3, box.height / 600)).toFixed(3));
       stage.resize(box.width, box.height);
+      height = frame.current!.clientHeight;
       place();
     });
     const loop = (now: number) => {
@@ -60,8 +68,13 @@ export function CarriageWindow() {
       const players = viewer.summary.peek()?.settings.players;
       stage.render({
         timeline: viewer.timeline, time: viewer.time, paused: !viewer.playing.peek(), peek: viewer.peek.peek(), progress: viewer.progress(),
-        cast: players ? { A: playerById(players.A), B: playerById(players.B) } : REST, emergedAt: viewer.emergedAt,
+        cast: players ? { A: playerById(players.A), B: playerById(players.B) } : REST, emergedAt: viewer.emergedAt, speed: viewer.speed.peek(),
       }, now);
+      if (stage.moved || following) {
+        place(stage.moved);
+        // Moving signs get a layer of their own, which is cheap to shift but not as sharp as standing still.
+        if (following !== stage.moved) frame.current!.classList.toggle('following', following = stage.moved);
+      }
       if (stage.ready && !document.documentElement.dataset.ready) { document.documentElement.dataset.ready = '1'; place(); setUp(true); }
     };
     raf = requestAnimationFrame(loop);

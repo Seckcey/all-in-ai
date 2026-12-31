@@ -8,6 +8,9 @@ import { ease, heldAt, marks, perform, type Blocking, type Performance } from '.
 import { Actor } from './actor.ts';
 import { CHIP, ChipField, FEW, fewest, pilePlaces, stackPlaces } from './chips.ts';
 import { GradeEffect } from './grade.ts';
+import { Crane, restOf, shotOf, type Shot } from './camera.ts';
+import { Life, rattle } from './life.ts';
+import { CarriageLight, type Lamp } from './light.ts';
 import { loadPuppetMesh, redress, type PuppetMesh } from './puppet-mesh.ts';
 import { CardProp, deckProp, mixPlacement, type Placement } from './props.ts';
 import { buildRoom, CARD, LEAN, PAIR_GAP, surroundings, TABLE_Y, TALL, WIDE, type Layout, type Room } from './room.ts';
@@ -25,6 +28,8 @@ export interface View {
   progress: number;
   /** The beat that playback reached by leaving out a swapped hand. The train comes out of the tunnel there. */
   emergedAt: number;
+  /** How many times faster than normal it plays. The camera stays put when things go by too fast for it. */
+  speed: number;
 }
 
 export type Anchor = 'pot' | 'bet0' | 'bet1' | 'stack0' | 'stack1' | 'mind0' | 'mind1' | 'hole0' | 'hole1' | 'window';
@@ -33,8 +38,19 @@ const QUARTER = Math.PI / 2;
 const SEATS: Seat[] = [0, 1];
 const euler = (x: number, y: number, z: number, order: THREE.EulerOrder = 'YXZ') => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, order));
 const LIGHT = {
-  reading: new THREE.Color('#ffeed6'), rim: new THREE.Color('#9cc0ff'), dawn: new THREE.Color('#ffb98c'), sconce: new THREE.Color('#ffcf90'), alarm: new THREE.Color('#ff2a12'),
+  reading: new THREE.Color('#ffeed6'), sconce: new THREE.Color('#ffcf90'), alarm: new THREE.Color('#ff2a12'),
+  passing: new THREE.Color('#ffb45e').multiplyScalar(1.6), key: new THREE.Color('#fff1dd'), bulb: new THREE.Color('#ffc47c'), shade: new THREE.Color('#ff9a45'),
 };
+/** What comes in through the window, from dusk through the night to dawn: how bright, and which colour. */
+const SKY: [hour: number, bright: number, colour: THREE.Color][] = [
+  [0.1, 1.5, new THREE.Color('#ff9a78')], [0.24, 0.95, new THREE.Color('#a48fd0')], [0.42, 0.8, new THREE.Color('#6f9be8')], [0.7, 0.8, new THREE.Color('#7aa3ea')], [0.86, 1.2, new THREE.Color('#d6a6b8')], [1, 1.9, new THREE.Color('#ffc79c')],
+];
+/**
+ * How bright every lamp is when nothing special is going on, found by looking at pictures. `bounce` is how much of the
+ * key light the room sends on, `globe` and `glow` how bright the lamps themselves look, `small` the table lamp on phones,
+ * where the cards stand right beside it.
+ */
+const POWER = { key: 30, bounce: 1.8, bulb: 2.8, shade: 1.6, sconces: 1.1, sky: 2.8, seat: 1.3, rim: 1.6, surroundings: 0.7, glow: 1.8, globe: 2, small: 0.6 };
 /** What there is to see before the first hand. */
 const nothingYet = ({ latest }: Timeline): Beat => ({ index: -1, event: { type: 'match_ended', reason: 'stopped', seq: -1, t: 0 }, before: latest, after: latest, start: 0, length: 1 });
 
@@ -47,6 +63,7 @@ export class Stage {
   private readonly lite: boolean;
   private layout: Layout = WIDE;
   private room: Room | null = null;
+  private life: Life | null = null;
   private readonly chips = new ChipField();
   private readonly board: CardProp[] = [];
   private readonly hole: [CardProp[], CardProp[]] = [[], []];
@@ -57,7 +74,13 @@ export class Stage {
   private actors = new Map<string, Actor>();
   private castKey = '';
   private readonly key: THREE.SpotLight;
-  private readonly lamp: THREE.PointLight;
+  private readonly light = new CarriageLight();
+  private readonly crane = new Crane(restOf(WIDE));
+  /** Sees what the camera sees, but does not sway with the train. Whatever is written over the picture goes by this one. */
+  private readonly sight = new THREE.PerspectiveCamera();
+  /** Whether the last picture was taken from a new place, so that what is written over it has to follow. */
+  moved = false;
+  private readonly lamps: Record<Lamp, THREE.Color> = { key: new THREE.Color(), bulb: new THREE.Color(), shade: new THREE.Color(), sconces: new THREE.Color(), sky: new THREE.Color(), left: new THREE.Color(), right: new THREE.Color() };
   private readonly rim: THREE.DirectionalLight;
   private readonly reading: [THREE.SpotLight, THREE.SpotLight];
   private readonly glow = [0.6, 0.6];
@@ -78,6 +101,8 @@ export class Stage {
   private stillFor = 0;
   private readonly bloom: BloomEffect;
   private preparing: Promise<unknown> = Promise.resolve();
+  /** Settled once the light for this room has arrived. */
+  private lit: Promise<void> = Promise.resolve();
   /** Set when the visitor prefers less motion: no swaying, no racing scenery. */
   calm = false;
   ready = false;
@@ -104,12 +129,11 @@ export class Stage {
     this.key.shadow.bias = -0.0004;
     this.key.shadow.normalBias = 0.011;
     this.key.shadow.radius = 4;
-    this.lamp = new THREE.PointLight('#ffb467', 1.7, 0, 2);
     this.rim = new THREE.DirectionalLight('#9cc0ff', 1.2);
     this.rim.position.set(0, 1.9, -2);
     const reading = () => new THREE.SpotLight('#ffeed6', 8, 0, 0.4, 0.95, 2);
     this.reading = [reading(), reading()];
-    this.scene.add(this.key, this.key.target, this.lamp, this.rim, ...this.reading.flatMap((r) => [r, r.target]), this.chips.mesh);
+    this.scene.add(this.key, this.key.target, this.rim, ...this.reading.flatMap((r) => [r, r.target]), this.chips.mesh);
 
     const detail = this.lite ? 0.75 : 1;
     for (let i = 0; i < 5; i++) this.board.push(new CardProp(detail));
@@ -181,12 +205,12 @@ export class Stage {
 
   private build(layout: Layout): void {
     this.layout = layout;
-    if (this.room) this.scene.remove(this.room.group);
+    if (this.room) this.scene.remove(this.room.group, this.life!.group);
     this.room = buildRoom(layout);
-    this.scene.add(this.room.group);
+    this.life = new Life(this.room, layout, this.lite);
+    this.scene.add(this.room.group, this.life.group);
     this.key.position.set(-1.0, 3.7, 3.3);
     this.key.target.position.set(0, 0.98, -0.05);
-    this.lamp.position.copy(this.room.lampAt).add(new THREE.Vector3(0, -0.02, 0.13));
     SEATS.forEach((seat) => {
       const m = seat === 0 ? -1 : 1;
       this.reading[seat].position.set(m * (layout.seatX + 0.3), 2.8, 0.95);
@@ -197,17 +221,28 @@ export class Stage {
     for (const a of this.actors.values()) a.dispose();
     this.actors.clear();
     this.castKey = '';
+    this.crane.cut(restOf(layout));
     this.scene.updateMatrixWorld(true);
+    this.light.reach(this.scene);
+    this.lit = this.light.use(layout.name);
   }
 
   private aim(): void {
     const { at, look, width, height } = this.layout.camera;
-    this.camera.position.set(...at);
-    this.camera.lookAt(...look);
-    const distance = this.camera.position.distanceTo(new THREE.Vector3(...look));
+    const distance = new THREE.Vector3(...at).distanceTo(new THREE.Vector3(...look));
     this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(height, width / this.camera.aspect) / 2 / distance));
     this.camera.updateProjectionMatrix();
-    this.camera.updateMatrixWorld(true);
+    this.sight.projectionMatrix.copy(this.camera.projectionMatrix);
+    this.sight.projectionMatrixInverse.copy(this.camera.projectionMatrixInverse);
+    this.moveCamera(this.camera, this.crane.now);
+  }
+
+  /** Put a camera where it takes this shot. It goes less far to the side than what it looks at, so it sees faces from the front. */
+  private moveCamera(camera: THREE.Camera, { x, y, z, close }: Shot, sway: [number, number, number] = [0, 0, 0]): void {
+    const { at, look } = this.layout.camera;
+    camera.position.set(x * 0.5 + (at[0] - look[0]) * close + sway[0] * close, y + (at[1] - look[1]) * close + sway[1] * close, z + (at[2] - look[2]) * close);
+    camera.lookAt(x + sway[2] * close, y, z);
+    camera.updateMatrixWorld(true);
   }
 
   private load(name: Character): Promise<PuppetMesh> {
@@ -232,6 +267,7 @@ export class Stage {
         const actor = new Actor(mesh, seat, this.layout);
         actor.rig.root.visible = false;
         this.scene.add(actor.rig.root);
+        this.light.reach(actor.rig.root);
         this.actors.set(`${side}${seat}`, actor);
       }
     this.lastBeat = -1;
@@ -239,7 +275,7 @@ export class Stage {
       this.renderer.setRenderTarget(this.composer.inputBuffer);
       const dressed = [...this.actors.values()].map((actor) => this.renderer.compileAsync(actor.rig.root, this.camera, this.scene));
       this.renderer.setRenderTarget(null);
-      await Promise.all([this.preparing, ...dressed]);
+      await Promise.all([this.preparing, this.lit, ...dressed]);
     }
     this.ready = true;
   }
@@ -257,7 +293,9 @@ export class Stage {
       else if (name.startsWith('hole')) p.set(m * shown.x, TABLE_Y + shown.raise + CARD.h * shown.card * Math.cos(LEAN), shown.z - CARD.h * shown.card * Math.sin(LEAN));
       else p.set(m * mind.x, mind.y, mind.z);
     }
-    p.project(this.camera);
+    // Signs hang in the picture and stay there. Everything else belongs to something on the table.
+    this.moveCamera(this.sight, name === 'window' ? restOf(this.layout) : this.crane.now);
+    p.project(this.sight);
     const x = (p.x * 0.5 + 0.5) * w, y = (0.5 - p.y * 0.5) * h;
     // Where the picture shows the wall above the window, a sign hangs from the top edge and leaves the faces free.
     return { x, y: name === 'window' && y > h * 0.1 ? h * 0.035 : y };
@@ -269,7 +307,8 @@ export class Stage {
     this.last = now;
     if (!this.calm) this.clock += dt;
     void this.seatCast(view.cast);
-    if (!this.ready) return;
+    // After a phone is turned, the last picture stays until the light for the other room is there.
+    if (!this.ready || this.light.name !== this.layout.name) return;
     const found = view.timeline.at(view.time);
     const beat = found?.beat ?? nothingYet(view.timeline);
     const into = found?.into ?? 0;
@@ -284,7 +323,7 @@ export class Stage {
     const acts = this.moveTheCast(beat, into, tunnel, dt, jumped);
     this.dealTheCards(beat, into, acts);
     this.moveTheChips(beat, into, acts);
-    this.breatheTheCamera();
+    this.moveTheCamera(beat, into, view, dt, jumped);
     // Somebody studying a moment gets every pixel, even where playing it needs fewer.
     const still = this.stillFor > 0.4;
     this.fit(still ? this.best : this.scale);
@@ -318,25 +357,45 @@ export class Stage {
     const alarm = caught === null ? 0 : ease(since / 0.2) * (1 - ease((into - beat.length + 0.45) / 0.45));
     const throb = this.calm ? 1 : 0.82 + 0.18 * Math.cos(since * 7.5);
     SEATS.forEach((seat) => {
-      this.reading[seat].color.copy(LIGHT.reading).lerp(LIGHT.alarm, seat === caught ? alarm : 0);
+      this.reading[seat].color.copy(LIGHT.reading).lerp(LIGHT.alarm, seat === caught ? alarm : 0).multiplyScalar(seat === caught ? 1 + alarm * 1.4 : 1);
       if (seat === caught) this.reading[seat].intensity *= 1 + alarm * (1.6 * throb - 0.2);
     });
     const flicker = dark > 0.05 && !this.calm ? 0.9 + 0.1 * Math.sin(this.clock * 41) : 1;
-    this.key.intensity = 38 * (1 - 0.9 * dark) * (1 - 0.5 * alarm) * (1 - 0.72 * out);
-    this.lamp.intensity = 0.7 * (1 - 0.35 * dark) * flicker;
-    this.rim.color.copy(LIGHT.rim).lerp(LIGHT.dawn, out).lerp(LIGHT.alarm, alarm);
-    this.rim.intensity = 1.15 * (1 - dark) * (1 + alarm * throb + out * 0.6);
-    this.scene.environmentIntensity = 0.66 * (1 - 0.7 * dark) * (1 - 0.4 * alarm) * (1 - 0.35 * out);
-    this.room!.shade.emissiveIntensity = 1.05 * flicker;
-    this.room!.sconces.color.copy(LIGHT.sconce).lerp(LIGHT.alarm, alarm).multiplyScalar(1.05 * (1 - 0.75 * dark) * (1 + alarm * 1.4 * throb));
+    this.key.intensity = POWER.key * (1 - 0.9 * dark) * (1 - 0.35 * alarm) * (1 - 0.72 * out);
+    const table = (1 - 0.35 * dark) * flicker, wall = (1 - 0.75 * dark) * (1 + alarm * 0.6 * throb), hour = 0.12 + (0.86 + 0.03 * out) * view.progress;
+    const sky = this.skyAt(hour).multiplyScalar(1 - dark), at = this.run + 3 + after.deal * 7.3;
+    // In a tunnel the lamps on its wall sweep through the carriage, one after the other.
+    if (dark > 0 && !this.calm) sky.add(LIGHT.passing.clone().multiplyScalar(dark * Math.exp(-0.5 * (((at * 0.75) % 1) * 9 - 4.5) ** 2)));
+    this.scene.environmentIntensity = POWER.surroundings * (1 - 0.7 * dark) * (1 - 0.4 * alarm) * (1 - 0.35 * out);
+    this.room!.shade.emissiveIntensity = POWER.glow * flicker;
+    this.room!.sconces.color.copy(LIGHT.sconce).lerp(LIGHT.alarm, alarm).multiplyScalar(POWER.globe * (1 - 0.75 * dark) * (1 + alarm * 1.4 * throb));
+    // The light that was worked out in advance follows the lamps.
+    const { lamps } = this;
+    lamps.key.copy(LIGHT.key).multiplyScalar(this.key.intensity * POWER.bounce);
+    const size = this.layout.name === 'tall' ? POWER.small : 1;
+    lamps.bulb.copy(LIGHT.bulb).multiplyScalar(POWER.bulb * table * size);
+    lamps.shade.copy(LIGHT.shade).multiplyScalar(POWER.shade * table * size);
+    lamps.sconces.copy(LIGHT.sconce).lerp(LIGHT.alarm, alarm).multiplyScalar(POWER.sconces * wall);
+    lamps.sky.copy(sky).multiplyScalar(POWER.sky);
+    SEATS.forEach((seat) => lamps[seat === 0 ? 'left' : 'right'].copy(this.reading[seat].color).multiplyScalar(this.reading[seat].intensity * POWER.seat));
+    this.light.shine(this.renderer, lamps);
+    this.life!.update(this.clock, lamps.shade, lamps.sky);
+    // On people it also draws a bright edge against the window.
+    this.rim.color.copy(sky).lerp(LIGHT.alarm, alarm * 0.8);
+    this.rim.intensity = POWER.rim * (1 + alarm * throb + out * 0.6);
 
     // The train goes out on the first leg and comes back on the second.
     const away = after.leg === 0 ? 1 : -1;
     const speed = this.calm ? 0 : 0.42;
     this.run += dt * speed * (swapped ? away : -away);
-    const hour = 0.12 + (0.86 + 0.03 * out) * view.progress;
-    this.room!.landscape.set(this.run + 3 + after.deal * 7.3, hour, dark, this.clock, 1);
+    this.room!.landscape.set(at, hour, dark, this.clock, 1);
     return { dark, swapped };
+  }
+
+  /** The light of the sky at an hour of the journey. */
+  private skyAt(hour: number): THREE.Color {
+    const later = SKY.findIndex(([at]) => at >= hour), next = later < 0 ? SKY.length - 1 : Math.max(1, later), [a, x, from] = SKY[next - 1], [b, y, to] = SKY[next], k = THREE.MathUtils.clamp((hour - a) / (b - a), 0, 1);
+    return new THREE.Color().copy(from).lerp(to, k).multiplyScalar(x + (y - x) * k);
   }
 
   private moveTheCast(beat: Beat, into: number, tunnel: { swapped: boolean }, dt: number, jumped: boolean): [Performance, Performance] {
@@ -572,12 +631,11 @@ export class Stage {
     }
   }
 
-  private breatheTheCamera(): void {
-    const { at, look } = this.layout.camera;
-    const sway = this.calm ? 0 : 1;
-    const c = this.clock;
-    this.camera.position.set(at[0] + Math.sin(c * 0.31) * 0.035 * sway, at[1] + (Math.sin(c * 0.47) * 0.012 + Math.sin(c * 6.1) * 0.0009) * sway, at[2]);
-    this.camera.lookAt(look[0] + Math.sin(c * 0.29) * 0.008 * sway, look[1], look[2]);
+  private moveTheCamera(beat: Beat, into: number, view: View, dt: number, jumped: boolean): void {
+    const rest = restOf(this.layout), shot = (!this.calm && view.speed <= 2 && shotOf(beat, into, this.layout)) || rest;
+    if (jumped || this.calm) this.moved = this.crane.cut(shot); else this.moved = this.crane.follow(shot, dt * Math.max(1, view.speed));
+    const c = this.clock, sway = this.calm ? 0 : 1;
+    this.moveCamera(this.camera, this.crane.now, [Math.sin(c * 0.31) * 0.035 * sway, (Math.sin(c * 0.47) * 0.012 + Math.sin(c * 6.1) * 0.0009 + rattle(c) * 0.004) * sway, Math.sin(c * 0.29) * 0.008 * sway]);
     this.room!.curtains.forEach((curtain, i) => { curtain.rotation.z = Math.sin(c * 1.3 + i * 2) * 0.009 * sway; curtain.rotation.x = Math.sin(c * 0.9 + i) * 0.012 * sway; });
   }
 
@@ -595,6 +653,7 @@ export class Stage {
 
   dispose(): void {
     this.composer.dispose();
+    this.light.dispose();
     this.renderer.dispose();
   }
 }

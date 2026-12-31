@@ -15,8 +15,10 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "sculpt": "node tools/sculpt/build.ts",
+    "light": "node tools/light/bake.ts",
     "portraits": "node tools/portraits.ts",
     "shots": "node tools/shots.ts",
+    "speed": "node tools/speed.ts",
     "check": "node tools/check.ts"
   },
   "devDependencies": {

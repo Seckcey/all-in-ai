@@ -152,6 +152,8 @@ The board shows what is happening now and what happened last. The line underneat
 | <kbd>F</kbd> | Open Fair play |
 | <kbd>L</kbd> | Go to the live table |
 
+**The carriage.** The light in it is real, in the sense that it was worked out by following rays from every lamp and from the window around the room, including what walls, velvet and table send back. That takes a few minutes, once, and the page only looks up the result. So the lamp warms the wood behind it, the evening outside colours the window frame, and in a tunnel the lamps on its wall sweep through the carriage. The camera goes in when all chips are at stake, for the cards that decide it, and when somebody is caught cheating. It stays back at 4× speed. If your device is set to reduce motion, the camera, the train and everything else that moves by itself stand still.
+
 ## Can a model cheat?
 
 A model gets text and sends text back. It has no tools, no internet, no line to its rival and no memory of earlier hands, so it cannot recognise a deal that comes back with the seats swapped. Each question holds its own two cards, the board and the betting, and never a word about the other hand. The deck, the cards still to come and the seeds stay on the server.
@@ -252,6 +254,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 | `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
 | `web/src/ui` | Board, plates, line map, hand log, leaderboard, benchmark, Ladder, fair play and controls |
+| `tools/light` | Works out the light in the carriage. Run `npm run light` after changing the room or a lamp. A test tells you if you forget |
 | `tools/sculpt` | The characters are modelled in code. `npm run sculpt` turns them into meshes, and `npm run portraits` takes their pictures for the leaderboard |
 
 The server is plain Node with no packages. Matches are append-only event logs, and both the live view and the replay are drawn from those events. All artwork is original and made in code.
@@ -266,4 +269,5 @@ npm run dev:server     # the dealer, on port 3000. Its key is written to data/co
 npm run dev            # the app, on http://localhost:5199
 npm test               # rules, dealer, fallbacks, cheating, scoring, access
 npm run shots -- "<address of a moment>" docs   # desktop and phone screenshots
+npm run speed -- "<address of a moment>"        # how fast the table is drawn, on a desktop and as on a phone
 ```
