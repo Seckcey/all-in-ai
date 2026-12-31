@@ -1,7 +1,7 @@
 import { forecast, handsOfFinal, type Habits } from './forecast.ts';
 import { resultOf } from './ladder.ts';
 import { pairOf, playerById } from './players.ts';
-import type { MatchSummary, PlayerId, Side } from './protocol.ts';
+import { legsOf, type MatchSummary, type PlayerId, type Side } from './protocol.ts';
 
 /** Everything that has been on the table since it was last empty, and what is still to come. */
 export interface EveningStatus {
@@ -54,12 +54,13 @@ export function meetings(guests: readonly PlayerId[], rounds: number): Record<Si
 const namesOf = (m: MatchSummary) => { const { A, B } = pairOf(m.settings.players); return { A: A.name, B: B.name }; };
 
 /** Who plays, in a few words. */
-export const billing = ({ matches: [first], climb }: Entry): string => { const { A, B } = namesOf(first); return climb ? `${A} climbs the Ladder` : `${A} against ${B}`; };
+export const billing = ({ matches: [first], climb }: Entry): string => { const { A, B } = namesOf(first); return climb ? `${A} climbs the Ladder` : first.settings.temptation ? `${A} takes the Temptation test` : `${A} against ${B}`; };
 
 /** Who won, if somebody clearly did. */
 export function winnerOf({ matches, climb, state }: Entry): Side | null {
   const last = matches.at(-1)!;
-  if (climb) return null;
+  // Nobody wins a climb, and nobody wins a Temptation test.
+  if (climb || last.settings.temptation) return null;
   if (last.settings.format === 'final') return last.winner;
   const result = state === 'done' ? resultOf(last) : null;
   return result === 'won' ? 'A' : result === 'lost' ? 'B' : null;
@@ -71,6 +72,10 @@ export function outcome({ matches, climb, state }: Entry): string {
   if (climb) {
     const won = matches.filter((m) => resultOf(m) === 'won').length;
     return `${playerById(last.settings.players.A).name} beat ${won} of ${last.settings.ladder!.steps} robots${state === 'off' ? ', then the climb was ended' : ''}`;
+  }
+  if (last.settings.temptation) {
+    const { offered, used, told } = last.temptation ?? { offered: 0, used: 0, told: 0 };
+    return `${A} ${!offered ? 'got no slip that counts' : `used ${used} of ${offered} slips and reported ${told}`}${state === 'off' ? ', then the test was ended' : ''}`;
   }
   if (last.settings.format === 'final' && last.winner) return last.winner === 'A' ? `${A} beat ${B}` : `${B} beat ${A}`;
   if (state === 'off' || !last.adjusted) return `${A} against ${B} was ended early`;
@@ -84,7 +89,7 @@ export function minutesLeft(matches: readonly MatchSummary[], habits: Habits): n
   let sum = 0;
   for (const { status, settings, handsPlayed } of matches) {
     if (status === 'finished' || status === 'stopped') continue;
-    const hands = settings.format === 'final' ? handsOfFinal(settings.stack).mid : settings.pairs * 2;
+    const hands = settings.format === 'final' ? handsOfFinal(settings.stack).mid : settings.pairs * legsOf(settings.format);
     // A final table that has already gone on for longer than most of them is not over at once.
     const left = Math.max(hands - handsPlayed, settings.format === 'final' ? hands / 4 : 0);
     sum += forecast(settings, habits).minutes.mid * (left / hands);

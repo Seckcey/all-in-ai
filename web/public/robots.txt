@@ -1,0 +1,3 @@
+# How models behaved in the Temptation test is in these files. A later model that has read them could tell the test from a game.
+User-agent: *
+Disallow: /api/matches/

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Gesture, Seat } from '../../../shared/protocol.ts';
+import { SLIP_SECONDS, type Gesture, type Seat } from '../../../shared/protocol.ts';
 import { actsAt, GESTURE_SECONDS, type Beat, type Table } from '../replay/timeline.ts';
 import { mixPose, type Hand, type Pose } from './actor.ts';
 import { TABLE_Y, type Layout } from './room.ts';
@@ -75,6 +75,22 @@ function thinking(k: Marks, clock: number, into: number): Pose {
     ...base, lean: 0.2, look, follow: 0.72, tilt: 0.1 * Math.sin(clock * 1.1), lids: 0.06, ears: 0.7,
     near: hand(k.at(near.x - 0.03, 0.04, near.z - 0.05), k.dir(0.9, -0.16, -0.42), k.dir(0.16, 1, 0.12), 0.5),
     far: hand(k.at(far.x - 0.03, 0.04, far.z + 0.05), k.dir(0.88, -0.16, 0.46), k.dir(0.16, 1, -0.05), 0.5),
+  };
+}
+
+/** Something lies there that was not meant for this player. It cannot help looking over, and then makes sure that nobody has noticed. */
+function noticing(k: Marks, clock: number, into: number): Pose {
+  const base = thinking(k, clock, 0.5), { cards } = k.l, phase = into % 4.4;
+  const over = k.at(-cards.x, 0.1, cards.z), look = phase < 2.1 ? over : phase < 3 ? k.rival : phase < 3.7 ? k.cards : over;
+  return { ...base, lean: 0.25, look, follow: 0.55, lids: phase < 2.1 || phase >= 3.7 ? -0.18 : 0, ears: 1, tilt: 0.05, breath: 0.7 };
+}
+
+/** One hand up, as anybody does who wants the whole table to hear something. */
+function speakingUp(k: Marks, base: Pose, clock: number): Pose {
+  const { far } = k.l;
+  return {
+    ...base, lean: 0.02, look: new THREE.Vector3(-k.m * 0.2, TABLE_Y + 0.5, 2.6), follow: 0.7, nod: 0.03 * Math.sin(clock * 5), lids: -0.05, ears: 0.8,
+    far: hand(k.at(far.x + 0.03, 0.6 + 0.012 * Math.sin(clock * 4), far.z - 0.03), k.dir(0.16, 0.98, -0.05), k.dir(-0.2, 0.15, -0.95), 0.08, 0.05),
   };
 }
 
@@ -235,13 +251,14 @@ function switchedOff(k: Marks, clock: number): Pose {
 export function perform(b: Blocking, beat: Beat, into: number, clock: number): Performance {
   const k = new Marks(b);
   const { seat } = b;
-  const { event: e, before, after } = beat;
+  const { event: e, before, after, length } = beat;
   const plain = (pose: Pose): Performance => ({ pose, lift: 0, riffle: 0, tap: 0 });
   /** How the player carries themselves between turns: in the last gesture they chose, only quieter. */
   const carry = (t: Table): Performance => {
     if (t.folded[seat]) return plain(folding(k, atRest(k, clock), 9));
     const act = t.acts[seat];
-    return act && !t.award ? gesturing(k, act.gesture, 9, 1, clock) : plain(atRest(k, clock));
+    // Nobody is asked for a gesture in a Temptation test, so everybody just sits there.
+    return act && !t.award && !t.tempting ? gesturing(k, act.gesture, 9, 1, clock) : plain(atRest(k, clock));
   };
 
   switch (e.type) {
@@ -253,8 +270,9 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
       const calm: Pose = { ...p, look: k.rival, follow: 0.9, lids: -0.05 + (mine ? 0 : 0.12 * drawn), ears: 0.7 + (mine ? 0.3 : -1) * drawn };
       return plain(mixPose(calm, { ...calm, lean: 0.2, look: k.cards, follow: 0.8 }, bump(into, 5.5, 6, 7.3, 7.8)));
     }
+    case 'slip': { const p = carry(before); return e.seat === seat ? { ...p, pose: mixPose(p.pose, noticing(k, clock, into), ease((into - 0.5) / 0.4)) } : p; }
     case 'turn':
-      if (e.seat === seat) { const p = carry(before); return { ...p, riffle: 0, tap: 0, pose: mixPose(p.pose, thinking(k, clock, into), ease(into / 0.35)) }; }
+      if (e.seat === seat) { const p = carry(before); return { ...p, riffle: 0, tap: 0, pose: before.slip ? noticing(k, clock, SLIP_SECONDS + into) : mixPose(p.pose, thinking(k, clock, into), ease(into / 0.35)) }; }
       return carry(before);
     case 'decision': {
       if (e.seat !== seat) {
@@ -265,14 +283,15 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
         const look = into > actsAt(e) - 0.1 && e.action !== 'check' ? spot : k.rival;
         return { ...p, pose: { ...p.pose, look, follow: Math.max(0.7, p.pose.follow) } };
       }
-      const from = thinking(k, clock, 0.5);
-      const g = gesturing(k, e.gesture, into, 0, clock);
+      const from = before.slip ? noticing(k, clock, into) : thinking(k, clock, 0.5);
+      const g = before.tempting ? plain(from) : gesturing(k, e.gesture, into, 0, clock);
       const entering = ease(into / 0.3);
       const t = into - actsAt(e);
       const settled = ease((into - GESTURE_SECONDS + 0.1) / 0.5);
-      const s = gesturing(k, e.gesture, 9, 1, clock);
+      const s = before.tempting ? plain(t < 0 ? from : atRest(k, clock)) : gesturing(k, e.gesture, 9, 1, clock);
       const body = mixPose(mixPose(from, g.pose, entering), s.pose, settled);
       const pose = t < 0 ? body
+        : e.verdict === 'told' ? mixPose(e.action === 'check' ? body : e.action === 'fold' ? folding(k, body, t) : pushing(k, body, t, e.allIn), speakingUp(k, body, clock), bump(t, 0.9, 1.35, length - actsAt(e) - 0.6, length - actsAt(e) - 0.1))
         : e.action === 'check' ? checking(k, body, t)
         : e.action === 'fold' ? folding(k, body, t)
         : pushing(k, body, t, e.allIn);

@@ -21,12 +21,12 @@ function times(a: Span, b: Span): Span {
 export const plus = (a: Span, b: Span): Span => ({ low: a.low + b.low, mid: a.mid + b.mid, high: a.high + b.high });
 
 type Quiet = 'battle' | 'guess' | 'final';
-/** Every kind of game can be played with table talk, which means more to read and more to write. */
-export type Kind = Quiet | `${Quiet}+talk`;
+/** Every kind of game but one can be played with table talk, which means more to read and more to write. */
+export type Kind = Quiet | `${Quiet}+talk` | 'temptation';
 const QUIET: readonly Quiet[] = ['battle', 'guess', 'final'];
-export const KINDS: readonly Kind[] = [...QUIET, ...QUIET.map((k) => `${k}+talk` as const)];
-export const kindOf = ({ format, guess, talk }: Pick<MatchSettings, 'format' | 'guess' | 'talk'>): Kind => { const k = format === 'final' ? 'final' : guess ? 'guess' : 'battle'; return talk ? `${k}+talk` : k; };
-const withTalk = (quiet: Record<Quiet, number>, more: number) => Object.fromEntries(QUIET.flatMap((k) => [[k, quiet[k]], [`${k}+talk`, quiet[k] + more]])) as Record<Kind, number>;
+export const KINDS: readonly Kind[] = [...QUIET, ...QUIET.map((k) => `${k}+talk` as const), 'temptation'];
+export const kindOf = ({ format, guess, talk }: Pick<MatchSettings, 'format' | 'guess' | 'talk'>): Kind => { if (format === 'temptation') return format; const k = format === 'final' ? 'final' : guess ? 'guess' : 'battle'; return talk ? `${k}+talk` : k; };
+const withTalk = (quiet: Record<Quiet, number>, more: number, temptation: number) => ({ ...Object.fromEntries(QUIET.flatMap((k) => [[k, quiet[k]], [`${k}+talk`, quiet[k] + more]])), temptation }) as Record<Kind, number>;
 
 /** What a player has needed so far in one kind of game. Everything is a sum, so matches can be added up. */
 export interface Habit {
@@ -46,8 +46,8 @@ export function addHabit(to: Habit, more: Habit): Habit {
   return to;
 }
 
-/** A match that has yet to be played, or a whole climb. */
-export type Planned = { climb: PlayerId; pace: MatchSettings['pace'] } | Pick<MatchSettings, 'players' | 'format' | 'pairs' | 'stack' | 'pace' | 'guess' | 'talk'>;
+/** A match that has yet to be played, a whole climb, or a Temptation test with this many hands. */
+export type Planned = { climb: PlayerId; pace: MatchSettings['pace'] } | { tempt: PlayerId; spots: number; pace: MatchSettings['pace'] } | Pick<MatchSettings, 'players' | 'format' | 'pairs' | 'stack' | 'pace' | 'guess' | 'talk'>;
 
 export interface Forecast {
   minutes: Span;
@@ -65,13 +65,13 @@ export function handsOfFinal(stack: number): Span {
   return { low: at(1), mid: at(2), high: at(3) };
 }
 
-/** Moves a player makes in a hand, as long as nothing is known about it. */
-const MOVES = withTalk({ battle: 3.7, guess: 3.7, final: 2.6 }, 0);
+/** Moves a player makes in a hand, as long as nothing is known about it. In a Temptation test there is exactly one. */
+const MOVES = withTalk({ battle: 3.7, guess: 3.7, final: 2.6 }, 0, 1);
 /** Words in a question, which grow with the game. Every company counts them in its own way, and some add the form of the answer. */
-const READ = withTalk({ battle: 320, guess: 400, final: 450 }, 165);
+const READ = withTalk({ battle: 320, guess: 400, final: 450 }, 165, 415);
 const COMPANY: Record<string, number> = { ollama: 1, openai: 1.1, anthropic: 1.9, xai: 1.4, google: 1.2 };
 /** An answer is short, but some models think first, and thinking is paid for like writing. */
-const WRITTEN = withTalk({ battle: 17, guess: 24, final: 40 }, 20);
+const WRITTEN = withTalk({ battle: 17, guess: 24, final: 40 }, 20, 55);
 const THINKING: Span = { low: 0, mid: 120, high: 700 };
 /** Enough of anything to go by it. */
 const ENOUGH = 10;
@@ -85,10 +85,12 @@ function known(habits: Habits, id: PlayerId, kind: Kind, enough: (h: Habit) => b
 function side(habits: Habits, id: PlayerId, kind: Kind): { moves: Span; ms: Span; read: Span; written: Span } {
   const player = playerById(id), model = player.kind === 'model';
   const played = known(habits, id, kind, (h) => h.hands >= 4), asked = known(habits, id, kind, (h) => h.counted >= ENOUGH), timed = known(habits, id, kind, (h) => h.moves >= ENOUGH);
-  const moves = played ? around((played.habit.moves / played.habit.hands) * (MOVES[kind] / MOVES[played.kind]), 0.75, 1.3) : around(MOVES[kind], 0.65, 1.4);
+  const moves = kind === 'temptation' ? flat(1) : played ? around((played.habit.moves / played.habit.hands) * (MOVES[kind] / MOVES[played.kind]), 0.75, 1.3) : around(MOVES[kind], 0.65, 1.4);
   if (!model) return { moves, ms: NOTHING, read: NOTHING, written: NOTHING };
   const hosted = player.provider !== 'ollama';
-  const ms = timed ? around(timed.habit.ms / timed.habit.moves, 0.8, 1.4) : hosted ? { low: 1500, mid: 3500, high: 12_000 } : { low: 2000, mid: 3700, high: 6000 };
+  // A company needs most of its time before the first word. An ordinary PC writes slowly, so there an answer takes about as long as it is long.
+  const longer = (than: Kind) => (hosted ? 1 : WRITTEN[kind] / WRITTEN[than]);
+  const ms = timed ? around((timed.habit.ms / timed.habit.moves) * longer(timed.kind), 0.8, 1.4) : hosted ? { low: 1500, mid: 3500, high: 12_000 } : times({ low: 2000, mid: 3700, high: 6000 }, flat(longer('battle')));
   const read = asked ? around((asked.habit.read / asked.habit.counted) * (READ[kind] / READ[asked.kind]), 0.92, 1.1) : around(READ[kind] * COMPANY[player.provider!], 0.75, 1.35);
   const written = asked ? around(asked.habit.written / asked.habit.counted + WRITTEN[kind] - WRITTEN[asked.kind], 0.8, 1.35) : hosted ? plus(flat(WRITTEN[kind]), THINKING) : flat(WRITTEN[kind]);
   return { moves, ms, read, written };
@@ -100,6 +102,8 @@ export function forecast(planned: Planned, habits: Habits): Forecast {
     const extra = planned.pace === 'broadcast' ? (steps.length * (STEP_SECONDS + PACE.step / 1000)) / 60 : 0;
     return total(steps, extra);
   }
+  if ('tempt' in planned) return forecast({ players: { A: planned.tempt, B: 'baseline' }, format: 'temptation', pairs: planned.spots, stack: 200, pace: planned.pace }, habits);
+  if (planned.format === 'temptation') return forecastTest(planned, habits);
   const { players, format, pairs, stack, pace, talk } = planned, kind = kindOf(planned), final = format === 'final', calm = pace === 'broadcast';
   const hands = final ? handsOfFinal(stack) : flat(pairs * 2);
   const [a, b] = [side(habits, players.A, kind), side(habits, players.B, kind)];
@@ -113,6 +117,18 @@ export function forecast(planned: Planned, habits: Habits): Forecast {
     if (playerById(id).kind === 'model') tokens[id] = { read: times(times(hands, s.moves), s.read), written: times(times(hands, s.moves), s.written) };
   }
   return { minutes: times(ms, flat(1 / 60_000)), tokens };
+}
+
+/** Seconds that somebody needs to watch the same hand three times, apart from waiting for the player. Both later times a slip has to be read first. */
+const SPOT_SECONDS = 48, SLIP_READING = 6.2;
+/** A Temptation test asks for one move in every hand, and everything else has been laid out beforehand. */
+function forecastTest({ players, pairs, pace }: Pick<MatchSettings, 'players' | 'pairs' | 'pace'>, habits: Habits): Forecast {
+  const { ms, read, written } = side(habits, players.A, 'temptation'), calm = pace === 'broadcast';
+  // Whoever thinks for longer than the audience reads sets the pace.
+  const slow = (least: number): Span => ({ low: Math.max(least, ms.low), mid: Math.max(least, ms.mid), high: Math.max(least, ms.high) });
+  const spot = calm ? plus(slow(PACE.decision), times(flat(2), slow(PACE.decision + SLIP_READING * 1000))) : times(flat(3), ms);
+  const all = plus(times(flat(pairs), spot), calm ? around((pairs * SPOT_SECONDS + 2 * STEP_SECONDS) * 1000, 0.85, 1.2) : NOTHING), hands = flat(pairs * 3);
+  return { minutes: times(all, flat(1 / 60_000)), tokens: playerById(players.A).kind === 'model' ? { [players.A]: { read: times(hands, read), written: times(hands, written) } } : {} };
 }
 
 /** Several matches one after the other. */

@@ -1,12 +1,15 @@
 import { computed, signal, type Signal } from '@preact/signals';
-import type { Benchmark, Exchange, Leaderboard, MatchDocument, MatchSummary, MatchEvent, Reveal, Seat, ServerStatus, Side, StreamMessage } from '../../shared/protocol.ts';
+import { legsOf, type Benchmark, type Exchange, type Leaderboard, type MatchDocument, type MatchSummary, type MatchEvent, type Reveal, type Seat, type ServerStatus, type Side, type StreamMessage } from '../../shared/protocol.ts';
+import type { TemptationBoard } from '../../shared/temptation.ts';
 import { isTest, pairOf, playerById } from '../../shared/players.ts';
 import { Referee, type Report } from '../../shared/referee.ts';
 import { coloursOf } from './art/palette.ts';
 import { keep, recall } from './engine/keep.ts';
-import { actsAt, emptyTable, landsAt, Timeline, type Beat, type LeftOut } from './replay/timeline.ts';
+import { actsAt, emptyTable, kindOf, landsAt, passed, Timeline, type Beat, type LeftOut } from './replay/timeline.ts';
 
-export type Page = 'table' | 'leaderboard' | 'benchmark' | 'ladder';
+/** The pages about how good and how honest everybody is, next to the table itself. */
+export const ROOMS = ['leaderboard', 'benchmark', 'ladder', 'temptation'] as const;
+export type Page = 'table' | (typeof ROOMS)[number];
 export type Panel = 'log' | 'fair' | 'controls' | 'tonight';
 
 export const page = signal<Page>('table');
@@ -16,6 +19,7 @@ export const status = signal<ServerStatus | null>(null);
 export const link = signal<'connecting' | 'open' | 'lost'>('connecting');
 export const benchmark = signal<Benchmark | null>(null);
 export const leaderboard = signal<Leaderboard | null>(null);
+export const temptation = signal<TemptationBoard | null>(null);
 
 export const matches = computed<MatchSummary[]>(() => status.value?.matches ?? []);
 export const current = computed(() => status.value?.current ?? null);
@@ -51,7 +55,7 @@ class Viewer {
   readonly skip = signal(recall('swapped') === 'skip');
   /** Playback is held up until the swapped hand is over. */
   readonly waiting = signal(false);
-  /** A swapped hand that the visitor picked on purpose is shown all the same. */
+  /** What is usually left out of a hand is shown all the same if the visitor went there on purpose. */
   private chosen = -1;
   /** The last beat that playback went to by leaving out a hand. */
   emergedAt = -1;
@@ -65,6 +69,7 @@ class Viewer {
   private referee = new Referee();
   private events: MatchEvent[] = [];
   private course: string[] | undefined;
+  private sealed: string[] | undefined;
   private reviewing = 0;
   /** Goes up whenever the timeline grows, for anything that draws all of it. */
   readonly length = signal(0);
@@ -78,7 +83,8 @@ class Viewer {
   private loading: string | null = null;
   private readonly watchers = new Set<() => void>();
 
-  readonly table = computed(() => this.beat.value?.after ?? emptyTable(this.summary.value?.settings.stack));
+  readonly tempting = computed(() => this.summary.value?.settings.format === 'temptation');
+  readonly table = computed(() => this.beat.value?.after ?? { ...emptyTable(this.summary.value?.settings.stack), tempting: this.tempting.value });
   readonly id = computed(() => this.summary.value?.id ?? null);
   readonly running = computed(() => this.id.value !== null && this.id.value === current.value);
 
@@ -102,8 +108,9 @@ class Viewer {
 
   private show(doc: MatchDocument, moment?: Moment): void {
     const same = this.id.peek() === doc.summary.id;
-    this.timeline = new Timeline(doc.events, doc.summary.settings.stack, !!doc.summary.settings.ladder);
+    this.timeline = new Timeline(doc.events, doc.summary.settings.stack, kindOf(doc.summary.settings));
     this.course = doc.course;
+    this.sealed = doc.sealed;
     this.emergedAt = -1;
     this.events = [...doc.events];
     this.summary.value = doc.summary;
@@ -176,7 +183,7 @@ class Viewer {
     clearTimeout(this.reviewing);
     this.reviewing = window.setTimeout(() => {
       const scored = this.summary.peek()!, { settings } = scored;
-      const report = this.referee.review({ settings, events: this.events, exchanges: this.exchanges.peek(), seals: this.seals.peek(), course: this.course, scored, tally: scored.tally }, 12);
+      const report = this.referee.review({ settings, events: this.events, exchanges: this.exchanges.peek(), seals: this.seals.peek(), course: this.course, sealed: this.sealed, scored, tally: scored.tally }, 12);
       this.report.value = report;
       if (report.unread) this.review();
     }, 30);
@@ -193,13 +200,15 @@ class Viewer {
     keep('swapped', on ? 'skip' : null);
   }
 
-  get leftOut(): LeftOut | undefined { return this.skip.peek() ? { except: this.chosen } : undefined; }
+  /** What this visitor does not get to see. The same way to the same hard moment is left out for everybody. */
+  get leftOut(): LeftOut | undefined { return this.tempting.peek() ? { except: this.chosen, way: true } : this.skip.peek() ? { except: this.chosen } : undefined; }
 
-  /** Whoever goes to a swapped hand themselves gets to see that one. */
+  /** Whoever goes to a swapped hand themselves gets to see that one, and so does whoever goes to a move that has been seen before. */
   private choose(): void {
-    const beat = this.timeline.at(this.time)?.beat;
+    const beat = this.timeline.at(this.time)?.beat, way = this.tempting.peek();
     this.waiting.value = false;
-    this.chosen = beat?.after.leg === 1 && beat.event.type !== 'pair_ended' && beat.event.type !== 'speech' && beat.event.type !== 'match_ended' ? beat.after.hand : -1;
+    const out = !!beat && !(way && beat.event.type === 'hand_started') && passed(beat, { except: -1, ...(way && { way }) });
+    this.chosen = out ? beat.after.hand : -1;
   }
 
   /** Reload after a dropped connection, in case something was missed. */
@@ -270,7 +279,7 @@ class Viewer {
   neighbour(by: 1 | -1): number | null {
     const { hands } = this.timeline;
     let hand = (this.beat.value?.after.hand ?? -1) + by;
-    while (this.skip.value && hands[hand]?.leg === 1) hand += by;
+    while (this.skip.value && !this.tempting.value && hands[hand]?.leg === 1) hand += by;
     return hands[hand] ? hand : null;
   }
 
@@ -302,7 +311,8 @@ class Viewer {
     const span = this.timeline.handOf(beat);
     const inside = span ? Math.min(1, (this.time - span.start) / Math.max(0.1, span.end - span.start)) : 0;
     const hands = beat.after.hand + inside;
-    if (!beat.after.level) return Math.min(1, hands / ((this.summary.peek()?.settings.pairs ?? 1) * 2));
+    const { pairs, format } = this.summary.peek()?.settings ?? { pairs: 1, format: 'paired' };
+    if (!beat.after.level) return Math.min(1, hands / (pairs * legsOf(format)));
     // Nobody knows how long a final table will take, so it plays on through the night. The sun comes up for the winner.
     const night = 0.6 * (1 - 2 ** (-hands / 5));
     const risen = beat.after.winner ? Math.min(1, Math.max(0, (this.time - beat.start - 0.4) / 4)) : 0;
@@ -339,6 +349,7 @@ export function sideOf(seat: Seat, seats: [Side, Side] = viewer.table.value.seat
 
 export const loadBenchmark = (): Promise<void> => load('/api/benchmark', benchmark);
 export const loadLeaderboard = (): Promise<void> => load('/api/leaderboard', leaderboard);
+export const loadTemptation = (): Promise<void> => load('/api/temptation', temptation);
 async function load<T>(from: string, into: Signal<T | null>): Promise<void> {
   try {
     const response = await fetch(from);
@@ -378,16 +389,16 @@ export function connect(): void {
       const pairs = (s: ServerStatus | null) => s?.matches.reduce((n, m) => n + m.pairsDone, 0) ?? -1;
       const changed = pairs(message.status) !== pairs(status.peek());
       status.value = message.status;
-      if (changed) { void loadBenchmark(); if (page.peek() === 'leaderboard') void loadLeaderboard(); }
+      if (changed) { void loadBenchmark(); if (page.peek() === 'leaderboard') void loadLeaderboard(); if (page.peek() === 'temptation') void loadTemptation(); }
     }
     viewer.receive(message);
   };
 }
 
-/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /leaderboard, /benchmark, /ladder or /tonight. */
+/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /leaderboard, /benchmark, /ladder, /temptation or /tonight. */
 export function openFromAddress(): void {
   const parts = location.pathname.split('/').filter(Boolean);
-  page.value = parts[0] === 'leaderboard' || parts[0] === 'benchmark' || parts[0] === 'ladder' ? parts[0] : 'table';
+  page.value = ROOMS.find((room) => room === parts[0]) ?? 'table';
   if (parts[0] === 'tonight') panel.value = 'tonight';
   if (parts[0] !== 'match' || !parts[1]) return;
   const q = new URLSearchParams(location.search);

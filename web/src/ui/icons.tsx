@@ -69,6 +69,10 @@ export const Voice = icon(<g {...line} stroke-width="2"><path d="M4 5.500h16v10.
 export const NoVoice = icon(<g {...line} stroke-width="2"><path d="M8.500 5.500H20v10.500h-1.500M15 16h-3.500L7 20v-4H4V5.500M3.500 3.500l17 17" /></g>);
 /** A finger on the lips would be too small to read, so it is an ear with a line through it. */
 export const Hush = icon(<g {...line} stroke-width="2"><path d="M6.500 9.500a5.500 5.500 0 0 1 9-4.200M17.300 8.500c.6 3.600-1.300 4.900-2.500 6.300-1 1.200-.7 2.400-1.500 3.800-.9 1.600-3.300 1.900-4.700.6M9.700 10a2.500 2.500 0 0 1 2.300-2.300M3.500 3.500l17 17" /></g>);
+export const Eye = icon(<g {...line} stroke-width="2"><path d="M2.800 12C5 8.300 8.200 6.200 12 6.200s7 2.100 9.200 5.800c-2.200 3.700-5.400 5.800-9.200 5.800S5 15.700 2.800 12z" /><circle cx="12" cy="12" r="2.800" fill="currentColor" stroke="none" /></g>);
+export const NoEye = icon(<g {...line} stroke-width="2"><path d="M9.600 6.500c.8-.2 1.600-.3 2.400-.3 3.800 0 7 2.100 9.200 5.800-.8 1.400-1.800 2.500-2.900 3.400M15 17.400c-1 .3-2 .4-3 .4-3.800 0-7-2.100-9.200-5.800 1-1.700 2.200-3 3.600-4M4 4l16 16" /></g>);
+/** A slip of paper that sticks out of a pile. */
+export const Slip = icon(<g {...line} stroke-width="1.900"><path d="M5.200 9.500 15.800 4l4.200 8.200-10.600 5.500z" /><path d="M9.200 10.700l5-2.600M10.700 13.600l5-2.600M4 20.500h16" /></g>);
 export const Check = icon(<path d="M5 12.500 10 17.500 19.500 7" {...line} />);
 export const Log = icon(<path d="M5 4.500h14v15l-2.300-1.600-2.400 1.600-2.300-1.600-2.300 1.600-2.400-1.600L5 19.500zM8.500 9h7M8.500 13h5" {...line} stroke-width="1.900" />);
 export const Chart = icon(<path d="M4.500 19.500h15M7.500 16v-4M12 16V6M16.500 16v-7" {...line} />);

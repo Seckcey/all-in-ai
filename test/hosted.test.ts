@@ -83,6 +83,16 @@ describe('asking a hosted model for a move', () => {
     });
   }
 
+  for (const provider of HOSTED_PROVIDERS) {
+    it(`${provider}: passes on a line that this page has never heard of the way the server words it, and no gesture unless there is one`, async () => {
+      const sent = pretend([200, said(MOVE)[provider]]), properties = { thought: { type: 'string' }, action: {}, elephant: { type: 'string', maxLength: 200, description: 'Words for the elephants.' }, herd: { type: 'array' } };
+      await askHosted(provider, 'model-e', KEY, { ...job, schema: { properties } } as typeof job, never());
+      const body = JSON.stringify(sent[0].body);
+      assert.ok(body.includes('"required":["thought","action","elephant"]') && body.includes('"elephant":{"type":"string","description":"Words for the elephants."}'), body);
+      assert.ok(!body.includes('gesture') && !body.includes('herd') && !body.includes('maxLength'), body);
+    });
+  }
+
   it('asks again with less when a model does not know an option, and remembers that', async () => {
     const sent = pretend([400, { error: { message: 'This model does not support the effort parameter.' } }], [200, said(MOVE).anthropic]);
     assert.equal((await askHosted('anthropic', 'no-effort', KEY, job, never())).text, MOVE);

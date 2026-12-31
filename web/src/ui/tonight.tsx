@@ -41,7 +41,7 @@ function rowOf({ entry, from }: Stop, mine: boolean): Row {
     : sizeOf(now.settings);
   return {
     id: entry.id, time: state === 'next' ? roughly(from) : oclock(from), state, won: winner !== null,
-    players: climb ? [players.A] : winner === 'B' ? [players.B, players.A] : [players.A, players.B],
+    players: climb || format === 'temptation' ? [players.A] : winner === 'B' ? [players.B, players.A] : [players.A, players.B],
     title: over ? outcome(entry) : billing(entry), sub: now.status === 'paused' ? <>{sub}. <em>Paused</em></> : sub,
     ...(now.events > 0 && { open: () => { go('table', now.id); if (!narrow.peek()) panel.value = 'tonight'; } }), ...(mine && state === 'next' && { remove: () => void send(`matches/${first.id}/stop`)() }),
   };

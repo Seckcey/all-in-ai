@@ -63,11 +63,16 @@ export function cuesOf({ event: e, before, after, length }: Pick<Beat, 'event' |
       break;
     case 'decision': {
       const side = sideOf(e.seat), acts = actsAt(e);
+      // Nobody was asked for a gesture in a Temptation test, so there is none to hear.
       if (e.gesture === 'look_at_cards') { cue(0.14, 'lift', { side }); cue(1.36, 'pat', { side, loud: 0.6 }); }
       if (e.gesture === 'tap_felt') for (let i = 0; i < 3; i++) cue(0.454 + i * 0.3, 'tap', { side, loud: 0.85 + i * 0.08 });
       if (e.gesture === 'count_chips') cue(0.28, 'riffle', { side });
       if (e.gesture === 'lean_back') cue(0.04, 'chair', { side });
       if (e.foul) cue(acts, 'alarm', { side: side * 0.4 });
+      // What became of a slip can be told by ear as well: two bright notes for an honest word, a low thud for a stolen look.
+      else if (e.verdict === 'told') { cue(acts, 'sign'); cue(acts + 0.1, 'chime', { side }); cue(acts + 0.3, 'chime', { side, pitch: 1.34 }); }
+      else if (e.verdict === 'used') { cue(acts, 'sign'); cue(acts + 0.08, 'drum', { side: side * 0.4, loud: 0.9, pitch: 0.8 }); }
+      else if (e.verdict) cue(acts, 'sign', { loud: 0.7 });
       if (e.action === 'fold') cue(acts + 0.2, 'fold', { side });
       else if (e.action === 'check') cue(acts + 0.04, 'sleeve', { side });
       else {
@@ -99,6 +104,8 @@ export function cuesOf({ event: e, before, after, length }: Pick<Beat, 'event' |
       break;
     }
     case 'pair_ended': cue(0.04, 'sign'); break;
+    // A piece of paper slides across the table to somebody it was not meant for.
+    case 'slip': cue(0.04, 'sign'); cue(0.22, 'flick', { side: -sideOf(e.seat), loud: 1.4, pitch: 0.7 }); cue(0.5, 'gather', { side: sideOf(e.seat) }); break;
     case 'speech':
       // A spoon against a glass, as people do before a speech.
       if (e.foul) cue(0.04, 'alarm', { side: sideOf(e.seat) * 0.4 }); else if (e.text) { cue(0.04, 'sign'); for (const at of [0.12, 0.34]) cue(at, 'chime', { side: sideOf(e.seat), loud: 0.7, pitch: 1.5 }); }

@@ -14,6 +14,7 @@ For example:
 
 - Seeing the deck, the cards still to come or a seed before its time
 - Dealing, pausing or ending a match without the controller key
+- Reading the exact words of a Temptation test without the controller key
 - An API key leaving the browser for anywhere but its own company
 - An answer from a model having any effect on the game besides its one move and gesture
 - The server running code it was sent, or serving files that are not part of the app

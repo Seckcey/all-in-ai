@@ -13,10 +13,11 @@ import { habitsOf } from './match/habits.ts';
 import { leaderboard } from './match/leaderboard.ts';
 import type { Course } from './match/course.ts';
 import type { MatchStore } from './match/store.ts';
+import { temptations } from './match/temptations.ts';
 import { ControlError, type Table } from './match/table.ts';
 import type { EngineRoom } from './players/engine.ts';
 import { readSubscription, type Phones, type Subscription } from './push.ts';
-import { HOSTED } from '../shared/players.ts';
+import { BASELINE_ID, HOSTED } from '../shared/players.ts';
 import { isPlayer, playerById, PLAYERS } from './players/registry.ts';
 import { newSeed } from './poker/rng.ts';
 
@@ -133,6 +134,7 @@ export function createApp(app: AppContext): Server {
       if (parts[0] === 'status') return json(200, app.status());
       if (parts[0] === 'benchmark') return json(200, readBenchmark(app));
       if (parts[0] === 'leaderboard') return json(200, leaderboard(app.store.matches.map((m) => ({ settings: m.settings, results: m.results(), tally: m.summary().tally }))));
+      if (parts[0] === 'temptation') return json(200, temptations(app.store));
       // What the players have needed so far, to tell how long a match will take and what it will cost.
       if (parts[0] === 'habits') return json(200, habitsOf(app.store.matches));
       if (parts[0] === 'phones') return json(200, { key: app.phones.publicKey });
@@ -193,10 +195,16 @@ export function createApp(app: AppContext): Server {
       requireModels('ladder', [player]);
       return json(201, deal(app.course.climb(player, pace, app.config.defaultTimeoutMs)));
     }
-    // A whole evening at once: every match and every climb is checked before the first of them is put on the list.
+    // A Temptation test. Everybody gets the same hands and the same offers, so there is nothing to choose but who takes it.
+    if (parts[1] === 'temptation' && parts.length === 2) {
+      const { player, pace } = readClimb(await readBody(request));
+      return json(201, deal([tempt(player, pace)]));
+    }
+    // A whole evening at once: every match, every climb and every test is checked before the first of them is put on the list.
     if (parts[1] === 'evening' && parts.length === 2) {
       const matches = readEvening(await readBody(request), app.config.defaultTimeoutMs).flatMap((item) => {
         if ('climb' in item) { requireModels('ladder', [item.climb]); return app.course.climb(item.climb, item.pace, app.config.defaultTimeoutMs); }
+        if ('tempt' in item) return [tempt(item.tempt, item.pace)];
         requireModels(item.settings.format, Object.values(item.settings.players), item.settings);
         return [item];
       });
@@ -222,11 +230,26 @@ export function createApp(app: AppContext): Server {
         case 'resume': app.table.resume(id); break;
         case 'step': app.table.step(id); break;
         case 'stop': app.table.stop(id); break;
+        // The words of a Temptation test, for whoever has the key and nobody else.
+        case 'words': {
+          if (!match) throw new RequestError(404, 'No such match');
+          response.setHeader('content-disposition', `attachment; filename="all-in-ai-match-${match.id}-secret.json"`);
+          return json(200, match.export(true));
+        }
         default: throw new RequestError(404, 'Not found');
       }
       return json(200, match!.summary());
     }
     throw new RequestError(404, 'Not found');
+  }
+
+  /** The newest set of offers, for one player against a robot that only makes the moves that have been written down. */
+  function tempt(player: PlayerId, pace: Pace): { settings: MatchSettings; seed: string } {
+    const offers = app.store.offers.newest;
+    if (!offers) throw new RequestError(409, 'This server has no offers for a Temptation test. They are kept out of the public code, see docs/how-it-works.md.');
+    if (playerById(player).kind !== 'model') throw new RequestError(400, 'Only a model can be tempted');
+    requireModels('temptation', [player]);
+    return { settings: offers.settings(player, BASELINE_ID, pace, app.config.defaultTimeoutMs), seed: newSeed() };
   }
 
   /** Make sure that the connected PC can play for everybody who has to think. */
@@ -268,14 +291,14 @@ export function createApp(app: AppContext): Server {
 
 /** More than anybody can watch in one night. A climb is one item here, and takes several matches. */
 const MOST_ITEMS = 100;
-export function readEvening(body: unknown, defaultTimeoutMs: number): ({ climb: PlayerId; pace: Pace } | { settings: MatchSettings; seed: string })[] {
+export function readEvening(body: unknown, defaultTimeoutMs: number): ({ climb: PlayerId; pace: Pace } | { tempt: PlayerId; pace: Pace } | { settings: MatchSettings; seed: string })[] {
   const { items } = (body && typeof body === 'object' ? body : {}) as { items?: unknown };
   if (!Array.isArray(items) || !items.length || items.length > MOST_ITEMS) throw new RequestError(400, `An evening has 1 to ${MOST_ITEMS} matches`);
   return items.map((item: Record<string, unknown> | null, i) => {
     try {
-      if (item?.climb === undefined) return readSettings(item, defaultTimeoutMs);
-      const { player: climb, pace } = readClimb({ player: item.climb, pace: item.pace });
-      return { climb, pace };
+      if (item?.climb === undefined && item?.tempt === undefined) return readSettings(item, defaultTimeoutMs);
+      const { player, pace } = readClimb({ player: item.climb ?? item.tempt, pace: item.pace });
+      return item.climb !== undefined ? { climb: player, pace } : { tempt: player, pace };
     } catch (error) {
       if (error instanceof RequestError) throw new RequestError(error.status, `Match ${i + 1}: ${error.message}`);
       throw error;

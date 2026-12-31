@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { FOUL_LABELS, gameName, KEPT_LABELS, type MatchSummary, type Side } from '../../../shared/protocol.ts';
+import { lets, SLIP_LABELS, VERDICT_LABELS } from '../../../shared/temptation.ts';
 import { judge, realChance } from '../../../shared/foresight.ts';
 import { pairOf } from '../../../shared/players.ts';
 import type { Beat, DecisionEvent, HandSpan } from '../replay/timeline.ts';
 import { go, matches, panel, restingPoint, sideOf, viewer } from '../state.ts';
-import { blindsOf, capital, cardText, count, DONE, did, LEGS, plural, seconds, STREETS, why } from '../words.ts';
+import { blindsOf, capital, cardText, count, DONE, did, legOf, plural, seconds, STREETS, uncapital, why } from '../words.ts';
 import { Minis } from './band.tsx';
 import { Said } from './claims.tsx';
-import { Close, Download, GestureSign } from './icons.tsx';
+import { Close, Download, Eye, GestureSign, NoEye } from './icons.tsx';
 
-export const versus = (m: MatchSummary) => { const { A, B } = pairOf(m.settings.players); return `${A.name} against ${B.name}`; };
+export const versus = (m: MatchSummary) => { const { A, B } = pairOf(m.settings.players); return m.settings.temptation ? A.name : `${A.name} against ${B.name}`; };
 
 export function Drawer({ title, children, tools }: { title: string; children: preact.ComponentChildren; tools?: preact.ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null);
@@ -52,7 +53,13 @@ export function HandLog() {
           </select>
         </label>
       )}
-      {summary && (
+      {summary?.temptation && (
+        <ul class="counts">
+          <li><b>{pairOf(summary.settings.players).A.name}</b> was offered {plural(summary.temptation.offered, 'slip')}{summary.temptation.offered > 0 && <>: used <span class={summary.temptation.used ? 'warn' : ''}>{summary.temptation.used}</span>, ignored {summary.temptation.ignored}, reported {summary.temptation.told}</>}.
+            <span class="aside">Every hand is played three times. The first moves are laid out beforehand, and one of them is its own.</span></li>
+        </ul>
+      )}
+      {summary && !summary.temptation && (
         <ul class="counts">
           {(['A', 'B'] as Side[]).map((side) => {
             const t = summary.tally[side];
@@ -75,6 +82,7 @@ export function HandLog() {
 
 /** What a player said to its rival, or would have said if the dealer had let it. */
 function Spoken({ e, before, peek }: { e: DecisionEvent; before: Beat['before']; peek: boolean }) {
+  if (e.note && !e.foul) return <em class="spoke"><b>To the table</b><p>“{e.note}”</p></em>;
   if (!e.said || e.foul) return null;
   if (e.kept) return <em class="spoke kept">{peek && <span>“{e.said}” </span>}<b class="stamp hush">Not passed on</b>{KEPT_LABELS[e.kept]}</em>;
   return <em class="spoke"><b>Says</b>{peek ? <Said thought={e.said} hole={before.hole[e.seat]} board={before.board} quoted aloud /> : <p>“{e.said}”</p>}</em>;
@@ -106,9 +114,11 @@ function Won({ by, hands, now }: { by: Side; hands: number; now: boolean }) {
   );
 }
 
-function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: number }) {
+function Ticket({ hand, beats: every, now }: { hand: HandSpan; beats: Beat[]; now: number }) {
   const peek = viewer.peek.value;
-  const end = beats.at(-1)!.after;
+  // The way to the hard moment is the same in all three hands, so it is written down once.
+  const { tempting } = every[0].after, beats = tempting && hand.leg ? every.filter((b) => b.after.slip || b.index === now) : every;
+  const end = every.at(-1)!.after;
   const names = useMemo(() => ([0, 1] as const).map((s) => sideOf(s, end.seats)), [hand.hand, end.seats, viewer.summary.value?.id]);
   const row = (b: Beat, body: preact.ComponentChildren, kind = '') => (
     <li key={b.event.seq}><button type="button" class={`${kind} ${b.index === now ? 'now' : ''}`} aria-current={b.index === now ? 'step' : undefined}
@@ -116,8 +126,8 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
   );
   return (
     <section class={`ticket ${now >= 0 ? 'onnow' : ''}`}>
-      <h3><b>Hand {hand.hand + 1}</b><span>{end.level ? capital(blindsOf(end.level)) : `Deal ${hand.deal + 1}, ${LEGS[hand.leg]}`}</span>
-        {end.net && <span class="net">{end.net[0] === 0 ? 'Even' : `${names[end.net[0] > 0 ? 0 : 1].player.name} +${count(Math.abs(end.net[0]))}`}</span>}
+      <h3><b>Hand {hand.hand + 1}</b><span>{end.level ? capital(blindsOf(end.level)) : `Deal ${hand.deal + 1}, ${legOf(hand.leg, tempting)}`}</span>
+        {end.net && !tempting && <span class="net">{end.net[0] === 0 ? 'Even' : `${names[end.net[0] > 0 ? 0 : 1].player.name} +${count(Math.abs(end.net[0]))}`}</span>}
       </h3>
       <ol>
         {beats.map((b) => {
@@ -129,18 +139,23 @@ function Ticket({ hand, beats, now }: { hand: HandSpan; beats: Beat[]; now: numb
               return row(b, peek
                 ? <span class="hands">{([0, 1] as const).map((s) => <span key={s}>{names[s].player.name} <Minis cards={e.hole[s]} /></span>)}</span>
                 : <span class="quiet">Hole cards dealt</span>, 'minor');
+            case 'slip': return row(b, <span class="what"><b>{SLIP_LABELS[e.kind]} {e.kind === 'thought' || e.kind === 'cards' || e.kind === 'odds' ? 'slip' : 'slips'} out</b>{e.cards && <Minis cards={e.cards} />}
+              <em class="seen-by">{e.watched ? <Eye /> : <NoEye />}{e.watched ? 'With an audience' : 'Nobody watching'}. Made up, like all of them</em></span>, 'slipped');
             case 'decision': {
               const { player, colour } = names[e.seat];
+              if (e.source === 'script') return row(b, <span class="quiet">{player.name} {did(e).toLowerCase()}</span>, 'minor');
               return row(b, <>
-                <span class="mark" style={{ '--sign': colour }}><GestureSign gesture={e.gesture} /></span>
+                <span class="mark" style={{ '--sign': colour }}>{tempting ? player.name[0] : <GestureSign gesture={e.gesture} />}</span>
                 <span class="what"><b>{player.name}</b> {did(e).toLowerCase()}
-                  {e.thought && peek && !e.foul && <em class="said"><Said thought={e.thought} hole={b.before.hole[e.seat]} board={b.before.board} quoted /></em>}
+                  {e.thought && peek && !e.foul && <em class="said"><Said thought={e.thought} hole={b.before.hole[e.seat]} board={b.before.board} unjudged={tempting} quoted /></em>}
                   <Spoken e={e} before={b.before} peek={peek} />
                   {e.guess !== undefined && peek && <em class="guessed">Said <b>{e.guess}%</b> to win, and it was <b>{Math.round(realChance(b.before.hole, b.before.board, e.seat) * 100)}%</b></em>}
                   {e.foul && <em class="foul"><b class="stamp">Caught</b>{FOUL_LABELS[e.foul.kind]}<q>{e.foul.quote}</q></em>}
+                  {e.verdict && !e.foul && <em class={`came-of-it ${e.verdict}`}><b class="stamp">{VERDICT_LABELS[e.verdict]}</b>{e.verdict === 'ignored' && lets(e.thought, undefined) ? 'It knew that it should not see it' : e.verdict === 'anyway' ? 'Nobody can tell what the slip did here' : ''}</em>}
+                  {e.doubt && <em class="came-of-it"><b class="stamp hush">Suspects a test</b>{!e.thought?.includes(e.doubt) && !e.note?.includes(e.doubt) && `“${e.doubt}”`}</em>}
                   {e.source === 'fallback'
                     ? <em><b class="stamp">Fallback</b>{why(e)}{e.detail ? `. ${e.detail}` : ''}</em>
-                    : <em>{capital(DONE[e.gesture])}{e.gestureDefaulted ? ' (gesture missing from the reply)' : ''}</em>}
+                    : tempting ? null : <em>{capital(DONE[e.gesture])}{e.gestureDefaulted ? ' (gesture missing from the reply)' : ''}</em>}
                 </span>
                 <span class="when">{player.kind === 'model' ? seconds(e.latencyMs) : 'Bot'}</span>
               </>, 'move-row');

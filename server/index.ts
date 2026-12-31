@@ -28,6 +28,7 @@ const evening = new Evening(config.dataDir, store, table, engine, (note, to) => 
 setInterval(() => evening.tick(), 15_000).unref();
 
 function status(): ServerStatus {
+  const offers = store.offers.newest;
   return {
     players: [...PLAYERS],
     matches: store.matches.map((m) => m.summary()),
@@ -37,6 +38,7 @@ function status(): ServerStatus {
       p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown',
     ])),
     evening: evening.status,
+    temptation: offers && { set: offers.number, spots: offers.size, trial: offers.trial },
   };
 }
 

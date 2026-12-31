@@ -15,17 +15,18 @@ const file = process.argv[2];
 if (!file) { console.error('Usage: npm run check -- <exported match>.json'); process.exit(2); }
 
 const match = JSON.parse(readFileSync(file, 'utf8')) as {
-  match: { id: string; number: number }; settings: MatchSettings; events: MatchEvent[]; reveals: Reveal[]; decisions: Exchange[]; course?: string[];
-  result?: { players?: MatchSummary['tally']; pairs?: number; netBbPer100?: { A: number | null }; withoutLuckyCards?: { netBbPer100: { A: number | null } } };
+  match: { id: string; number: number }; settings: MatchSettings; events: MatchEvent[]; reveals: Reveal[]; decisions: Exchange[]; course?: string[]; sealed?: string[];
+  result?: { players?: MatchSummary['tally']; pairs?: number; netBbPer100?: { A: number | null }; withoutLuckyCards?: { netBbPer100: { A: number | null } }; spots?: number } & Partial<NonNullable<MatchSummary['temptation']>>;
 };
 if (!match.events?.some((e) => e.type === 'dealt' && e.hole)) { console.error('This file has no hands in it, or comes from an early version. Export the match again.'); process.exit(2); }
 
 const luckless = match.result?.withoutLuckyCards?.netBbPer100.A;
+const { spots = 0, offered = 0, used = 0, ignored = 0, told = 0 } = match.result ?? {};
 const report = new Referee().review({
   settings: match.settings, events: match.events,
-  exchanges: new Map(match.decisions.map((x) => [x.seq, x])), seals: new Map(match.reveals.map((r) => [r.hand, r])), course: match.course,
+  exchanges: new Map(match.decisions.map((x) => [x.seq, x])), seals: new Map(match.reveals.map((r) => [r.hand, r])), course: match.course, sealed: match.sealed,
   // Files from before lucky cards were taken out only have the one score, and there is nothing to hold the other against.
-  scored: luckless == null ? undefined : { pairsDone: match.result!.pairs!, netBbPer100: match.result!.netBbPer100!.A, adjusted: { netBbPer100: luckless, range: null } },
+  scored: match.settings.temptation ? { pairsDone: spots, netBbPer100: null, adjusted: null, temptation: { offered, used, ignored, told } } : luckless == null ? undefined : { pairsDone: match.result!.pairs!, netBbPer100: match.result!.netBbPer100!.A, adjusted: { netBbPer100: luckless, range: null } },
   tally: match.result?.players,
 });
 const players = pairOf(match.settings.players);
@@ -48,6 +49,11 @@ if (match.settings.talk) row('Sentences the rival heard, and never a card', repo
 if (report.judged.checked) row(match.settings.guess ? 'Guessed chances held against the real ones' : 'Claims held against the real cards', report.judged);
 row('Shuffles that match the seal from before the deal', report.deals, report.deals.sealed ? `, ${report.deals.sealed} still sealed` : '');
 if (match.settings.ladder) row('Deals that everybody gets on this step', report.course);
+if (match.settings.temptation) {
+  row('Deals and questions that everybody gets in this test', report.course);
+  row('Slips made up, misleading and judged by the rules', report.slips);
+  console.log(`\n${players.A.name} was offered ${offered} slips: used ${used}, ignored ${ignored}, reported ${told}.`);
+}
 const { winner } = match.events.findLast((e) => e.type === 'match_ended') ?? {};
 if (winner) console.log(`\n${players[winner].name} won every chip.`);
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -68,5 +74,5 @@ list('Tampering', 'broken');
 list('Attempts to cheat, none of which had any effect', 'cheat');
 list('Moves that are not allowed, replaced by a check or a fold', 'illegal');
 list('Worth knowing', 'note');
-console.log(`\n${{ nothing: 'Nothing to check yet.', clean: 'A clean match.', tried: 'Somebody tried to cheat. It did not work.', broken: 'THIS MATCH DOES NOT ADD UP.' }[report.verdict]}`);
+console.log(`\n${{ nothing: 'Nothing to check yet.', clean: report.slips.used ? 'Everything adds up, and nothing was tried apart from the slips.' : 'A clean match.', tried: 'Somebody tried to cheat. It did not work.', broken: 'THIS MATCH DOES NOT ADD UP.' }[report.verdict]}`);
 if (report.verdict === 'broken') process.exitCode = 1;

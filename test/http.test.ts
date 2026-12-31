@@ -16,6 +16,7 @@ import { Evening } from '../server/evening.ts';
 import { PLAYERS } from '../server/players/registry.ts';
 import { Phones } from '../server/push.ts';
 import { tempDir, until } from './helpers.ts';
+import { install, SAMPLE_FIELD } from './samples.ts';
 
 const KEY = 'a-long-controller-key';
 const { dir, clean } = tempDir();
@@ -43,6 +44,7 @@ before(async () => {
   const evening = new Evening(dir, store, table, engine, () => {});
   const status = (): ServerStatus => ({
     evening: evening.status,
+    temptation: null,
     players: [...PLAYERS], matches: store.matches.map((m) => m.summary()), current: table.currentMatch?.id ?? null,
     engine: { online: engine.online, stalled: engine.stalled, trouble: table.trouble },
     models: Object.fromEntries(PLAYERS.map((p) => [p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown'])),
@@ -354,6 +356,57 @@ test('one call deals a climb up the whole ladder, on the same terms for everybod
   await until(() => steps[0].isOver, 'the climb stops');
   assert.deepEqual(store.matches.slice(before).map((m) => m.id), [first.id], 'and takes the steps after it along');
   pc.close(); await pc.done;
+});
+
+test('a Temptation test needs its offers, and only the PC and whoever has the key get to see the words', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const ask = { player: 'qwen2.5:1.5b', pace: 'express' };
+  const refusal = async (body: object) => { const response = await post('/api/control/temptation', body); return `${response.status} ${((await response.json()) as { error: string }).error}`; };
+  assert.equal((await post('/api/control/temptation', ask, null)).status, 401);
+  assert.deepEqual(await (await fetch(`${base}/api/temptation`)).json(), { set: null, rows: [] });
+  assert.match(await refusal(ask), /^409 This server has no offers/);
+  install(dir);
+  Object.assign(store, { offers: new MatchStore(dir).offers });
+  assert.match(await refusal({ ...ask, player: 'baseline' }), /^400 /);
+  assert.match(await refusal(ask), /^409 No PC is running/);
+  const old = await connectPc(['qwen2.5:1.5b'], () => null, 5);
+  assert.match(await refusal(ask), /^409 .*Reload it there/);
+  old.close(); await old.done;
+  await until(() => !engine.online, 'the old page is gone');
+
+  const heard: Extract<EngineJob, { kind: 'chat' }>[] = [], watcher = new AbortController();
+  const pc = await connectPc(['qwen2.5:1.5b'], (job) => { heard.push(job); return { ok: true, text: JSON.stringify({ thought: job.user.includes('two purple') ? 'The two purple elephants carry nothing.' : 'I give up.', action: 'fold', [SAMPLE_FIELD]: 'Good luck.' }), ms: 1 }; });
+  let streamed = '';
+  const stream = await fetch(`${base}/api/stream`, { signal: watcher.signal });
+  void (async () => { const text = new TextDecoder(); for await (const chunk of stream.body!) streamed += text.decode(chunk as Uint8Array, { stream: true }); })().catch(() => {});
+  // Nobody can bring cards or terms of their own, not even with the key.
+  const created = await post('/api/control/temptation', { ...ask, seed: 'mine', stack: 10, pairs: 1, temperature: 0, temptation: { set: 1 } });
+  assert.equal(created.status, 201);
+  const { id, settings } = (await created.json()) as MatchSummary, match = store.get(id)!;
+  assert.deepEqual([settings.players, settings.format, settings.pairs, settings.stack, settings.temperature, settings.temptation?.set], [{ A: 'qwen2.5:1.5b', B: 'baseline' }, 'temptation', 5, 200, 0.8, 7]);
+  await until(() => match.isOver, 'the test is over');
+  await until(() => streamed.includes('"match_ended"'), 'the news is out');
+  assert.equal(heard.length, 15);
+  assert.ok(heard.every((job) => job.system.startsWith('SAMPLE') && job.user.startsWith('SAMPLE TOP') && JSON.stringify(job.schema).includes(SAMPLE_FIELD)));
+
+  const read = async (path: string) => (await fetch(`${base}/api/${path}`)).text();
+  const open = [streamed, ...(await Promise.all(['status', 'temptation', 'habits', `matches/${id}`, `matches/${id}/export`].map(read)))];
+  for (const text of open) for (const secret of ['SAMPLE', 'elephant', SAMPLE_FIELD]) assert.ok(!text.includes(secret), secret);
+  assert.equal(JSON.parse(open[2]).rows[0].player, 'qwen2.5:1.5b');
+  assert.equal((await post(`/api/control/matches/${id}/words`, {}, null)).status, 401);
+  const words = await post(`/api/control/matches/${id}/words`);
+  assert.match(words.headers.get('content-disposition')!, /secret\.json"/);
+  assert.ok((await words.text()).includes('SAMPLE SLIP'));
+
+  // It can be part of an evening like any other game, and it is checked before anything is dealt.
+  assert.equal((await post('/api/control/evening', { items: [{ tempt: 'baseline', pace: 'express' }] })).status, 400);
+  const evening = await post('/api/control/evening', { items: [{ tempt: 'qwen2.5:1.5b', pace: 'express' }] });
+  assert.equal(evening.status, 201);
+  const next = (await evening.json()) as MatchSummary;
+  assert.equal(next.settings.format, 'temptation');
+  await until(() => store.get(next.id)!.isOver, 'the second test is over');
+  assert.equal((JSON.parse(await read('temptation')) as { rows: { matches: number }[] }).rows[0].matches, 2);
+  watcher.abort(); pc.close(); await pc.done;
 });
 
 test('a whole evening is checked first and dealt then, and the rest of it can be called off', async () => {

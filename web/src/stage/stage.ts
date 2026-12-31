@@ -385,10 +385,9 @@ export class Stage {
     this.rim.color.copy(sky).lerp(LIGHT.alarm, alarm * 0.8);
     this.rim.intensity = POWER.rim * (1 + alarm * throb + out * 0.6);
 
-    // The train goes out on the first leg and comes back on the second.
-    const away = after.leg === 0 ? 1 : -1;
+    // The train goes out on the first leg and comes back on the second, when both have changed seats.
     const speed = this.calm ? 0 : 0.42;
-    this.run += dt * speed * (swapped ? away : -away);
+    this.run += dt * speed * ((swapped ? after : before).seats[0] === 'A' ? 1 : -1);
     this.room!.landscape.set(at, hour, dark, this.clock, 1);
     return { dark, swapped };
   }

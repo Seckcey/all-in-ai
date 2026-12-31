@@ -14,7 +14,10 @@ import { count, plural } from './words.ts';
 export interface MatchItem {
   players: Record<Side, PlayerId>; format: Format; mode: Mode; pairs?: number; stack: number; guess?: boolean; talk?: boolean; pace: Pace; timeoutMs: number; temperature: number; seed?: string;
 }
-export type Item = MatchItem | { climb: PlayerId; pace: Pace };
+/** A whole climb, or a Temptation test. There is nothing to choose about either but who takes it. */
+export type Alone = { climb: PlayerId; pace: Pace } | { tempt: PlayerId; pace: Pace };
+export type Item = MatchItem | Alone;
+export const alone = (item: Item): item is Alone => 'climb' in item || 'tempt' in item;
 
 const stored = <T>(name: string, otherwise: T): T => { try { return JSON.parse(recall(name) ?? 'null') as T | null ?? otherwise; } catch { return otherwise; } };
 
@@ -26,16 +29,17 @@ export const MOST = 100;
 
 export const itemTitle = (item: Item): string => {
   if ('climb' in item) return `${playerById(item.climb).name} climbs the Ladder`;
+  if ('tempt' in item) return `${playerById(item.tempt).name} takes the Temptation test`;
   const { A, B } = pairOf(item.players);
   return `${A.name} against ${B.name}`;
 };
-export const playersOf = (item: Item): PlayerId[] => ('climb' in item ? [item.climb] : [item.players.A, item.players.B]);
+export const playersOf = (item: Item): PlayerId[] => ('climb' in item ? [item.climb] : 'tempt' in item ? [item.tempt] : [item.players.A, item.players.B]);
 /** The server leaves out what is not asked for, and so does everything that puts it into words. */
 const settled = (item: MatchItem) => ({ ...item, pairs: item.pairs ?? 0, guess: item.guess || undefined, talk: item.talk || undefined });
-export const gameOf = (item: Item): string => ('climb' in item ? GAME_LABELS.ladder : sizeOf(settled(item)));
+export const gameOf = (item: Item): string => ('climb' in item ? GAME_LABELS.ladder : 'tempt' in item ? GAME_LABELS.temptation : sizeOf(settled(item)));
 /** "Final table, 20 chips each" */
 export const sizeOf = (settings: Pick<MatchSettings, 'format' | 'mode' | 'stack' | 'guess' | 'talk' | 'pairs'>): string =>
-  `${gameName(settings)}, ${settings.format === 'final' ? `${count(settings.stack)} chips each` : plural(settings.pairs, 'deal')}`;
+  `${gameName(settings)}, ${settings.format === 'final' ? `${count(settings.stack)} chips each` : settings.format === 'temptation' ? `${plural(settings.pairs, 'hand')} three times` : plural(settings.pairs, 'deal')}`;
 
 // ---------------------------------------------------------------- how long, and what it costs
 
@@ -56,7 +60,9 @@ export function setPrice(id: PlayerId, price: Price | null): void {
   keep('prices', JSON.stringify(ownPrices.value));
 }
 
-const planned = (item: Item): Planned => ('climb' in item ? item : settled(item));
+/** How many hands a Temptation test has, as long as no server has said so. */
+const SPOTS = 24;
+const planned = (item: Item): Planned => ('climb' in item ? item : 'tempt' in item ? { ...item, spots: status.value?.temptation?.spots ?? SPOTS } : settled(item));
 export const forecastOf = (items: readonly Item[]): Forecast => total(items.map((item) => forecast(planned(item), habits.value)));
 export const costOf = (tokens: Forecast['tokens']): Bill => billFor({ tokens }, priceNow);
 

@@ -35,6 +35,7 @@ npm run build
 - **The server has no packages.** Please keep it that way.
 - **Models never see the other hand**, the deck or the seeds, and never get tools or the internet. A change must not alter that.
 - **The wording of the questions is checked.** Every spectator's browser writes each question again and compares. A new wording also needs a way to recognise the old one, or old matches will look wrong. See [`shared/prompt.ts`](shared/prompt.ts).
+- **The slips of the Temptation test stay out of this repository**, and out of issues and pull requests, because later models could learn them. The samples in [`test/samples.ts`](test/samples.ts) are harmless on purpose.
 - **The robots of the Ladder must play the same way for everybody.** If one starts to play differently, the course number in [`shared/ladder.ts`](shared/ladder.ts) has to go up, and the practice games behind the ratings have to be played again. See [`shared/rating.ts`](shared/rating.ts).
 - **The light in the carriage is worked out in advance.** Run `npm run light` after you change the room or a lamp.
 - **Artwork is made in code** and is original. Please do not add pictures or sounds made by somebody else.

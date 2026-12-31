@@ -3,7 +3,7 @@ import { gameName, type MatchSettings } from '../../../shared/protocol.ts';
 import { toggleCommentator } from '../commentator.ts';
 import { toggleSound, toggleVoices } from '../sound/sound.ts';
 import { go, link, outdated, page, panel, status, viewer, type Page, type Panel } from '../state.ts';
-import { blindsOf, LEGS } from '../words.ts';
+import { blindsOf, legOf } from '../words.ts';
 import { Band } from './band.tsx';
 import { BenchmarkPage } from './benchmark.tsx';
 import { Controls } from './controls.tsx';
@@ -12,6 +12,7 @@ import { Chart, Lever, Log, Shield, Table } from './icons.tsx';
 import { LadderPage } from './ladder.tsx';
 import { LeaderboardPage } from './leaderboard.tsx';
 import { HandLog } from './log.tsx';
+import { TemptationPage } from './temptation.tsx';
 import { Tonight, TonightDoor } from './tonight.tsx';
 import { CarriageWindow } from './window.tsx';
 
@@ -41,7 +42,7 @@ function Service() {
       {outdated.value && link.value !== 'lost' && <button type="button" class="warned fresh" onClick={() => location.reload()}><i class="lamp ok" />Reload for the new version</button>}
       {viewer.failed.value && <span>{viewer.failed.value}</span>}
       {summary && <><b>Match {summary.number}</b><Playing settings={summary.settings} /></>}
-      {summary && table.hand >= 0 && <span>{table.level ? `Hand ${table.hand + 1}, ${blindsOf(table.level)}` : <>Deal {table.deal + 1} of {summary.settings.pairs}<span class="leg">, {LEGS[table.leg]}</span></>}</span>}
+      {summary && table.hand >= 0 && <span>{table.level ? `Hand ${table.hand + 1}, ${blindsOf(table.level)}` : <>Deal {table.deal + 1}<span class={table.tempting ? 'roomy' : ''}> of {summary.settings.pairs}</span><span class="leg">, {legOf(table.leg, table.tempting)}</span></>}</span>}
     </p>
   );
 }
@@ -89,7 +90,7 @@ export function App() {
       </header>
       {/* The table stays put behind the benchmark, so coming back to it is instant. */}
       <CarriageWindow />
-      {showing === 'table' ? <Band /> : showing === 'leaderboard' ? <LeaderboardPage /> : showing === 'ladder' ? <LadderPage /> : <BenchmarkPage />}
+      {showing === 'table' ? <Band /> : showing === 'leaderboard' ? <LeaderboardPage /> : showing === 'ladder' ? <LadderPage /> : showing === 'temptation' ? <TemptationPage /> : <BenchmarkPage />}
       <nav class="tabbar" aria-label="Main"><Doors /></nav>
     </div>
     {panel.value === 'log' && <HandLog />}

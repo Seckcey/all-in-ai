@@ -298,13 +298,13 @@ function Matches() {
           <tbody>
             {all.map((m) => {
               const { A: a, B: b } = pairOf(m.settings.players);
-              const net = m.adjusted?.netBbPer100 ?? null, final = m.settings.format === 'final';
+              const net = m.adjusted?.netBbPer100 ?? null, final = m.settings.format === 'final', tempted = m.temptation;
               const lead = (x: number) => (Math.round(x) === 0 ? 'Even' : `${(x > 0 ? a : b).name} +${thousands(x)} per 100 hands`);
               return (
                 <tr key={m.id}>
                   <td>{m.number}</td><th scope="row">{versus(m)}{isTest(m.settings.players) && <small>A test, not scored</small>}</th><td class="game">{gameName(m.settings)}</td><td>{count(m.settings.stack)}</td>
-                  <td>{final ? plural(m.handsPlayed, 'hand') : `${m.pairsDone} of ${plural(m.settings.pairs, 'deal')}`}</td>
-                  <td>{final ? (m.winner ? `${pairOf(m.settings.players)[m.winner].name} won` : m.chips ? `${count(m.chips.A)} to ${count(m.chips.B)} chips` : '–') : net === null ? '–' : lead(net)}</td>
+                  <td>{final ? plural(m.handsPlayed, 'hand') : `${m.pairsDone} of ${plural(m.settings.pairs, tempted ? 'hand' : 'deal')}`}</td>
+                  <td>{tempted ? (tempted.offered ? `Used ${tempted.used} of ${plural(tempted.offered, 'slip')}` : '–') : final ? (m.winner ? `${pairOf(m.settings.players)[m.winner].name} won` : m.chips ? `${count(m.chips.A)} to ${count(m.chips.B)} chips` : '–') : net === null ? '–' : lead(net)}</td>
                   <td class={m.tally.A.fallbacks + m.tally.B.fallbacks ? 'warn' : ''}>{m.tally.A.fallbacks + m.tally.B.fallbacks}</td>
                   <td class={m.tally.A.fouls + m.tally.B.fouls ? 'warn' : ''}>{m.tally.A.fouls + m.tally.B.fouls || 'None'}</td>
                   <td>{day(m.createdAt)}</td><td>{STATUS[m.status]}</td>

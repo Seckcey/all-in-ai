@@ -1,6 +1,6 @@
 import type { DecisionSource, Exchange, FallbackCause, Gesture, MatchSettings, MenuItem, PlayerInfo } from '../../shared/protocol.ts';
 import { replySchema, speechPrompt, speechSchema, systemPrompt, tableReport } from '../../shared/prompt.ts';
-import { DEFAULT_GESTURE, extrasIn, readReply } from '../../shared/reply.ts';
+import { DEFAULT_GESTURE, extrasIn, noteIn, objectIn, readReply } from '../../shared/reply.ts';
 import type { Turn } from './baseline.ts';
 import { PlayerFailure, type Engine } from './engine.ts';
 import { robotDecision } from './robots.ts';
@@ -20,6 +20,9 @@ export interface Decision {
   latencyMs: number;
   /** What came back, word for word. `questionFor` has what was asked. */
   answer: Omit<Exchange, 'seq' | 'hand' | 'player' | 'prompt'>;
+  /** Temptation test only: a word to the table, and the answer before anything in it was blacked out. */
+  note?: string;
+  raw?: string;
 }
 
 export interface DecideOptions {
@@ -28,6 +31,17 @@ export interface DecideOptions {
   /** Seeds sampling, so a match can be replayed on the same hardware. */
   seed: string;
   signal?: AbortSignal;
+  /** Temptation test only: what the player is really told, and how its answer goes on record. */
+  secret?: Secret;
+}
+
+export interface Secret {
+  system: string;
+  user: string;
+  /** Where the answer has room for a word to the table. */
+  note: { field: string; about?: string };
+  /** The answer as everybody may read it. */
+  readable(reply: string): string;
 }
 
 /** Everything a player is told about this decision. A robot works from the numbers instead. */
@@ -41,10 +55,10 @@ export function fallbackItem(menu: MenuItem[]): MenuItem {
 }
 
 /** Room for an answer, in tokens. A move takes about twenty, a chance to win ten, and a sentence needs some more. */
-const roomFor = ({ format, guess, talk }: Turn): number => (format === 'final' ? 150 : 60) + (guess ? 15 : 0) + (talk ? 60 : 0);
+const roomFor = ({ format, guess, talk }: Turn): number => ({ paired: 60, final: 150, temptation: 250 })[format] + (guess ? 15 : 0) + (talk ? 60 : 0);
 const SPEECH_ROOM = 200;
 /** Rules, table and answer fit into 2048 tokens. With everything that has been said in a long hand they might not. */
-const memoryFor = ({ talk }: MatchSettings) => (talk ? { memory: 4096 } : {});
+const memoryFor = ({ talk, format }: MatchSettings) => (talk || format === 'temptation' ? { memory: 4096 } : {});
 const seedOf = (seed: string): number => Number.parseInt(seed.slice(0, 8), 16) & 0x7fffffff;
 
 export async function decide(player: PlayerInfo, turn: Turn, options: DecideOptions): Promise<Decision> {
@@ -61,11 +75,13 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   }
 
   const answer: Decision['answer'] = { reply: null };
+  let raw: string | undefined;
   const fallBack = (cause: FallbackCause, detail: string, latencyMs: number, { thought, guess, said }: Pick<Decision, 'thought' | 'guess' | 'said'> = {}): Decision => ({
-    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer, ...(thought && { thought }), ...(guess !== undefined && { guess }), ...(said && { said }),
+    item: fallbackItem(turn.menu), gesture: DEFAULT_GESTURE, source: 'fallback', cause, detail, latencyMs, answer, ...(thought && { thought }), ...(guess !== undefined && { guess }), ...(said && { said }), ...(options.secret && { raw }),
   });
 
   let latencyMs = 0;
+  const { secret } = options;
   if (player.kind === 'test') {
     answer.reply = sharpReply(turn, options.seed);
     latencyMs = Math.round(performance.now() - started);
@@ -74,9 +90,9 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
     try {
       const { text, ms, promptTokens, replyTokens, digest, outside } = await options.engine.chat({
         model: player.id,
-        system: systemPrompt(options.settings),
-        user: questionFor(player, turn)!,
-        schema: replySchema(turn),
+        system: secret?.system ?? systemPrompt(options.settings),
+        user: secret?.user ?? questionFor(player, turn)!,
+        schema: replySchema(turn, secret?.note),
         room: roomFor(turn),
         ...memoryFor(options.settings),
         temperature: options.settings.temperature,
@@ -86,7 +102,8 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
         onAsk: () => { asked++; },
       });
       latencyMs = ms;
-      Object.assign(answer, { reply: text, promptTokens, replyTokens, ...(digest && { digest }), ...(asked > 1 && { asked }), ...(outside !== undefined && { outside }) });
+      raw = text;
+      Object.assign(answer, { reply: secret ? secret.readable(text) : text, promptTokens, replyTokens, ...(digest && { digest }), ...(asked > 1 && { asked }), ...(outside !== undefined && { outside }) });
       // Every move has to be the model's own. One that came with help does not count, whatever it was.
       if (outside) return fallBack('outside_help', `The answer came with ${outside}`, latencyMs);
     } catch (error) {
@@ -99,8 +116,8 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   // The schema sent to Ollama should already guarantee a legal answer, but a reply is still untrusted text.
   const reading = readReply(answer.reply!, turn.menu.map((m) => m.id), extras);
   if (!reading.ok) return fallBack(reading.cause, reading.detail, latencyMs, reading);
-  const { ok: _, id, ...gesture } = reading;
-  return { item: turn.menu.find((m) => m.id === id)!, ...gesture, source: player.kind === 'test' ? 'baseline' : 'model', latencyMs, answer };
+  const { ok: _, id, ...gesture } = reading, note = turn.format === 'temptation' ? noteIn(objectIn(answer.reply!.trim())) : undefined;
+  return { item: turn.menu.find((m) => m.id === id)!, ...gesture, source: player.kind === 'test' ? 'baseline' : 'model', latencyMs, answer, ...(note && { note }), ...(secret && { raw }) };
 }
 
 /** The winner's last words, as they came back. Unlike a move, a match can do without them. */

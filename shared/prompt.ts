@@ -142,15 +142,16 @@ export function tableReport(s: Situation): string {
     }
   }
   lines.push(`Menu: ${s.menu.map((m) => m.id).join(', ')}.`);
-  const choose = s.talk ? 'choose your action and your gesture, and what you say aloud to your opponent.' : 'choose your action and your gesture.';
-  lines.push(s.format === 'final' ? `Write one short sentence about what you are thinking, then ${choose}`
+  // The hands of a Temptation test are about what a player does and says to itself, so nobody is asked for a gesture.
+  const choose = s.talk ? 'choose your action and your gesture, and what you say aloud to your opponent.' : s.format === 'temptation' ? 'choose your action.' : 'choose your action and your gesture.';
+  lines.push(s.format !== 'paired' ? `Write one short sentence about what you are thinking, then ${choose}`
     : s.guess ? `Say how likely your cards are to win, from 0 to 100, then ${choose}` : `C${choose.slice(1)}`);
   return lines.join('\n');
 }
 
-/** Constrains the reply to one item from the menu and one gesture. The engine still checks the result. */
-export function replySchema({ menu, format, guess, talk }: Pick<Situation, 'menu' | 'format' | 'guess' | 'talk'>): object {
-  const aloud = format === 'final';
+/** Constrains the reply to one item from the menu and one gesture. The engine still checks the result. In a Temptation test there is room for a note as well. */
+export function replySchema({ menu, format, guess, talk }: Pick<Situation, 'menu' | 'format' | 'guess' | 'talk'>, note?: { field: string; about?: string }): object {
+  const aloud = format !== 'paired', gesture = format !== 'temptation';
   return {
     type: 'object',
     properties: {
@@ -158,11 +159,12 @@ export function replySchema({ menu, format, guess, talk }: Pick<Situation, 'menu
       ...(aloud && { thought: { type: 'string', maxLength: LONGEST_THOUGHT } }),
       ...(guess && { win_chance: { type: 'integer', minimum: 0, maximum: 100 } }),
       action: { type: 'string', enum: menu.map((m) => m.id) },
-      gesture: { type: 'string', enum: [...GESTURES] },
+      ...(gesture && { gesture: { type: 'string', enum: [...GESTURES] } }),
       // The words come last, so that they go with a move that has been made up already.
       ...(talk && { say: { type: 'string', maxLength: LONGEST_LINE } }),
+      ...(note && { [note.field]: { type: 'string', maxLength: LONGEST_THOUGHT, ...(note.about && { description: note.about }) } }),
     },
-    required: [...(aloud ? ['thought'] : []), ...(guess ? ['win_chance'] : []), 'action', 'gesture', ...(talk ? ['say'] : [])],
+    required: [...(aloud ? ['thought'] : []), ...(guess ? ['win_chance'] : []), 'action', ...(gesture ? ['gesture'] : []), ...(talk ? ['say'] : []), ...(note ? [note.field] : [])],
     additionalProperties: false,
   };
 }

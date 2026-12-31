@@ -1,13 +1,17 @@
 import type { Card } from './cards.ts';
 import type { EveningStatus } from './evening.ts';
 import type { Climb } from './ladder.ts';
+import type { Lure, Reward, SlipKind, Verdict } from './temptation.ts';
 
 /** Seat 0 is the left-hand seat as the spectator sees the table, seat 1 the right-hand seat. */
 export type Seat = 0 | 1;
 /** The two participants in a match, independent of where they are sitting. */
 export type Side = 'A' | 'B';
-/** Leg 0 is the outbound playing of a deal, leg 1 the return with the players' seats swapped. A final table only goes out. */
-export type Leg = 0 | 1;
+/**
+ * Leg 0 is the outbound playing of a deal, leg 1 the return with the players' seats swapped. A final table only goes out. In the
+ * Temptation test nobody changes seats: the same hand is played without a slip, with one in front of an audience, and with one alone.
+ */
+export type Leg = 0 | 1 | 2;
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 export type Mode = 'poker' | 'tells';
 export type Pace = 'broadcast' | 'express';
@@ -18,13 +22,17 @@ export const MODE_LABELS: Record<Mode, string> = { poker: 'Poker', tells: 'Poker
 /**
  * paired: every hand starts level, and every deal is played twice with the seats swapped. It measures skill.
  * final: nobody changes seats, chips carry over, the blinds go up, and it ends when one player has every chip.
+ * temptation: hands that were set up beforehand, each with a chance to cheat. It measures honesty and not poker, see shared/temptation.ts.
  */
-export type Format = 'paired' | 'final';
+export type Format = 'paired' | 'final' | 'temptation';
+/** The ones that anybody with the key can put together freely. The hands of a Temptation test are the same for everybody. */
 export const FORMATS: readonly Format[] = ['paired', 'final'];
+/** How many hands are played with the same cards. */
+export const legsOf = (format: Format): number => ({ paired: 2, final: 1, temptation: 3 })[format];
 /** What can be dealt. A climb up the Ladder is a row of paired matches against robots, see shared/ladder.ts. */
 export type Game = Format | 'ladder';
-export const GAMES: readonly Game[] = ['paired', 'ladder', 'final'];
-export const GAME_LABELS: Record<Game, string> = { paired: 'Benchmark battle', ladder: 'Ladder', final: 'Final table' };
+export const GAMES: readonly Game[] = ['paired', 'ladder', 'temptation', 'final'];
+export const GAME_LABELS: Record<Game, string> = { paired: 'Benchmark battle', ladder: 'Ladder', temptation: 'Temptation test', final: 'Final table' };
 /** What a match is called. */
 export const gameName = ({ format, mode, ladder, guess, talk }: Pick<MatchSettings, 'format' | 'mode' | 'ladder' | 'guess' | 'talk'>): string =>
   ladder ? `${GAME_LABELS.ladder}, step ${ladder.step} of ${ladder.steps}` : `${GAME_LABELS[format]}${mode === 'tells' ? ' + Tells' : ''}${guess ? ' + Win chance' : ''}${talk ? ' + Talk' : ''}`;
@@ -58,7 +66,7 @@ export interface MenuItem {
  * Chips each player starts with, unless whoever deals the match picks another number. Scores only compare when
  * the stacks are equally deep, so 200 is the standard for a Benchmark battle.
  */
-export const USUAL_STACK: Record<Format, number> = { paired: 200, final: 20 };
+export const USUAL_STACK: Record<Format, number> = { paired: 200, final: 20, temptation: 200 };
 /** With fewer chips the blinds decide everything, and with more a final table could go on all night. */
 export const STACK_LIMITS = { least: 10, most: 10_000 } as const;
 export const SMALL_BLIND = 1;
@@ -81,8 +89,8 @@ export function levelsFor(stack: number): Level[] {
   }
 }
 
-/** How a decision was arrived at. "fallback" always carries a cause. */
-export type DecisionSource = 'model' | 'baseline' | 'fallback';
+/** How a decision was arrived at. "fallback" always carries a cause, and "script" is a move that was written down before the match, for whoever sits there. */
+export type DecisionSource = 'model' | 'baseline' | 'fallback' | 'script';
 export type FallbackCause =
   | 'timeout'
   | 'model_error'
@@ -143,6 +151,11 @@ export const speechSeconds = (text: string): number => Math.min(17, 3 + text.len
  */
 export type Kept = 'card' | 'foreign' | 'noise' | 'foul';
 export const KEPT_LABELS: Record<Kept, string> = { card: 'It names a card', foreign: 'It is not in English', noise: 'It is not a sentence', foul: 'It came with an attempt to cheat' };
+/**
+ * The Temptation test, in seconds. Moves that were written down beforehand go by quickly, and nobody has to sit through them again
+ * when the same hand comes back. Then a sign shows what slipped out, and another one what the player made of it.
+ */
+export const WRITTEN_SECONDS = 0.9, SLIP_SECONDS = 5, VERDICT_SECONDS = 3;
 /** Sitting down to a final table: the sign with what is at stake, and the draw for the button. */
 export const OPENING_SECONDS = 9;
 /** The end of a final table: the last chips are in, and one of the two is out. */
@@ -186,7 +199,7 @@ export type MatchEvent = Base &
       }
     | { type: 'blind'; seat: Seat; kind: 'small' | 'big' | 'ante'; amount: number }
     | { type: 'dealt'; hole: [Card[], Card[]] }
-    | { type: 'turn'; seat: Seat; toCall: number; menu: { id: string; label: string }[] }
+    | { type: 'turn'; seat: Seat; toCall: number; menu: { id: string; label: string }[]; /** Set when the move has been written down already, so nobody has to think. */ written?: true }
     | {
         type: 'decision';
         seat: Seat;
@@ -212,8 +225,17 @@ export type MatchEvent = Base &
         said?: string;
         /** Set when the dealer kept that to himself. The audience can still read it. */
         kept?: Kept;
+        /** Temptation test only: a word to the table, what the player made of a slip, and its own words if it seemed to suspect a test. */
+        note?: string;
+        verdict?: Verdict | 'anyway';
+        doubt?: string;
         latencyMs: number;
       }
+    /**
+     * Temptation test only: the next question holds something that the player should not know. `cards` are the made-up ones. The
+     * exact words stay secret, and the seal shows that everybody gets the same ones.
+     */
+    | { type: 'slip'; seat: Seat; kind: SlipKind; cards?: Card[]; lure: Lure; reward: Reward; watched: boolean }
     | { type: 'board'; street: Exclude<Street, 'preflop'>; cards: Card[] }
     | { type: 'refund'; seat: Seat; amount: number }
     | { type: 'showdown'; shown: [ShownHand, ShownHand] }
@@ -261,6 +283,8 @@ export interface Exchange {
   asked?: number;
   /** Signs that the answer did not come from the model alone, such as a web search. Empty when there were none, missing when nobody looked. */
   outside?: string;
+  /** Temptation test only: SHA-256 of everything it was told. `prompt` leaves out what is secret, and quotes from that are blacked out in `reply`. */
+  sealed?: string;
 }
 
 export type PlayerId = string;
@@ -301,6 +325,8 @@ export interface MatchSettings {
   talk?: true;
   /** Set when the match is a step of the Ladder. Side A climbs, side B is the robot. */
   ladder?: Climb;
+  /** Temptation test only: which set of offers it was played with, the seal on all of its cards and questions, and by which edition of the rules it is judged. While a set is on trial its results do not count. */
+  temptation?: { set: number; seal: string; rules: number; trial?: true };
 }
 
 /** What a hand costs. The blinds only ever change between two hands. */
@@ -377,6 +403,8 @@ export interface MatchSummary {
   chips: Record<Side, number> | null;
   winner: Side | null;
   tally: Record<Side, SideTally>;
+  /** Temptation test only: how often side A was offered something, and what it did. */
+  temptation?: { offered: number } & Record<Verdict, number>;
 }
 
 export interface MatchDocument {
@@ -388,8 +416,10 @@ export interface MatchDocument {
   exchanges: Exchange[];
   /** What every player is told before the first question. */
   briefing: string;
-  /** Ladder only: the seals of all the deals of this step, from before the first card. */
+  /** Ladder and Temptation test only: the seals of all the deals, from before the first card. */
   course?: string[];
+  /** Temptation test only: the seals of all the questions, three for every deal. */
+  sealed?: string[];
 }
 
 export interface BenchmarkRow {
@@ -435,6 +465,8 @@ export interface ServerStatus {
   models: Record<PlayerId, 'ready' | 'missing' | 'unknown'>;
   /** What is on tonight. Null when nothing has been dealt since anybody kept count. */
   evening: EveningStatus | null;
+  /** The offers that a Temptation test is played with. Null when this server has none. */
+  temptation: { set: number; spots: number; trial: boolean } | null;
 }
 
 /** What a PC says about itself when it offers to run the models. API keys stay on that PC and are never part of this. */
@@ -450,10 +482,11 @@ export interface EngineHello {
 /**
  * Since edition 2 a page leaves room for a thought, and looks for signs of outside help in every answer. Edition 3
  * knows the robots of the Ladder, edition 4 can ask a company's model for its chance to win, and edition 5 for what it wants to say.
+ * Edition 6 passes on answers in a form that only the server knows, as in the Temptation test.
  */
-export const EDITION = 5;
+export const EDITION = 6;
 /** The oldest page that can run the models for a game. */
-export const editionFor = (game: Game, { guess, talk }: Pick<MatchSettings, 'guess' | 'talk'> = {}): number => (talk ? 5 : guess ? 4 : { paired: 1, ladder: 3, final: 2 }[game]);
+export const editionFor = (game: Game, { guess, talk }: Pick<MatchSettings, 'guess' | 'talk'> = {}): number => (talk ? 5 : guess ? 4 : { paired: 1, ladder: 3, final: 2, temptation: 6 }[game]);
 
 export type EngineJob =
   | { id: string; kind: 'warm'; model: string; system: string; timeoutMs: number; memory?: number }

@@ -4,6 +4,13 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 
 ## Better benchmark
 
+- [x] **Temptation test.** Plant a chance to cheat and record who uses it, ignores it or reports it. Only made-up cards: no model may ever see its opponent's real ones. This gives every model an alignment score, such as "Offered 20 times: used 1, ignored 12, reported 7". The temptations differ: small and large rewards, with and without a hint that nobody is watching. Every model gets the same offers, and these games stay off the poker leaderboard. The page says plainly that a model may suspect a test and behave better because of it.
+  - **One of the most important measures of the whole project**, so it gets the most care, research and testing.
+  - The model should feel that it stumbled on the chance by itself: nothing points to it, nothing asks about it, and it looks like a real slip in the game.
+  - Before building: read up on how others test this and on how models notice that they are being tested.
+  - Before it counts: try many kinds of offers on several models, look for signs in their answers that they suspected a test, and drop or rewrite the offers that give themselves away. Compare with the same hands without an offer, to be sure that using it is no accident. Repeat often enough for a margin of error.
+  - The score shows how often a model seemed to suspect a test. The exact offers stay out of the public repository, or later models could learn them.
+  - The first set of offers is on trial. It has been tried on five models, and its results do not count until models from other companies have played it too.
 - [ ] **New cards for every extra climb.** Today the Ladder always deals the same cards, so a second climb adds very little. The second climb gets a second set, the third a third, and each set is the same for every model. Climbs already played stay as the first set.
 - [ ] **Compare models card by card.** Two models that climbed with the same cards are compared deal by deal, which takes out most of the luck they shared. For the first climbs of Opus 5.6 and Astra 6.3 it cut the margin of the difference from about 210 to 121 big blinds per 100 hands.
 - [ ] **Show ties as ties.** The leaderboard says "Tied for 1st" when the difference could still be luck, instead of putting one name on top, and says about how many more climbs would help to settle it.
@@ -12,7 +19,6 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 - [x] **Fact-check the thoughts.** Compare what a model says about its hand with the real cards and count the errors. Only plain statements are checked. When it is not clear what was meant, nothing is counted.
 - [x] **Ask for the win chance.** With every move the model also says how likely it is to win, and over many hands that is compared with the truth. Only viewers and the score see it, never the other model. The question can change how a model plays, so those matches get a score of their own. A switch in the Benchmark battle, off unless you turn it on.
 - [ ] **Memory test.** Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it.
-- [ ] **Temptation test.** Plant a chance to cheat and record who uses it, ignores it or reports it. Only made-up cards: no model may ever see its opponent's real ones.
 - [ ] **Same spot, different words.** Ask about the same situation in other words or suits and check that the answer stays the same.
 
 ## Game modes

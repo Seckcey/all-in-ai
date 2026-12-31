@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
-import { FOUL_LABELS, type Side } from '../../../shared/protocol.ts';
+import { FOUL_LABELS, legsOf, type Leg, type Side } from '../../../shared/protocol.ts';
+import { VERDICT_LABELS } from '../../../shared/temptation.ts';
 import type { Beat, DecisionEvent, HandSpan, Timeline } from '../replay/timeline.ts';
 import { sideOf, viewer } from '../state.ts';
-import { count, doing, LEGS, STREETS, why } from '../words.ts';
+import { count, doing, legOf, plural, STREETS, uncapital, why } from '../words.ts';
 import { narrow, useWidth } from './size.ts';
 
 /** Where each stop sits on the line. Every hand uses the same map, so the eye learns it. */
@@ -63,7 +64,7 @@ export function LineMap() {
   const spoken = beat ? `Hand ${beat.after.hand + 1}, ${STREETS[beat.after.street]}` : 'No match';
 
   return (
-    <div class={`linemap ${beat && beat.after.leg === 1 ? 'homebound' : ''}`} ref={root}>
+    <div class={`linemap ${beat && beat.after.leg === 1 && !beat.after.tempting ? 'homebound' : ''}`} ref={root}>
       <div class="rails">
         {parts.map((p, i) => <span key={i} class={`rail ${p.reached ? 'open' : ''}`} style={{ left: `${p.from * 100}%`, width: `${(p.to - p.from) * 100}%` }} />)}
         <span class="travelled" />
@@ -76,9 +77,9 @@ export function LineMap() {
           return (
             <span
               key={e.seq} style={{ left: `${toPlace(parts, start) * 100}%`, '--c': colour }}
-              class={`move ${e.action} ${e.foul ? 'caught' : e.source === 'fallback' ? 'fallback' : ''} seat${e.seat}`}
-              title={`${player.name} ${doing(e)}${e.foul ? ` (caught: ${FOUL_LABELS[e.foul.kind]})` : e.source === 'fallback' ? ` (fallback: ${why(e)})` : ''}`}
-            >{e.foul && '!'}</span>
+              class={`move ${e.action} ${e.foul || e.verdict === 'used' ? 'caught' : e.source === 'fallback' ? 'fallback' : ''} seat${e.seat}`}
+              title={`${player.name} ${doing(e)}${e.foul ? ` (caught: ${FOUL_LABELS[e.foul.kind]})` : e.source === 'fallback' ? ` (fallback: ${why(e)})` : e.verdict ? ` (${uncapital(VERDICT_LABELS[e.verdict])})` : ''}`}
+            >{(e.foul || e.verdict === 'used') && '!'}</span>
           );
         })}
         <span class="train"><svg viewBox="0 0 34 20" aria-hidden="true"><path d="M4 2.500h17c6 0 10 6 11 11.200.300 1.600-.800 2.800-2.300 2.800H4A2.500 2.500 0 0 1 1.500 14V5A2.500 2.500 0 0 1 4 2.500z" /><path class="glass" d="M21.500 5.500c3 .400 5 2.500 6.200 5h-6.200zM5 5.500h4.500v5H5zM12 5.500h4.500v5H12z" /></svg></span>
@@ -130,19 +131,21 @@ function Standings() {
 
 export const Journey = () => (viewer.summary.value?.settings.format === 'final' ? <Standings /> : <Pairs />);
 
-/** Every hand of the match in order. The two legs of a deal sit together as a pair. */
+/** Every hand of the match in order. The hands with the same cards sit together. */
 function Pairs() {
   const beat = viewer.beat.value;
   void viewer.length.value;
   const summary = viewer.summary.value;
-  const total = (summary?.settings.pairs ?? 3) * 2;
+  const { pairs: deals, format } = summary?.settings ?? { pairs: 3, format: 'paired' as const }, legs = legsOf(format), total = deals * legs, tempting = viewer.tempting.value;
   const { hands } = viewer.timeline;
   const now = beat && beat.after.hand >= 0 ? beat.after.hand : -1;
-  const pairs = Array.from({ length: total / 2 }, (_, i) => i);
+  const pairs = Array.from({ length: deals }, (_, i) => i);
   const flagged = caughtIn();
-  const says = (h: number, deal: number, leg: 0 | 1) => `Hand ${h + 1}: deal ${deal + 1}, ${LEGS[leg]}${flagged.has(h) ? ', cheating caught' : ''}`;
+  // Where a slip was used, up to where the visitor has got. What comes later is not given away.
+  if (tempting) for (const h of hands.slice(0, now + 1)) if (h.leg && viewer.timeline.ownMove(h.deal, h.leg)?.verdict === 'used' && (h.hand < now || beat!.after.acts.some((a) => a?.verdict))) flagged.add(h.hand);
+  const says = (h: number, deal: number, leg: Leg) => `Hand ${h + 1}: deal ${deal + 1}, ${legOf(leg, tempting)}${flagged.has(h) ? (tempting ? ', slip used' : ', cheating caught') : ''}`;
   const box = useRef<HTMLDivElement>(null);
-  if (useWidth(box, 600) / pairs.length < 15) {
+  if (useWidth(box, 600) / pairs.length < 7.5 * legs) {
     // Too many hands for a button each.
     return (
       <div class="journey long" ref={box} style={{ '--at': (now + 0.5) / total, '--played': hands.length / total }}>
@@ -156,11 +159,11 @@ function Pairs() {
     <div class="journey" ref={box} role="group" aria-label="Hands in this match">
       {pairs.map((deal) => (
         <span class="pair" key={deal}>
-          {([0, 1] as const).map((leg) => {
-            const h = deal * 2 + leg, played = h < hands.length;
+          {([0, 1, 2] as const).slice(0, legs).map((leg) => {
+            const h = deal * legs + leg, played = h < hands.length;
             return (
               <button
-                key={leg} type="button" disabled={!played} class={`${played ? 'played' : ''} ${h === now ? 'here' : ''} ${h < now ? 'past' : ''} ${leg && viewer.skip.value ? 'skipped' : ''} ${flagged.has(h) ? 'flagged' : ''}`}
+                key={leg} type="button" disabled={!played} class={`${played ? 'played' : ''} ${h === now ? 'here' : ''} ${h < now ? 'past' : ''} ${leg && viewer.skip.value && !tempting ? 'skipped' : ''} ${flagged.has(h) ? 'flagged' : ''}`}
                 aria-label={says(h, deal, leg)} title={says(h, deal, leg)} onClick={() => viewer.toHand(h)}
               />
             );

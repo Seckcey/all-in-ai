@@ -8,7 +8,7 @@ import { colourOf } from '../art/palette.ts';
 import { controller } from '../control.ts';
 import { leaderboard, loadLeaderboard } from '../state.ts';
 import { plural, signed } from '../words.ts';
-import { climbNext } from './deal.tsx';
+import { setUp } from './deal.tsx';
 import { Mountain } from './icons.tsx';
 import { Tabs } from './ladder.tsx';
 import { useWidth } from './size.ts';
@@ -25,7 +25,7 @@ export function LeaderboardPage() {
         {board && board.waiting.length > 0 && <Waiting waiting={board.waiting} />}
         {board && board.players.length > 0 && <footer>
           <p>Big blinds won per 100 hands from the six robots of the Ladder, on average. ± is the margin of error: with 95% confidence the true rating is no further off than that. A place such as 1–2 means that luck could still explain the order, and a question mark that it is too early for any place.</p>
-          {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => climbNext()}><Mountain />New climb</button>}
+          {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
         </footer>}
       </section>
       <section class="rules">
@@ -100,7 +100,7 @@ function Nobody() {
   return (
     <div class="nobody">
       <p><b>The carriages are empty</b>Nobody has a rating yet. One climb of the Ladder is enough: {HANDS_PER_STEP * ROBOTS.length} hands against the six robots.</p>
-      <button type="button" class="watch" onClick={() => climbNext()}><Mountain />Start a climb</button>
+      <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />Start a climb</button>
     </div>
   );
 }

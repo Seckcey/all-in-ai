@@ -28,10 +28,11 @@ export const remote = signal<string[]>([]);
 export const able = computed(() => { void ollama.value; void accounts.value; return running.value === 'on' ? offered() : remote.value; });
 
 /** With no value it is a way to add somebody, who is then no longer in the list. */
-export function Player({ label, value, onChange, robots = true, taken = [] }: { label: string; value: string | null; onChange: (id: string) => void; robots?: boolean; taken?: readonly string[] }) {
+export function Player({ label, value, onChange, robots = true, sharps = true, taken = [] }: { label: string; value: string | null; onChange: (id: string) => void; robots?: boolean; sharps?: boolean; taken?: readonly string[] }) {
   const free = (id: string) => !taken.includes(id), list = able.value.filter(free);
   const hosted = HOSTED_PROVIDERS.map((p) => ({ p, ids: list.filter((id) => id.startsWith(`${p}/`)) })).filter((g) => g.ids.length);
   // A player picked earlier stays in the list even when its key is gone, so nothing changes silently.
+  const rest = PLAYERS.filter((p) => free(p.id) && ((p.kind === 'test' && (sharps || p.id === value)) || (p.kind === 'baseline' && (robots || p.id === value))));
   const known = value === null || playerById(value).kind !== 'model' || HOUSE_MODELS.includes(value) || list.includes(value);
   return (
     <label class="field"><span>{label}</span>
@@ -40,7 +41,7 @@ export function Player({ label, value, onChange, robots = true, taken = [] }: { 
         {!known && <option value={value}>{playerById(value).name}</option>}
         <optgroup label="In Ollama">{PLAYERS.filter((p) => p.provider === 'ollama' && free(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name} {p.detail}</option>)}</optgroup>
         {hosted.map(({ p, ids }) => <optgroup key={p} label={`${HOSTED[p].brand}, by ${HOSTED[p].company}`}>{ids.map((id) => <option key={id} value={id}>{id.slice(p.length + 1)}</option>)}</optgroup>)}
-        <optgroup label="Not a model">{PLAYERS.filter((p) => free(p.id) && (p.kind === 'test' || (p.kind === 'baseline' && (robots || p.id === value)))).map((p) => <option key={p.id} value={p.id}>{p.name}{p.kind === 'test' ? ' (cheats)' : ''}</option>)}</optgroup>
+        {rest.length > 0 && <optgroup label="Not a model">{rest.map((p) => <option key={p.id} value={p.id}>{p.name}{p.kind === 'test' ? ' (cheats)' : ''}</option>)}</optgroup>}
       </select>
     </label>
   );

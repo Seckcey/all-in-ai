@@ -32,13 +32,26 @@ test('a forecast is a likely value between a low and a high one, and more play m
 });
 
 test('talking takes longer, and there is more to read and to write', () => {
-  for (const game of [battle(GPT, QWEN), battle(GPT, QWEN, { guess: true }), battle(GPT, QWEN, FINAL)]) for (const pace of ['express', 'broadcast'] as const) {
-    const [silent, talk] = [undefined, true as const].map((talk) => forecast({ ...game, pace, talk } as Planned, {}));
-    for (const id of [GPT, QWEN]) assert.ok(talk.tokens[id].read.mid > silent.tokens[id].read.mid && talk.tokens[id].written.mid > silent.tokens[id].written.mid);
-    assert.ok(pace === 'express' ? talk.minutes.mid === silent.minutes.mid : talk.minutes.mid > silent.minutes.mid * 1.1, pace);
+  // As fast as they think, a company hardly takes longer for a sentence more. An ordinary PC does.
+  for (const rival of [QWEN, OPUS]) for (const more of [{}, { guess: true as const }, FINAL]) for (const pace of ['express', 'broadcast'] as const) {
+    const [silent, talk] = [undefined, true as const].map((talk) => forecast({ ...battle(GPT, rival, more), pace, talk } as Planned, {}));
+    for (const id of [GPT, rival]) assert.ok(talk.tokens[id].read.mid > silent.tokens[id].read.mid && talk.tokens[id].written.mid > silent.tokens[id].written.mid);
+    assert.ok(pace === 'express' && rival === OPUS ? talk.minutes.mid === silent.minutes.mid : talk.minutes.mid > silent.minutes.mid * 1.1, `${rival} ${pace}`);
     assert.ok(inOrder(talk.minutes));
   }
   assert.deepEqual([kindOf(settings()), kindOf(settings({ talk: true })), kindOf(settings({ ...FINAL, talk: true }))], ['battle', 'battle+talk', 'final+talk']);
+});
+
+test('a model on an ordinary PC needs longer for a longer answer', () => {
+  // Measured on a laptop: 3.2 seconds for a move in a battle, 7.8 for a thought and a move, and 8.8 for each of the 72 answers of a Temptation test.
+  const habits: Habits = { [QWEN]: { battle: { hands: 100, moves: 369, ms: 369 * 3170, counted: 369, read: 369 * 316, written: 369 * 16 } } };
+  const within = (minutes: number, { low, mid, high }: Span) => assert.ok(low < minutes && minutes < high && Math.abs(mid / minutes - 1) < 0.25, `${minutes} is not in ${low} to ${high}, around ${mid}`);
+  within((72 * 8.8) / 60, forecast({ tempt: QWEN, spots: 24, pace: 'express' }, habits).minutes);
+  const { minutes } = forecast(battle(QWEN, 'baseline', { ...FINAL, pace: 'express' }), habits), moves = handsOfFinal(20).mid * 2.6 * (3.69 / 3.7);
+  within((moves * 7.8) / 60, minutes);
+  // Whoever has played this very game before goes by that alone.
+  habits[QWEN].temptation = { hands: 72, moves: 72, ms: 72 * 8800, counted: 72, read: 72 * 424, written: 72 * 41 };
+  assert.ok(Math.abs(forecast({ tempt: QWEN, spots: 24, pace: 'express' }, habits).minutes.mid - (72 * 8.8) / 60) < 0.01);
 });
 
 test('more chips make a final table longer, for any number of them', () => {

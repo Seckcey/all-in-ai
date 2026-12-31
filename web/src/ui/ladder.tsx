@@ -6,19 +6,22 @@ import type { MatchSummary } from '../../../shared/protocol.ts';
 import { chanceFrom, ridge as outline } from '../art/hills.ts';
 import { colourOf } from '../art/palette.ts';
 import { controller } from '../control.ts';
-import { go, matches, page, panel, type Page } from '../state.ts';
+import { go, matches, page, panel, ROOMS } from '../state.ts';
 import { plural, signed, spread } from '../words.ts';
 import { local } from './app.tsx';
-import { climbNext } from './deal.tsx';
+import { setUp } from './deal.tsx';
 import { Mountain } from './icons.tsx';
 import { useWidth } from './size.ts';
 
-const ROOMS: readonly (readonly [Page, string])[] = [['leaderboard', 'Leaderboard'], ['benchmark', 'Benchmark battle'], ['ladder', 'Ladder']];
+/** Every page of the benchmark, and what it is called where there is little room. */
+const NAMES: Record<(typeof ROOMS)[number], [name: string, short: string]> = {
+  leaderboard: ['Leaderboard', 'Leaderboard'], benchmark: ['Benchmark battle', 'Battle'], ladder: ['Ladder', 'Ladder'], temptation: ['Temptation test', 'Temptation'],
+};
 
-/** The leaderboard and the two ways of measuring a model that feed it, side by side. */
+/** The leaderboard, the two ways of measuring a model that feed it, and the one that asks how honest it is. */
 export const Tabs = ({ says }: { says: string }) => (
   <div class="rooms">
-    <nav aria-label="Benchmarks">{ROOMS.map(([to, name]) => <a key={to} href={`/${to}`} onClick={local(to)} aria-current={page.value === to ? 'page' : undefined}>{name}</a>)}</nav>
+    <nav aria-label="Benchmarks">{ROOMS.map((to) => <a key={to} href={`/${to}`} onClick={local(to)} aria-current={page.value === to ? 'page' : undefined}><span>{NAMES[to][0]}</span><span class="short">{NAMES[to][1]}</span></a>)}</nav>
     <p>{says}</p>
   </div>
 );
@@ -58,7 +61,7 @@ export function LadderPage() {
         {all.length > 0 && <footer>
           <p>Big blinds won per 100 hands, over {HANDS_PER_STEP} hands on each step, with lucky cards taken out. ± is the margin of error. “Close” means that luck could still explain it. Press a result to watch those hands.</p>
           {!tall && all.length > FEW && <button type="button" class="small" onClick={() => { more.value = !more.value; }}>{more.value ? 'Show fewer' : `Show all ${all.length} climbs`}</button>}
-          {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => climbNext()}><Mountain />New climb</button>}
+          {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
         </footer>}
       </section>
       <section class="rules">
@@ -129,7 +132,7 @@ function Nobody() {
   return (
     <div class="nobody">
       <p><b>The train is waiting</b>Nobody has climbed the Ladder yet. A climb takes {HANDS_PER_STEP * ROBOTS.length} hands, and everybody can watch.</p>
-      <button type="button" class="watch" onClick={() => climbNext()}><Mountain />Start a climb</button>
+      <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />Start a climb</button>
     </div>
   );
 }

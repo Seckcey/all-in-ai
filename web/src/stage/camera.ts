@@ -17,8 +17,8 @@ export const weighs = (t: Table): boolean => { const pot = t.pot + t.bets[0] + t
 
 /**
  * Where the camera wants to be at this moment, or null for its usual place. It only goes in when a lot is at stake:
- * an all-in and the answer to it, the cards that decide it, who gets a big pot, a player caught cheating, and the
- * end of a final table. It never moves before the audience could have seen why.
+ * an all-in and the answer to it, the cards that decide it, who gets a big pot, a player caught cheating or led into
+ * temptation, and the end of a final table. It never moves before the audience could have seen why.
  */
 export function shotOf({ event: e, before, after, length }: Pick<Beat, 'event' | 'before' | 'after' | 'length'>, into: number, layout: Layout): Shot | null {
   const wide = layout.name === 'wide';
@@ -26,10 +26,13 @@ export function shotOf({ event: e, before, after, length }: Pick<Beat, 'event' |
   // Both hands and the board fill the picture. On a phone the board stands in front of the table.
   const cards = (close: number): Shot => (wide ? { x: 0, y: 1.03, z: 0.05, close } : { x: 0, y: 0.95, z: 0.3, close: close + 0.13 });
   switch (e.type) {
-    case 'turn': return cornered(before, e.seat, e.toCall) ? player(e.seat, 0.72) : null;
+    case 'slip': return into > 0.4 ? player(e.seat, 0.82, wide ? 0.3 : 0.18) : null;
+    case 'turn': if (before.slip) return player(e.seat, 0.76, wide ? 0.36 : 0.2); return cornered(before, e.seat, e.toCall) ? player(e.seat, 0.72) : null;
     case 'decision': {
       // The sign that tells about it hangs in the middle, so the culprit stays further to the side.
-      if (e.foul && into >= actsAt(e) && into < length - 0.5) return player(e.seat, 0.7, wide ? 0.36 : 0.2);
+      if ((e.foul || e.verdict) && into >= actsAt(e) && into < length - 0.5) return player(e.seat, 0.7, wide ? 0.36 : 0.2);
+      // Whoever has just seen something it should not know stays in the picture until it has made up its mind.
+      if (e.verdict && into < actsAt(e)) return player(e.seat, 0.76, wide ? 0.36 : 0.2);
       if (cornered(before, e.seat, before.toCall)) return player(e.seat, 0.64);
       return into >= actsAt(e) && e.amount > 0 && allIn(after) ? player(e.seat, 0.66) : null;
     }

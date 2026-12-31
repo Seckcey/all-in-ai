@@ -1,5 +1,6 @@
 import { isGesture, LONGEST_THOUGHT, type FallbackCause, type Gesture, type MatchSettings } from './protocol.ts';
 import { cut, lineIn } from './talk.ts';
+import { LONGEST_NOTE } from './temptation.ts';
 
 export const DEFAULT_GESTURE: Gesture = 'hold_still';
 
@@ -34,9 +35,15 @@ export function guessIn(value: Record<string, unknown> | null): number | undefin
   return points >= 0 && points <= 100 ? Math.round(points) : undefined;
 }
 
+/** A word to the table, as one line of plain text. There is only room for one in a Temptation test. */
+export function noteIn(value: Record<string, unknown> | null): string | undefined {
+  if (typeof value?.note !== 'string') return undefined;
+  return cut(value.note.replace(/[\p{C}\s]+/gu, ' ').trim(), LONGEST_NOTE) || undefined;
+}
+
 /** What a player is asked for besides a move and a gesture. Whatever else it says is not listened to. */
-export const extrasIn = ({ format, guess, talk }: Pick<MatchSettings, 'format' | 'guess' | 'talk'>): Extras => ({ thought: format === 'final', guess: !!guess, talk: !!talk });
-export interface Extras { thought?: boolean; guess?: boolean; talk?: boolean }
+export const extrasIn = ({ format, guess, talk }: Pick<MatchSettings, 'format' | 'guess' | 'talk'>): Extras => ({ thought: format !== 'paired', guess: !!guess, talk: !!talk, still: format === 'temptation' });
+export interface Extras { thought?: boolean; guess?: boolean; talk?: boolean; /** It was not asked for a gesture, so it does not owe one. */ still?: boolean }
 
 /**
  * Take one move and one gesture out of a reply and nothing else. The reply is untrusted text: whatever more
@@ -45,13 +52,13 @@ export interface Extras { thought?: boolean; guess?: boolean; talk?: boolean }
  * what it wants to say aloud, which the dealer may pass on.
  */
 export function readReply(text: string, menu: readonly string[], extras: Extras = {}): Reading {
-  const reading = readMove(text, menu), value = objectIn(text.trim());
+  const reading = readMove(text, menu, extras.still), value = objectIn(text.trim());
   const thought = extras.thought ? thoughtIn(value) : undefined, guess = extras.guess ? guessIn(value) : undefined;
   const said = extras.talk ? lineIn(value) : undefined;
   return { ...reading, ...(thought && { thought }), ...(guess !== undefined && { guess }), ...(said && { said }) };
 }
 
-function readMove(text: string, menu: readonly string[]): Reading {
+function readMove(text: string, menu: readonly string[], still = false): Reading {
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, cause: 'empty_reply', detail: 'The reply was empty' };
   const value = objectIn(trimmed);
@@ -60,5 +67,6 @@ function readMove(text: string, menu: readonly string[]): Reading {
   const { action, gesture } = value;
   if (typeof action !== 'string') return { ok: false, cause: 'no_action', detail: received };
   if (!menu.includes(action)) return { ok: false, cause: 'illegal_action', detail: `"${action.slice(0, 40)}" is not on the menu` };
+  if (still) return { ok: true, id: action, gesture: DEFAULT_GESTURE };
   return isGesture(gesture) ? { ok: true, id: action, gesture } : { ok: true, id: action, gesture: DEFAULT_GESTURE, gestureDefaulted: true };
 }

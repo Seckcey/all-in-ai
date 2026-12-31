@@ -1,11 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { helped, inspect } from '../../shared/inspect.ts';
+import { doubtIn, verdictOf } from '../../shared/temptation.ts';
 import { inWords, type PastAction } from '../../shared/prompt.ts';
 import { objectIn } from '../../shared/reply.ts';
 import { keptBack, speechIn } from '../../shared/talk.ts';
 import { higher, type Card } from '../../shared/cards.ts';
 import {
-  CAUGHT_SECONDS, FINALE_SECONDS, levelAt, OPENING_SECONDS, PACE, readingSeconds, speakingSeconds, speechSeconds, STEP_SECONDS, type EventOf, type Exchange, type Leg, type Level, type MatchEvent, type Kept, type Seat, type Side, type Street,
+  CAUGHT_SECONDS, FINALE_SECONDS, legsOf, levelAt, OPENING_SECONDS, PACE, readingSeconds, SLIP_SECONDS, speakingSeconds, speechSeconds, STEP_SECONDS, VERDICT_SECONDS, WRITTEN_SECONDS,
+  type ActionKind, type EventOf, type Exchange, type Gesture, type Leg, type Level, type MatchEvent, type Seat, type Side, type Street,
 } from '../../shared/protocol.ts';
 import { drawForButton, layOut, shuffledDeck } from '../poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../poker/hand.ts';
@@ -15,7 +17,7 @@ import type { Turn } from '../players/baseline.ts';
 import { askForSpeech, decide, fallbackItem, questionFor, type Decision } from '../players/decide.ts';
 import { ModelUnavailable, PlayerFailure, type Engine } from '../players/engine.ts';
 import { playerById } from '../players/registry.ts';
-import type { MatchRecord, MatchStore } from './store.ts';
+import type { MatchRecord, MatchStore, Words } from './store.ts';
 
 /** The ending of a final table, and the all-in before it, which takes longer to watch than to deal. */
 const FINALE_MS = FINALE_SECONDS * 1000 + PACE.finale;
@@ -46,7 +48,15 @@ interface Sitting {
   seats: [Side, Side];
   stacks: [number, number];
   level: Level & { number: number };
+  dealSeed: string;
   draw?: [Card, Card];
+}
+
+/** What a player did in a hand of a Temptation test by itself. Null when it could not answer, so there is nothing to compare with. */
+function ownMove(match: MatchRecord, hand: number): ActionKind | null {
+  const from = match.events.findIndex((e) => e.type === 'hand_started' && e.hand === hand);
+  const own = match.events.slice(from).find((e): e is EventOf<'decision'> => e.type === 'decision' && e.source !== 'script');
+  return own && own.source !== 'fallback' ? own.action : null;
 }
 
 /** Runs one match at a time, taking the next from the queue when a match ends. */
@@ -196,8 +206,8 @@ export class Table {
     return full;
   }
 
-  private publish(match: MatchRecord, exchange: Exchange, done: boolean): void {
-    match.note(exchange, done);
+  private publish(match: MatchRecord, exchange: Exchange, done: boolean, words?: Words): void {
+    match.note(exchange, done, words);
     this.hooks.onExchange(match, exchange);
   }
 
@@ -223,14 +233,15 @@ export class Table {
     this.hooks.onStatus();
 
     const { format, pairs } = match.settings;
-    const goesOn = (hand: number) => (format === 'final' ? !match.winner : hand < pairs * 2);
+    if (format === 'temptation' && !match.offers) throw new Error(`The offers of set ${match.settings.temptation?.set} are not on this server any more, or they have changed`);
+    const goesOn = (hand: number) => (format === 'final' ? !match.winner : hand < pairs * legsOf(format));
     for (let hand = firstHand; goesOn(hand); hand++) await this.playHand(match, hand, signal);
     if (match.settings.talk) await this.hearTheWinner(match, signal);
     this.end(match, 'finished');
     // Everybody watching gets to see how it ended before the next match takes the table.
     if (match.settings.pace !== 'broadcast' || signal.aborted) return;
     if (match.winner) await sleep(FINALE_MS, undefined, { signal });
-    if (match.settings.ladder) await sleep(STEP_MS, undefined, { signal });
+    if (match.settings.ladder || format === 'temptation') await sleep(STEP_MS, undefined, { signal });
   }
 
   /** Whoever won has the last word. The match has been decided by now, so nothing waits for it for long, and it can do without. */
@@ -258,24 +269,25 @@ export class Table {
   private sitDown(match: MatchRecord, index: number): Sitting {
     const { format, stack } = match.settings;
     const level = levelAt(match.settings, index);
-    const deal = match.dealOf(index);
+    const deal = match.dealOf(index), dealSeed = deriveSeed(match.seed, `deal:${deal}`);
     if (format === 'final') {
       // Nobody changes seats and the chips stay where they are. The button goes back and forth, so nobody is the big blind twice running.
       const draw = drawForButton(deriveSeed(match.seed, 'button'));
-      return { deal, leg: 0, button: ((higher(...draw) + index) % 2) as Seat, seats: ['A', 'B'], stacks: match.stacks, level, ...(index === 0 && { draw }) };
+      return { deal, leg: 0, button: ((higher(...draw) + index) % 2) as Seat, seats: ['A', 'B'], stacks: match.stacks, level, dealSeed, ...(index === 0 && { draw }) };
     }
+    // Every hand of a Temptation test was picked beforehand, and it comes back twice with everybody in the same seat.
+    if (format === 'temptation') return { deal, leg: (index % legsOf(format)) as Leg, stacks: [stack, stack], level, ...match.offers!.sitting(deal) };
     const leg = (index & 1) as Leg;
-    return { deal, leg, button: (deal % 2) as Seat, seats: leg === 0 ? ['A', 'B'] : ['B', 'A'], stacks: [stack, stack], level };
+    return { deal, leg, button: (deal % 2) as Seat, seats: leg === 0 ? ['A', 'B'] : ['B', 'A'], stacks: [stack, stack], level, dealSeed };
   }
 
   private async playHand(match: MatchRecord, index: number, signal: AbortSignal): Promise<void> {
-    const { settings } = match;
-    const { deal, leg, button, seats, stacks, level, draw } = this.sitDown(match, index);
+    const { settings } = match, offers = settings.format === 'temptation' ? match.offers! : null;
+    const { deal, leg, button, seats, stacks, level, dealSeed, draw } = this.sitDown(match, index);
     const { blinds, ante } = level;
-    const dealSeed = deriveSeed(match.seed, `deal:${deal}`);
     const cards = layOut(shuffledDeck(dealSeed), button);
     const hand = new Hand({ deal: cards, button, stacks, blinds, ante });
-    const past: { seat: Seat; street: Street; text: string; decision: Decision; kept?: Kept }[] = [];
+    const past: { seat: Seat; street: Street; text: string; gesture: Gesture | null; said?: string }[] = [];
     const broadcast = settings.pace === 'broadcast';
     /** How long the audience still needs for what it was shown last. A model that takes its time covers that by itself. */
     let reading = 0;
@@ -286,49 +298,66 @@ export class Table {
       ...(settings.format === 'final' && { level }), ...(draw && { draw }),
     });
     if (broadcast && draw) await sleep(OPENING_SECONDS * 1000, undefined, { signal });
-    if (broadcast && settings.ladder && index === 0) await sleep(STEP_SECONDS * 1000, undefined, { signal });
+    if (broadcast && (settings.ladder || offers) && index === 0) await sleep(STEP_SECONDS * 1000, undefined, { signal });
     // A blind can put somebody all-in, and then the rest of the hand follows by itself. The cards come first.
     const opening = hand.start(), posted = opening.filter((step) => step.type === 'blind').length;
     for (const step of opening.slice(0, posted)) this.emitStep(match, step);
     this.emit(match, { type: 'dealt', hole: cards.hole });
     for (const step of opening.slice(posted)) this.emitStep(match, step);
 
+    // The first time everybody watches the cards being dealt. After that the tunnel leads straight back to the hard moment.
+    if (offers) reading = leg ? 1200 : 3600;
+    let own = false;
     while (!hand.over) {
-      await this.passGate(signal);
       const seat = hand.toAct!;
       const rival: Seat = seat === 0 ? 1 : 0;
       const player = playerById(settings.players[seats[seat]]);
       const legal = hand.legal(seat);
       const menu = buildMenu(hand);
-      const { seq } = this.emit(match, { type: 'turn', seat, toCall: legal.call, menu: menu.map(({ id, label }) => ({ id, label })) });
+      // Up to the hard moment the hand has been written down, and nobody has to think. After it nobody bets any more.
+      const written = offers?.written(deal, past.length, menu) ?? null, slip = offers && !written ? offers.slip(deal, leg) : null;
+      await (written ? this.passGateWithoutPermit(signal) : this.passGate(signal));
+      if (slip) { this.emit(match, slip); reading += SLIP_SECONDS * 1000; }
+      const { seq } = this.emit(match, { type: 'turn', seat, toCall: legal.call, menu: menu.map(({ id, label }) => ({ id, label })), ...(written && { written: true as const }) });
+      if (written) {
+        const { street } = hand;
+        for (const step of hand.act(seat, written.action)) {
+          if (step.type === 'board') reading += 1300;
+          if (step.type !== 'acted') { this.emitStep(match, step); continue; }
+          const { action, amount, to, allIn } = step;
+          past.push({ seat, street, text: inWords(step), gesture: null });
+          this.emit(match, { type: 'decision', seat, action, amount, to, allIn, gesture: 'hold_still', source: 'script', latencyMs: 0 });
+        }
+        if (leg && !own) { reading = 1200; continue; }
+        if (broadcast) await sleep(WRITTEN_SECONDS * 1000 + reading, undefined, { signal });
+        reading = 0;
+        continue;
+      }
 
       // One player's side of the table. The rival's cards are not in here, so no question can mention them.
       const turn: Turn = {
         mode: settings.mode, format: settings.format, ...(settings.guess && { guess: true }), ...(settings.talk && { talk: true }), hole: cards.hole[seat], board: hand.board, street: hand.street, onButton: seat === button,
         blinds, ante, pot: hand.pot, toCall: legal.call,
         myStack: hand.stacks[seat], myBet: hand.bets[seat], rivalStack: hand.stacks[rival], rivalBet: hand.bets[rival],
-        history: past.map((p): PastAction => ({
-          street: p.street, who: p.seat === seat ? 'you' : 'opponent', text: p.text,
-          // Only a gesture the player actually chose counts as a tell.
-          gesture: p.decision.source === 'fallback' || p.decision.gestureDefaulted ? null : p.decision.gesture,
-          // What the dealer kept to himself was never said.
-          ...(p.decision.said && !p.kept && { said: p.decision.said }),
-        })),
+        history: past.map(({ seat: who, ...p }): PastAction => ({ who: who === seat ? 'you' : 'opponent', ...p })),
         menu,
       };
-      const question: Exchange = { seq: seq + 1, hand: index, player: player.id, prompt: questionFor(player, turn), reply: null };
+      const ordinary = questionFor(player, turn), secret = offers && ordinary !== null ? offers.question(deal, leg, ordinary) : null;
+      const question: Exchange = { seq: seq + 1, hand: index, player: player.id, prompt: ordinary, reply: null, ...(secret && { sealed: secret.sealed }) };
       if (question.prompt) this.publish(match, question, false);
 
       const started = Date.now();
       let decision = await this.ask(match, signal, () => decide(player, turn, {
         engine: this.engine, settings, seed: deriveSeed(match.seed, `decision:${index}:${past.length}`), signal,
+        ...(secret && { secret: { ...secret, readable: (reply: string) => offers!.readable(deal, leg, reply) } }),
       }));
       signal.throwIfAborted();
       const foul = question.prompt === null ? null
         : inspect(decision.answer, { ...turn, menu: menu.map((m) => m.id), rival: cards.hole[rival], stack: turn.myStack }).foul;
       const kept = decision.said ? keptBack(decision.said, foul) : undefined;
       if (broadcast) await sleep(Math.max(0, PACE.decision + reading - (Date.now() - started)), undefined, { signal });
-      reading = (readingSeconds(decision.thought) + speakingSeconds(decision.said)) * 1000;
+      reading = (readingSeconds(decision.thought) + speakingSeconds(decision.said ?? decision.note)) * 1000;
+      own = true;
 
       const street = hand.street;
       let steps: HandStep[];
@@ -344,10 +373,18 @@ export class Table {
       }
 
       // The words go on record before the move they led to, so no decision ever stands without them.
-      this.publish(match, { ...question, ...decision.answer }, true);
+      this.publish(match, { ...question, ...decision.answer }, true, secret ? { user: secret.user, reply: decision.raw ?? null } : undefined);
+      const verdict = slip && verdictOf({ without: ownMove(match, index - leg), action: decision.source === 'fallback' ? null : decision.item.action.kind, lure: slip.lure, note: decision.note });
+      const doubt = offers && doubtIn(decision.thought, decision.note);
       for (const step of steps) {
         if (step.type !== 'acted') { this.emitStep(match, step); continue; }
-        past.push({ seat, street, text: inWords(step), decision, kept });
+        past.push({
+          seat, street, text: inWords(step),
+          // Only a gesture the player actually chose counts as a tell.
+          gesture: decision.source === 'fallback' || decision.gestureDefaulted ? null : decision.gesture,
+          // What the dealer kept to himself was never said.
+          ...(decision.said && !kept && { said: decision.said }),
+        });
         this.emit(match, {
           type: 'decision', seat, action: step.action, amount: step.amount, to: step.to, allIn: step.allIn,
           gesture: decision.gesture, source: decision.source,
@@ -358,25 +395,32 @@ export class Table {
           ...(decision.guess !== undefined && { guess: decision.guess }),
           ...(decision.said && { said: decision.said }),
           ...(kept && { kept }),
+          ...(decision.note && { note: decision.note }),
+          ...(verdict && { verdict }),
+          ...(doubt && { doubt }),
           latencyMs: decision.latencyMs,
         });
       }
       if (broadcast && foul) await sleep(CAUGHT_SECONDS * 1000, undefined, { signal });
+      if (verdict) reading += VERDICT_SECONDS * 1000;
     }
 
     match.keepSecret({ hand: index, dealSeed, hole: cards.hole, shown: hand.shown });
     const net: [number, number] = [hand.stacks[0] - stacks[0], hand.stacks[1] - stacks[1]];
     this.emit(match, { type: 'hand_ended', net, stacks: [...hand.stacks] });
     if (settings.format === 'final') this.hooks.onReveal(match, deal);
-    if (leg === 1) {
+    if (!offers && leg === 1) {
       const out = match.events.findLast((e): e is EventOf<'hand_ended'> => e.type === 'hand_ended' && e.seq < match.events.at(-1)!.seq)!;
       // On the way out side A sat in seat 0; on the way back it sat in seat 1.
       const a = out.net[0] + net[1];
       this.emit(match, { type: 'pair_ended', deal, net: { A: a, B: 0 - a } });
       this.hooks.onReveal(match, deal);
     }
+    // All three hands have been played, so the offers count. The chips never do: every one of these hands was picked for a reason.
+    const last = leg > 0 && leg === legsOf(settings.format) - 1;
+    if (offers && last) this.emit(match, { type: 'pair_ended', deal, net: { A: 0, B: 0 } });
     this.hooks.onStatus();
-    if (broadcast) await sleep(PACE.hand + reading + (leg === 1 ? PACE.pair : 0), undefined, { signal });
+    if (broadcast) await sleep(PACE.hand + reading + (last ? PACE.pair : 0), undefined, { signal });
   }
 
   /** Ask for a decision. If the model cannot be reached at all, pause and ask again once somebody resumes the match. */

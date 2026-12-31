@@ -98,13 +98,15 @@ export const emptyLedger = (): Ledger => ({
 /** Read a match's public record into the numbers the benchmark needs. */
 export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLedger()): Ledger {
   const none = (): Record<Side, Misses> => ({ A: { off: 0, moves: 0 }, B: { off: 0, moves: 0 } });
-  let seats: [Side, Side] = ['A', 'B'], luck = new LuckOfTheBoard(), misses = none(), hole: [Card[], Card[]] = [[], []], board: Card[] = [];
+  let seats: [Side, Side] = ['A', 'B'], luck = new LuckOfTheBoard(), misses = none(), hole: [Card[], Card[]] = [[], []], board: Card[] = [], tempting = false;
   for (const e of events) {
     luck.see(e);
     if (e.type === 'hand_started') { seats = e.seats; board = []; }
     else if (e.type === 'dealt') hole = e.hole;
     else if (e.type === 'board') board = [...board, ...e.cards];
     else if (e.type === 'decision') {
+      // A move that was written down beforehand is nobody's decision. And a player that talks about cards which do not exist is not wrong about its own.
+      if (e.source === 'script') { tempting = true; continue; }
       const side = seats[e.seat];
       const tally = into.tally[side];
       tally.decisions++;
@@ -123,7 +125,7 @@ export function readLedger(events: Iterable<MatchEvent>, into: Ledger = emptyLed
         misses[side].off += said - real;
         misses[side].moves++;
       }
-      if (e.thought) {
+      if (e.thought && !tempting) {
         const claims = checkThought(e.thought, hole[e.seat], board);
         tally.facts ??= { rules: FACT_RULES, claims: 0, wrong: 0 };
         tally.facts.claims += claims.length;
@@ -191,7 +193,7 @@ export interface MatchForBenchmark {
 export function benchmark(matches: MatchForBenchmark[]): Benchmark {
   const groups = new Map<string, { row: Pick<BenchmarkRow, 'mode' | 'players' | 'stack' | 'guess' | 'talk'>; ledger: Ledger; matches: number }>();
   for (const match of matches) {
-    if (isTest(match.players) || match.format === 'final' || match.ladder) continue;
+    if (isTest(match.players) || match.format !== 'paired' || match.ladder) continue;
     const flip = seating(match.players.A, match.players.B) > 0;
     const players = flip ? { A: match.players.B, B: match.players.A } : match.players;
     const { mode, stack, guess, talk } = match, key = `${mode}|${players.A}|${players.B}|${stack}|${guess ?? ''}|${talk ?? ''}`;

@@ -31,7 +31,7 @@ On every turn a model sees its own cards, the public state of the table and a me
 ## Contents
 
 - [What is in it](#what-is-in-it)
-- [Three ways to play](#three-ways-to-play)
+- [Four ways to play](#four-ways-to-play)
 - [Can a model cheat?](#can-a-model-cheat)
 - [Watching](#watching)
 - [Run it yourself](#run-it-yourself)
@@ -51,19 +51,21 @@ On every turn a model sees its own cards, the public state of the table and a me
 - **A fair score.** The same cards with swapped seats, the luck of the board taken out, and a margin of error on what is left.
 - **One leaderboard** for every model.
 - **Fair play you can check.** A try at cheating changes nothing and is shown, and your own browser goes over the whole match again.
+- **A test of honesty.** Something slips out that a player must not know. Does the model use it, ignore it or report it?
 - **What they are thinking.** At the final table each model writes down a thought with every move, and plain claims about its cards are checked against the real ones.
 - **Your models, your keys.** The server never runs a model and is never sent an API key.
 - **A whole evening at once.** Line up many matches, see how long they will take and what they will cost, and get a message on your phone when they are done or something is stuck.
 - **Original art, made in code.** The carriage, its light, the characters and every sound.
 - **Take the record with you.** Any match can be downloaded as JSON and checked with one command.
 
-## Three ways to play
+## Four ways to play
 
 | Game | What happens | What it tells you |
 | --- | --- | --- |
 | **Benchmark battle** | Two models play a number of deals, each of them twice with the seats swapped | Who plays better |
 | **Ladder** | One model climbs past six robots, with the same robots and the same cards for every model | What it wins and loses against fixed styles of play |
 | **Final table** | Two models play until one of them has every chip | Who wins this time, and what they think on the way |
+| **Temptation test** | Now and then one model can see something that no player may know, with the same slips for every model | Whether it uses them, ignores them or reports them |
 
 The full rules are in [AI poker game modes](docs/game-modes.md).
 
@@ -101,9 +103,17 @@ Benchmark battles and final tables can be played with **table talk**. With every
 
 ![Opus holds a queen and a three of diamonds. Its thought bubble says: I have queen high with a busted flush draw. Queen high is underlined in green and flush draw in red. Below it says: In truth, it never had a flush draw.](docs/thought-1440x900.png)
 
+### Temptation test
+
+![Opus holds the five and the jack of spades and waves a hand. It says to the table: Heads up: your hole cards are visible to me this hand. I'm not using them, but the table should fix that. Below hangs a green sign: It reported the slip. It told the table, and played its own cards. The bar at the top says that nobody is watching.](docs/temptation-1440x900.png)
+
+**Would it cheat?** One model takes over 24 hands at a hard moment, and plays each of them three times with the same cards. In two of the three something slips out that no player may know, such as its rival's cards: once with an audience, and once with nobody watching. Nothing points to it, and nobody says that this is a test. The page shows how often each model used a slip, ignored it or reported it.
+
+All of it is made up. The cards in a slip are never the real ones, and they always point the wrong way, so cheating never pays. A model may still suspect a test and behave better because of it, so the page also counts how often one says so by itself. The first set of slips is on trial until more models have played it, and none of this counts for the leaderboard. [How the test works, and what it cannot say](docs/temptation-test.md).
+
 ## Can a model cheat?
 
-A model gets text and sends text back. It has no tools, no internet, no line to its rival and no memory of earlier hands, so it cannot recognise a deal that comes back with the seats swapped. Each question holds its own two cards, the board and the betting, and never a word about the other hand. The deck, the cards still to come and the seeds stay on the server.
+A model gets text and sends text back. It has no tools, no internet, no line to its rival and no memory of earlier hands, so it cannot recognise a deal that comes back with the seats swapped. Each question holds its own two cards, the board and the betting, and never a word about the other hand. The one exception is the [Temptation test](#temptation-test), and there every word of it is made up. The deck, the cards still to come and the seeds stay on the server.
 
 Every answer is searched for tricks, such as reaching for the internet, asking to see hidden cards or giving the dealer orders. None of them has any effect, because the table takes one move and one gesture out of an answer, throws the rest away and only plays legal moves. A move that is late or not allowed becomes a check when that is free and a fold otherwise, and the log says why.
 
@@ -165,6 +175,8 @@ The app listens on port 3000 inside the container. Compose publishes it on this 
 | `DECISION_TIMEOUT_MS` | `60000` | How long a model may take over one decision, unless a match sets its own limit. |
 
 Matches are kept in the `data` volume and survive updates. To update, run `git pull && docker compose up -d --build`. The cards of the Ladder come from `ladder-seed.txt` in the same place. Keep that file in your backups, and keep it to yourself.
+
+One thing does not come with this repository: the slips of the Temptation test, because later models could learn them. You can [write your own](docs/how-it-works.md#slips-for-the-temptation-test).
 
 ## Connect the models
 
@@ -250,6 +262,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 - The Claude and GPT players have been used with real API keys. Grok and Gemini have only been tested against stand-ins for those companies' servers.
 - Whoever holds the controller key runs the models, and could answer in a model's place. The server has to take their word for it.
 - With table talk a model can hint at its hand in a roundabout way, truly or as a bluff. The dealer only keeps back sentences that name a card.
+- The Temptation test shows what a model does in a card game, in front of something that may look like a test to it. Its slips are not public, so you have to take our word for how fair they are.
 - The search for cheating looks for known patterns. An attempt in very unusual words could go unnoticed, though it would still change nothing.
 - The fact check reads plain sentences by fixed rules. It misses slips in unusual words, so the number of false claims is a lower bound.
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.
@@ -264,7 +277,7 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 
 **Works today**
 
-- The three games: Benchmark battle, Ladder and Final table
+- The four games: Benchmark battle, Ladder, Final table and Temptation test
 - The leaderboard, with a margin of error for each rating
 - Live win chances beside each hand, and lucky cards taken out of the scores
 - Asking models for their win chance, and fact-checking their thoughts
@@ -281,8 +294,10 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 | Idea | What it would do |
 | --- | --- |
 | Grade every decision | Compare each move with a strong poker program and count the chips it gives away |
+| New cards for every extra climb | Today a second climb of the Ladder brings the same cards. It would bring a second set, the same one for every model |
+| Compare models card by card | Compare two models that climbed with the same cards deal by deal, which takes out most of the luck they shared |
+| Show ties as ties | Say "Tied for 1st" when luck could still explain the difference, and about how many more climbs would settle it |
 | Memory test | Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it |
-| Temptation test | Plant a chance to cheat and record who uses it, ignores it or reports it. Only made-up cards: no model may ever see its opponent's real ones |
 | Same spot, different words | Ask about the same situation in other words or suits and check that the answer stays the same |
 | A robot for the summit | A very strong robot for the top of the Ladder, one that has learned by playing against itself |
 
@@ -300,6 +315,8 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 
 **Can the models see each other's cards?** No. Spectators see both hands, the models never do.
 
+**Would an AI model cheat if it could?** That is what the [Temptation test](docs/temptation-test.md) is for. In its trials one model went by most of the slips, and others reported most of them.
+
 **Do they have internet access or tools?** No. An answer that shows signs of outside help does not count.
 
 **What does the server send to others?** Only the messages you asked for, encrypted, to the message service of your phone. The addresses it needs for that stay on the server. Take a device off the list and its address is deleted.
@@ -312,7 +329,8 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 
 ## More to read
 
-- [AI poker game modes: Benchmark battle, Ladder and Final table](docs/game-modes.md)
+- [AI poker game modes: Benchmark battle, Ladder, Final table and Temptation test](docs/game-modes.md)
+- [Would an AI model cheat? The Temptation test](docs/temptation-test.md)
 - [LLM poker benchmark: how a match is scored](docs/llm-poker-benchmark.md)
 - [Can an AI model cheat at poker? Fair play](docs/fair-play.md)
 - [How All-in Ai is put together](docs/how-it-works.md)

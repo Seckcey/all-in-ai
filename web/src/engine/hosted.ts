@@ -35,8 +35,11 @@ const FIELDS: Record<string, object> = {
   speech: { type: 'string', description: 'Two or three short sentences.' },
 };
 function formatOf(job: Chat): object {
-  const known = Object.keys((job.schema as { properties?: object }).properties ?? {}).filter((field) => field in FIELDS), asked = known.length ? known : ['action', 'gesture'];
-  return { type: 'object', properties: Object.fromEntries(asked.map((field) => [field, FIELDS[field]])), required: asked, additionalProperties: false };
+  const { properties = {} } = job.schema as { properties?: Record<string, { type?: string; description?: string }> };
+  // The server may ask for a line of text that this page has never heard of. It goes out the way it came.
+  const known = Object.entries(properties).flatMap(([name, { type, description }]) => (name in FIELDS ? [[name, FIELDS[name]]] : type === 'string' ? [[name, { type, ...(description && { description }) }]] : []) as [string, object][]);
+  const asked = Object.fromEntries(known.length ? known : ['action', 'gesture'].map((name) => [name, FIELDS[name]]));
+  return { type: 'object', properties: asked, required: Object.keys(asked), additionalProperties: false };
 }
 
 /** Room for the thinking that counts towards the reply. A move itself takes about twenty tokens. */
