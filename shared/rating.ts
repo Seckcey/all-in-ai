@@ -1,5 +1,7 @@
-import { COURSE, ROBOTS } from './ladder.ts';
-import type { PlayerId, RatedStanding } from './protocol.ts';
+import { COURSE, DEALS_PER_STEP, ROBOTS } from './ladder.ts';
+import { solve } from './matrix.ts';
+import type { PlayerId, RatedStanding, Tie } from './protocol.ts';
+import { chancesToSettle, climbsToSettle } from './ties.ts';
 
 /**
  * One number for how well a player does, out of everything it has played: what it wins on average from the six robots
@@ -18,7 +20,7 @@ export interface Meeting {
   cards?: readonly string[];
 }
 
-export type Rated = Pick<RatedStanding, 'player' | 'rating' | 'margin' | 'places'>;
+export type Rated = Pick<RatedStanding, 'player' | 'rating' | 'margin' | 'places' | 'tied'>;
 
 /** Fewer deals than this and a player gets no rating yet. */
 export const DEALS_FOR_RATING = 10;
@@ -50,22 +52,6 @@ export const PRACTICE = {
 const TRUST = { alone: 10, sameCards: 2 };
 /** How many standard deviations hold 95% of all cases. */
 export const SURE = 1.96;
-
-/** Solve M x = b for several b at once, with M symmetric and positive. */
-export function solve(M: number[][], B: number[][]): number[][] {
-  const n = M.length, L = M.map((row) => [...row]);
-  for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
-    let sum = L[i][j];
-    for (let k = 0; k < j; k++) sum -= L[i][k] * L[j][k];
-    L[i][j] = i === j ? Math.sqrt(sum) : sum / L[j][j];
-  }
-  const X = B.map((row) => [...row]);
-  for (let c = 0; c < (B[0]?.length ?? 0); c++) {
-    for (let i = 0; i < n; i++) { for (let k = 0; k < i; k++) X[i][c] -= L[i][k] * X[k][c]; X[i][c] /= L[i][i]; }
-    for (let i = n; i-- > 0;) { for (let k = i + 1; k < n; k++) X[i][c] -= L[k][i] * X[k][c]; X[i][c] /= L[i][i]; }
-  }
-  return X;
-}
 
 export const isRobot = (id: PlayerId) => ROBOTS.some((r) => r.id === id);
 export const mean = (x: readonly number[]): number => x.reduce((a, b) => a + b, 0) / x.length;
@@ -100,13 +86,16 @@ function linked(meetings: readonly Meeting[]): Set<PlayerId> {
   return on;
 }
 
-/** Rate everybody the results can say something about, the best first. Every pair of players has one meeting. */
-export function rate(meetings: readonly Meeting[], practice = PRACTICE): Rated[] {
+/** Everybody the results can say something about, the best first. Every pair of players has one meeting. */
+export const rate = (meetings: readonly Meeting[], practice = PRACTICE): Rated[] => measure(meetings, practice).players;
+
+/** The same, and what it would take to tell those apart who share a place. */
+export function measure(meetings: readonly Meeting[], practice = PRACTICE): { players: Rated[]; ties: Tie[] } {
   const { harder, style, deal } = practice, on = linked(meetings), players = [...on];
   const seen = meetings.filter(({ a, b, deals }) => deals.length > 0 && (on.has(a) || on.has(b)) && [a, b].every((p) => on.has(p) || isRobot(p)))
     // A model always comes first, and what it plays second.
     .map((m): Meeting => (on.has(m.a) ? m : { ...m, a: m.b, b: m.a, deals: m.deals.map((x) => -x) }));
-  if (!seen.length) return [];
+  if (!seen.length) return { players: [], ties: [] };
   const X = seen.map(({ a, b }) => players.map((p) => (p === a ? 1 : p === b ? -1 : 0)));
   const y = seen.map(({ b, deals }) => mean(deals) * 100 + (harder[b] ?? 0));
   // Six results against the six robots leave nothing to chance about style: what one robot takes, the others give back.
@@ -119,12 +108,14 @@ export function rate(meetings: readonly Meeting[], practice = PRACTICE): Rated[]
   // The margins do look at how much the deals really differed.
   const alone = seen.map((s) => varianceAlone(s.deals, practice));
   // Two climbers with the same cards had much of the same luck. That says nothing more about either of them, but it does about which one is better.
+  const shared = (i: number, j: number): { deals: number; each: number } => {
+    const both = inCommon(seen[i], seen[j]), most = Math.sqrt(alone[i] * alone[j]);
+    return { deals: both.length, each: both.length ? Math.max(-most, Math.min(most, (alone[i] + alone[j] - varianceApart(both.map(([x, y]) => x - y), practice)) / 2)) : 0 };
+  };
   const luck = (i: number, j: number): number => {
     if (i === j) return alone[i] / seen[i].deals.length;
-    const both = inCommon(seen[i], seen[j]), most = Math.sqrt(alone[i] * alone[j]);
-    if (!both.length) return 0;
-    const shared = (alone[i] + alone[j] - varianceApart(both.map(([x, y]) => x - y), practice)) / 2;
-    return (Math.max(-most, Math.min(most, shared)) * both.length) / seen[i].deals.length / seen[j].deals.length;
+    const { deals, each } = shared(i, j);
+    return (each * deals) / seen[i].deals.length / seen[j].deals.length;
   };
   const real = styles.map((row, i) => row.map((v, j) => v + luck(i, j)));
   const half = A.map((row) => real.map((_, j) => row.reduce((sum, w, e) => sum + w * real[e][j], 0)));
@@ -132,8 +123,28 @@ export function rate(meetings: readonly Meeting[], practice = PRACTICE): Rated[]
   const margins = players.map((_, p) => SURE * Math.sqrt(cov[p][p]));
   const ranked = players.flatMap((_, p) => (margins[p] <= MARGIN_FOR_PLACE ? [p] : []));
   const ahead = (p: number, q: number) => ratings[p] - ratings[q] > SURE * Math.sqrt(Math.max(0, cov[p][p] + cov[q][q] - 2 * cov[p][q]));
-  return players.map((player, p): Rated => ({
-    player, rating: ratings[p], margin: margins[p],
-    places: ranked.includes(p) ? [1 + ranked.filter((q) => ahead(q, p)).length, ranked.length - ranked.filter((q) => ahead(p, q)).length] : null,
-  })).sort((p, q) => Number(!p.places) - Number(!q.places) || q.rating - p.rating);
+  const best = (p: number) => 1 + ranked.filter((q) => ahead(q, p)).length;
+  // Places come before ratings: nobody may be clearly ahead of somebody with a wide margin, although others have a slightly better rating.
+  const order = players.map((_, p) => p).sort((p, q) => Number(ranked.includes(q)) - Number(ranked.includes(p)) || (ranked.includes(p) ? best(p) - best(q) : 0) || ratings[q] - ratings[p]);
+  const close = (p: number) => order.filter((q) => q !== p && ranked.includes(q) && !ahead(p, q) && !ahead(q, p));
+
+  // How far off the difference between two players would be after one more climb each, with the same new cards for both.
+  const steps = players.map((id) => ROBOTS.map((r) => seen.findIndex((s) => s.a === id && s.b === r.id)));
+  const climb = (p: number, q: number): number => ROBOTS.reduce((sum, _, r) => {
+    const [i, j] = [steps[p][r], steps[q][r]];
+    return sum + (p === q ? (i < 0 ? deal ** 2 : alone[i]) : i < 0 || j < 0 ? 0 : shared(i, j).each);
+  }, 0) / DEALS_PER_STEP / ROBOTS.length ** 2;
+  const groups = new Map<number, number[]>();
+  for (const p of order) if (ranked.includes(p) && close(p).length) groups.set(best(p), [...groups.get(best(p)) ?? [], p]);
+  const ties = [...groups].filter(([, group]) => group.length > 1).map(([place, group]): Tie => {
+    const chances = chancesToSettle(group.map((p) => ratings[p]), group.map((p) => group.map((q) => cov[p][q])), group.map((p) => group.map((q) => climb(p, q))), SURE);
+    return { place, players: group.map((p) => players[p]), climbs: climbsToSettle(chances), chances };
+  });
+  return {
+    players: order.map((p): Rated => ({
+      player: players[p], rating: ratings[p], margin: margins[p],
+      places: ranked.includes(p) ? [best(p), ranked.length - ranked.filter((q) => ahead(p, q)).length] : null, tied: ranked.includes(p) ? close(p).map((q) => players[q]) : [],
+    })),
+    ties,
+  };
 }

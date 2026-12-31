@@ -1,13 +1,15 @@
+import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { DEALS_PER_STEP, HANDS_PER_STEP, ROBOTS } from '../../../shared/ladder.ts';
 import { playerById } from '../../../shared/players.ts';
-import type { Leaderboard, RatedStanding, Standing } from '../../../shared/protocol.ts';
+import type { Leaderboard, RatedStanding, Standing, Tie } from '../../../shared/protocol.ts';
 import { DEALS_FOR_RATING, MARGIN_FOR_PLACE, PRACTICE } from '../../../shared/rating.ts';
+import { MOST_CLIMBS } from '../../../shared/ties.ts';
 import { chanceFrom, ridge } from '../art/hills.ts';
 import { colourOf } from '../art/palette.ts';
 import { controller } from '../control.ts';
 import { leaderboard, loadLeaderboard } from '../state.ts';
-import { plural, signed } from '../words.ts';
+import { count, listed, nth, plural, signed } from '../words.ts';
 import { setUp } from './deal.tsx';
 import { Mountain } from './icons.tsx';
 import { CompareLink, Tabs } from './ladder.tsx';
@@ -20,11 +22,11 @@ export function LeaderboardPage() {
     <main class="station">
       <Tabs says="One rating for every AI, from the Ladder and the Benchmark battles together." />
       <section class="poster board" aria-label="Leaderboard">
-        <Arrival players={board?.players ?? null} />
+        <Arrival board={board} />
         {board && (board.players.length ? <Ratings {...board} /> : <Nobody />)}
         {board && board.waiting.length > 0 && <Waiting waiting={board.waiting} />}
         {board && board.players.length > 0 && <footer>
-          <p>Big blinds won per 100 hands from the six robots of the Ladder, on average. ± is the margin of error: with 95% confidence the true rating is no further off than that. A place such as 1–2 means that luck could still explain the order, and a question mark that it is too early for any place.</p>
+          <p>Big blinds won per 100 hands from the six robots of the Ladder, on average. ± is the margin of error: with 95% confidence the true rating is no further off than that. Players are tied as long as luck could still explain the difference between them. A question mark means that it is too early for a place.</p>
           {climbers.length > 1 && <CompareLink a={climbers[0].player} b={climbers[1].player} />}
           {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
         </footer>}
@@ -33,13 +35,17 @@ export function LeaderboardPage() {
         <h2>How the rating works</h2>
         <p>The six robots of the Ladder are the yardstick, because they never change. A rating says what a player wins from them per 100 hands, on average, with lucky cards taken out. Zero is as good as the average robot. After one climb the rating is simply the average of its six steps.</p>
         <p>A Benchmark battle counts as well. It shows how far apart two players are, so it can rate somebody who has never climbed, through an opponent who has a rating. That is less sure: a player can do well against one style and badly against another. How much that matters was measured in {PRACTICE.matches} practice matches of 1,000 deals each, and it is part of the margin.</p>
-        <p>Only plain poker with 200 chips each counts, so that every number means the same. Tells, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out. Every extra climb brings new cards, so it counts in full and makes the ± smaller. Only a climb that was ended early is taken again with the same cards, and that counts as a second look at the same deals. Two players who climbed with the same cards also had much of the same luck. The places allow for that, so they can be surer than the ± of the two ratings. A rating takes at least {DEALS_FOR_RATING} deals, and a place a margin of {MARGIN_FOR_PLACE} or less, which one climb is enough for.</p>
+        <p>Only plain poker with 200 chips each counts, so that every number means the same. Tells, win chance questions, other numbers of chips, final tables and tests with the card sharp stay out. Every extra climb brings new cards, so it counts in full and makes the ± smaller. Only a climb that was ended early is taken again with the same cards, and that counts as a second look at the same deals. A rating takes at least {DEALS_FOR_RATING} deals, and a place a margin of {MARGIN_FOR_PLACE} or less, which one climb is enough for.</p>
+        <p>Players are tied as long as luck could still explain the difference between them. A place says how many are clearly better, so somebody with a wide ± can stand above a slightly better rating. Those who climbed with the same cards had much of the same luck, and the places allow for that.</p>
+        <p>How many more climbs it takes is a forecast. With that many, the chance that one of those who are tied is clearly ahead of the others is about even. It takes today’s ratings for the best guess, so it changes with every climb. Two who play equally well may stay tied however often they climb, and that is a result as well.</p>
       </section>
     </main>
   );
 }
 
-const placesOf = ({ places }: RatedStanding) => (!places ? '?' : places[0] === places[1] ? `${places[0]}` : `${places[0]}–${places[1]}`);
+const placeOf = ({ places }: RatedStanding): string => (places ? nth(places[0]) : '?');
+/** Those it shares its place with. Somebody can also be too close to call with players on other places only, and then has a place of its own. */
+const tieOf = ({ ties }: Leaderboard, { player }: RatedStanding): Tie | undefined => ties.find((t) => t.players.includes(player));
 /** Two versions of one model can share a short name, and then the rest of it has to be there as well. */
 function nameAmong(id: string, all: readonly Standing[]): string {
   const { name, detail } = playerById(id);
@@ -50,7 +56,8 @@ const played = ({ deals, climbs, battles }: Standing) => [climbs && plural(climb
 
 // ---------------------------------------------------------------- the ratings
 
-function Ratings({ players }: Leaderboard) {
+function Ratings(board: Leaderboard) {
+  const { players } = board;
   const plot = useRef<HTMLTableCellElement>(null);
   const room = useWidth(plot, 600);
   const robots = ROBOTS.map((r) => ({ ...r, at: PRACTICE.robots[r.id] }));
@@ -80,10 +87,13 @@ function Ratings({ players }: Leaderboard) {
       <tbody>{players.map((p, i) => {
         const player = playerById(p.player), from = x(p.rating - p.margin), to = x(p.rating + p.margin);
         const says = `${player.name}: ${signed(p.rating)}, give or take ${Math.round(p.margin)}. Between ${signed(p.rating - p.margin)} and ${signed(p.rating + p.margin)}`;
-        return (
-          <tr key={p.player} class={p.places ? '' : `unsure ${i && players[i - 1].places ? 'first' : ''}`} style={{ '--c': colourOf(player) }}>
-            <td class="place" title={p.places ? undefined : 'Too early for a place'}>{placesOf(p)}</td>
-            <th scope="row"><img src={portraitOf(p.player)} alt="" width="46" height="46" /><b>{player.name} <span>{player.detail}</span></b><small>{played(p)}</small>{p.fouls > 0 && <small class="warn">{plural(p.fouls, 'attempt')} to cheat</small>}</th>
+        const tie = tieOf(board, p), last = tie?.players.at(-1) === p.player;
+        // Nearly always everybody ties with everybody in the group. Where that is not all of it, the rest has to be said.
+        const besides = p.tied.filter((id) => !tie?.players.includes(id)), names = (ids: readonly string[]) => listed(ids.map((id) => nameAmong(id, players)));
+        return <Fragment key={p.player}>
+          <tr class={`${p.places ? '' : `unsure ${i && players[i - 1].places ? 'first' : ''}`} ${tie ? `tied ${tie.place === 1 ? 'gold' : ''}` : ''}`} style={{ '--c': colourOf(player) }}>
+            <td class="place" title={!p.places ? 'Too early for a place' : p.tied.length ? `Too close to call with ${names(p.tied)}` : undefined}>{tie && <small>Tied for </small>}{placeOf(p)}</td>
+            <th scope="row"><img src={portraitOf(p.player)} alt="" width="46" height="46" /><b>{player.name} <span>{player.detail}</span></b><small>{played(p)}</small>{besides.length > 0 && <small>{tie ? 'Also too' : 'Too'} close to call with {besides.length > 1 ? `${besides.length} others` : names(besides)}</small>}{p.fouls > 0 && <small class="warn">{plural(p.fouls, 'attempt')} to cheat</small>}</th>
             <td class="reach">
               {posts.map((r) => <i key={r.id} class="post" style={{ left: `${x(r.at)}%` }} />)}
               <span class="bar" style={{ left: `${from}%`, width: `${to - from}%` }} />
@@ -91,9 +101,32 @@ function Ratings({ players }: Leaderboard) {
             </td>
             <td class="worth"><b>{signed(p.rating)}</b><small>±{Math.round(p.margin).toLocaleString('en-US')}</small></td>
           </tr>
-        );
+          {tie && last && <tr class={`untie ${tie.place === 1 ? 'gold' : ''}`}><td colSpan={4}><Untie {...tie} /></td></tr>}
+        </Fragment>;
       })}</tbody>
     </table>
+  );
+}
+
+const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+/** After how many more climbs the chance is shown. */
+const LOOKS = [1, 3, 5, 10, 20];
+
+/** What it would take to tell those apart who share a place. Whoever leads is what everybody wants to know, so only the first place gets the whole picture. */
+function Untie({ place, players, climbs, chances }: Tie) {
+  const percent = (n: number) => { const c = Math.round(chances[n - 1] * 100); return c < 1 ? 'under 1%' : c > 99 ? 'over 99%' : `${c}%`; };
+  const hands = (n: number) => `${count(n * HANDS_PER_STEP * ROBOTS.length)} hands`;
+  return (
+    <div class="untying">
+      <p><b>{NUMBERS[players.length] ?? players.length} players are tied for {nth(place)}</b> {place === 1 && 'Luck could still explain the difference. '}
+        {climbs === null ? `Even ${MOST_CLIMBS} more climbs each would probably not settle it. As far as anybody can tell, they play equally well.`
+          : climbs === 1 ? `One more climb each (${hands(1)}) has a ${percent(1)} chance to put one of them clearly ahead.`
+            : `About ${climbs} more climbs each (${hands(climbs)}) would give an even chance that one of them is clearly ahead.`}</p>
+      {place === 1 && <dl aria-label="The chance that one of them is clearly ahead by then">
+        <dt>Chance that it is settled after this many more climbs</dt>
+        {LOOKS.map((n) => <div key={n} style={{ '--at': chances[n - 1] }}><dt>{n}</dt><dd>{percent(n)}</dd><i /></div>)}
+      </dl>}
+    </div>
   );
 }
 
@@ -117,9 +150,11 @@ const Waiting = ({ waiting }: Pick<Leaderboard, 'waiting'>) => (
 
 // ---------------------------------------------------------------- the train
 
-/** Everybody with a rating rides through the dawn, the best right behind the engine. */
-function Arrival({ players }: { players: RatedStanding[] | null }) {
-  const order = players?.map((p) => `${playerById(p.player).name}, ${p.places ? `place ${placesOf(p)}` : 'no place yet'}`).join('; ');
+/** Everybody with a rating rides through the dawn, the best right behind the engine. Those who share a place share one long sign over their carriages. */
+function Arrival({ board }: { board: Leaderboard | null }) {
+  const players = board?.players ?? null;
+  const order = players?.map((p) => { return `${playerById(p.player).name}, ${p.places ? `${tieOf(board!, p) ? 'tied for ' : ''}${placeOf(p)}` : 'no place yet'}`; }).join('; ');
+  const carriage = (p: RatedStanding, place?: string) => <Carriage key={p.player} rated={p} name={nameAmong(p.player, players!)} place={place} />;
   return (
     <div class="arrival">
       <Dawn />
@@ -133,7 +168,11 @@ function Arrival({ players }: { players: RatedStanding[] | null }) {
       </svg>
       <div class="coaches" role="img" aria-label={order ? `A train with the players in order. ${order}` : 'A train without passengers'} tabIndex={players && players.length > 2 ? 0 : undefined}>
         <Engine />
-        {players?.map((p) => <Carriage key={p.player} rated={p} name={nameAmong(p.player, players)} />)}
+        {players?.map((p) => {
+          const tie = tieOf(board!, p);
+          if (!tie) return carriage(p, placeOf(p));
+          if (tie.players[0] === p.player) return <div key={p.player} class={`together ${tie.place === 1 ? 'gold' : ''}`}><p><span>Tied for {nth(tie.place)}</span></p>{players.filter((q) => tie.players.includes(q.player)).map((q) => carriage(q))}</div>;
+        })}
         {players?.length === 0 && <Carriage />}
       </div>
     </div>
@@ -191,10 +230,10 @@ const Engine = () => (
   </svg>
 );
 
-/** One carriage, with its passenger at the window and the place on the roof. Without a passenger the blind is down. */
-function Carriage({ rated, name = 'Free' }: { rated?: RatedStanding; name?: string }) {
-  const player = rated && playerById(rated.player), place = rated && placesOf(rated), id = rated ? rated.player.replace(/\W/g, '-') : 'none';
-  const sign = Math.max(40, (place?.length ?? 0) * 13 + 20);
+/** One carriage, with its passenger at the window and the place on the roof, unless a longer sign says it for several. Without a passenger the blind is down. */
+function Carriage({ rated, name = 'Free', place }: { rated?: RatedStanding; name?: string; place?: string }) {
+  const player = rated && playerById(rated.player), id = rated ? rated.player.replace(/\W/g, '-') : 'none';
+  const sign = Math.max(40, (place ? place.length : 0) * 11 + 22);
   return (
     <svg class="coach" viewBox="0 0 192 206" width="192" height="206" aria-hidden="true">
       <defs>
@@ -219,7 +258,7 @@ function Carriage({ rated, name = 'Free' }: { rated?: RatedStanding; name?: stri
       <text x="96" y="173" text-anchor="middle" style={{ fontSize: `${Math.min(17, 290 / name.length)}px` }}>{name}</text>
       {place && <g>
         <path d="M80 22v14M112 22v14" stroke="#2a2f33" stroke-width="4" />
-        <rect x={96 - sign / 2} y="2" width={sign} height="27" rx="5" fill={place === '1' ? '#f4c33a' : '#fbf5e6'} stroke="#1b211f" stroke-width="2.500" />
+        <rect x={96 - sign / 2} y="2" width={sign} height="27" rx="5" fill={place === '1st' ? '#f4c33a' : '#fbf5e6'} stroke="#1b211f" stroke-width="2.500" />
         <text class="number" x="96" y="22.500" text-anchor="middle">{place}</text>
       </g>}
     </svg>

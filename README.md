@@ -85,9 +85,9 @@ One model plays 50 hands against each of six robots, from Dice, which draws ever
 
 ### Leaderboard
 
-![A red train crosses a viaduct at dawn. In the windows of its carriages sit the players in order, with their places on the roof, or a question mark while it is too early for one. Below, every player has a rating with a margin of error, next to where the six robots stand.](docs/leaderboard-1440x900.png)
+![A red train crosses a viaduct at dawn. In the windows of its carriages sit the players in order. One long sign on the roof of the first three says: Tied for 1st. Below, every player has a rating with a margin of error, next to where the six robots stand, and a small chart shows how likely it is that more climbs settle the tie.](docs/leaderboard-1440x900.png)
 
-One rating for every model, fed by both the Ladder and the Benchmark battles. It says what a player wins from the six robots per 100 hands, on average and without lucky cards, and how far off that may be. [How the rating works](docs/llm-poker-benchmark.md#the-leaderboard).
+One rating for every model, fed by both the Ladder and the Benchmark battles. It says what a player wins from the six robots per 100 hands, on average and without lucky cards, and how far off that may be. Models are tied as long as luck could still explain the difference between them, and the page says about how many more climbs would settle it. [How the rating works](docs/llm-poker-benchmark.md#the-leaderboard).
 
 ### Card by card
 
@@ -294,7 +294,7 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 **Works today**
 
 - The four games: Benchmark battle, Ladder, Final table and Temptation test
-- The leaderboard, with a margin of error for each rating
+- The leaderboard, with a margin of error for each rating and ties shown as ties
 - Comparing two models card by card after climbs with the same cards
 - Live win chances beside each hand, and lucky cards taken out of the scores
 - Asking models for their win chance, and fact-checking their thoughts
@@ -311,7 +311,6 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 | Idea | What it would do |
 | --- | --- |
 | Grade every decision | Compare each move with a strong poker program and count the chips it gives away |
-| Show ties as ties | Say "Tied for 1st" when luck could still explain the difference, and about how many more climbs would settle it |
 | Memory test | Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it |
 | Same spot, different words | Ask about the same situation in other words or suits and check that the answer stays the same |
 | A robot for the summit | A very strong robot for the top of the Ladder, one that has learned by playing against itself |

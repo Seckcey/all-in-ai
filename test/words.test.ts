@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Timeline, type DecisionEvent } from '../web/src/replay/timeline.ts';
 import { FEW, pilePlaces, stackPlaces } from '../web/src/stage/chips.ts';
-import { board, count, did, doing, listed } from '../web/src/words.ts';
+import { board, count, did, doing, listed, nth } from '../web/src/words.ts';
 import { finalWith, open, settings, tempDir, until } from './helpers.ts';
 
 test('chips are written the way people write them', () => {
@@ -43,4 +43,5 @@ test('the chips on the table always add up, in a handful of columns', () => {
 
 test('a few names in a row read like a sentence', () => {
   assert.deepEqual([listed([]), listed(['Opus 5.6']), listed([2, 3]), listed(['Haiku 5.5', 'GPT 6.2', '2 others'])], ['', 'Opus 5.6', '2 and 3', 'Haiku 5.5, GPT 6.2 and 2 others']);
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 20, 21, 32, 111, 123].map(nth), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '20th', '21st', '32nd', '111th', '123rd']);
 });

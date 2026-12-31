@@ -734,11 +734,23 @@ q { quotes: '“' '”'; }
 .coaches { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 0 28px 115px; overflow: auto hidden; scrollbar-width: none; } .coaches::-webkit-scrollbar { display: none; }
 .coaches:focus-visible { outline-offset: -4px; }
 .coaches svg { flex: none; overflow: visible; } .coach { margin-left: 7px; } .loco { position: relative; z-index: 1; }
-.coach text { font: 800 17px var(--slab); letter-spacing: -.01em; fill: var(--ivory); } .coach .number { font-size: 20px; font-weight: 850; fill: var(--ink); }
+.coach text { font: 800 17px var(--slab); letter-spacing: -.01em; fill: var(--ivory); } .coach .number { font-size: 19px; font-weight: 850; fill: var(--ink); }
+/* One sign over all the carriages of those who are tied. The words stay in sight when the train is longer than the window. */
+.together { position: relative; flex: none; display: flex; align-items: flex-end; } .together::before { content: ''; position: absolute; top: 25px; left: 47px; right: 40px; height: 12px; background: repeating-linear-gradient(90deg, #2a2f33 0 4px, transparent 4px 199px); }
+.together > p { position: absolute; z-index: 1; top: 0; left: 30px; right: 22px; display: flex; justify-content: center; border-radius: 6px; background: #fbf5e6; box-shadow: inset 0 0 0 2.500px #1b211f, 0 3px 8px rgb(20 14 30 / .35); color: var(--ink); } .together.gold > p { background: linear-gradient(180deg, #f9d25c, #eab52c); }
+.together span { position: sticky; left: 14px; right: 14px; padding: 3px 14px 5px; font: 850 20px/1.15 var(--slab); letter-spacing: -.015em; white-space: nowrap; }
 .board table { table-layout: fixed; } .board thead th { vertical-align: bottom; padding-bottom: 5px; }
 .board th:first-child, .board td:first-child { width: 104px; padding-left: 26px; } .board th:nth-child(2) { width: 312px; text-align: left; } .board th:last-child, .board td:last-child { width: 128px; padding-right: 28px; }
 .board tbody tr { height: 74px; } .board tbody tr:first-child { border-top: 1.5px solid #b9ac8b; }
-.board .place { font: 850 25px/1 var(--slab); letter-spacing: -.02em; }
+.board .place { font: 850 25px/1 var(--slab); letter-spacing: -.02em; } .board .place small { display: block; margin-bottom: 3px; font: 640 12.5px/1 var(--grot); letter-spacing: 0; color: var(--soft); white-space: nowrap; }
+/* Those who share a place stand in one frame, with what it would take to tell them apart at its foot. Only the first place is gold. */
+.board :is(.tied, .untie) { --face: #f3ead2; --edge: #a99b74; --line: #e0d4b2; background: var(--face); border-top-color: var(--line); } .board :is(.tied, .untie).gold { --face: #f9eecb; --edge: #e3b23a; --line: #e9d9a6; }
+.board :is(.tied, .untie) td:first-child { box-shadow: inset 6px 0 0 var(--edge); } .board .tied .dot { box-shadow: 0 0 0 2.5px var(--face); } .board tr:not(.tied) + .tied, .board .untie + tr { border-top: 1.5px solid #b9ac8b; }
+.board .untie { height: auto; } .board .untie td { padding: 0; }
+.untying { display: flex; align-items: center; justify-content: space-between; gap: 14px 40px; padding: 13px 28px 14px 26px; } .untying p { flex: 0 1 600px; font-weight: 520; line-height: 1.42; text-wrap: pretty; } .untying b { display: block; font: 800 19px/1.35 var(--slab); letter-spacing: -.01em; }
+.untie:not(.gold) .untying { padding-block: 9px 11px; } .untie:not(.gold) p { flex: 1; } .untie:not(.gold) b { display: inline; margin-right: 8px; font: 700 15.5px/1.4 var(--slab); }
+.untying dl { flex: none; display: grid; grid-template-columns: repeat(5, 70px); } .untying dl > dt { grid-column: 1 / -1; margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--soft); text-align: center; }
+.untying dl div { display: flex; flex-direction: column-reverse; text-align: center; } .untying dd { position: relative; font: 780 15px/1 var(--slab); padding-bottom: 4px; } .untying div dt { padding-top: 4px; border-top: 1.5px solid #b9ac8b; font-size: 13px; line-height: 1.2; font-weight: 640; } .untying i { order: 1; height: calc(var(--at) * 46px); min-height: 1px; margin: 0 11px; border-radius: 4px 4px 0 0; background: var(--edge); } .untying dd { order: 2; }
 .board tbody th { position: relative; padding-left: 72px; text-align: left; } .board tbody th b { display: block; font: 760 18.5px/1.2 var(--slab); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; } .board tbody th b span { font: 560 14px var(--grot); letter-spacing: 0; color: var(--soft); } .board tbody th small { display: block; margin-top: 1px; color: var(--soft); font-size: 13px; font-weight: 540; }
 .board tbody th small.warn { color: var(--vermilion-deep); font-weight: 680; }
 .board tbody img { position: absolute; left: 14px; top: 50%; margin-top: -23px; border-radius: 50%; background: linear-gradient(#ffe6ae, #e2a352); box-shadow: 0 0 0 3px var(--c); }
@@ -854,6 +866,8 @@ q { quotes: '“' '”'; }
   .board tbody .place { padding: 0; font-size: 21px; min-width: 24px; } .board tbody th { padding: 0 8px 0 70px; } .board tbody th small { white-space: normal; } .board tbody img { left: 14px; } .board tbody th b { font-size: 17px; } .board tbody .worth { padding: 0; } .board .worth b { font-size: 22px; }
   .board .nobody { display: grid; gap: 14px; padding: 18px 16px; justify-items: start; } .board footer { flex-wrap: wrap; padding: 10px 16px 14px; } .waiting { padding-inline: 16px; }
   .board .reach { grid-column: 1 / -1; grid-row: 2; height: 34px; margin-top: 4px; }
+  .board tbody th b { white-space: normal; } .board:has(.tied) .place { min-width: 48px; } .board .place small { font-size: 12px; } .board :is(.tied, .untie) { box-shadow: inset 5px 0 0 var(--edge); } .board :is(.tied, .untie) td:first-child { box-shadow: none; }
+  .board tbody .untie { display: block; padding: 0; } .untying { flex-direction: column; align-items: stretch; padding: 12px 16px 14px 18px; } .untying p { flex: none; } .untying dl { grid-template-columns: repeat(5, 1fr); }
   .poster > footer:has(.second) { flex-wrap: wrap; } .poster > footer:has(.second) p { flex: 1 1 100%; }
   .rooms nav { max-width: 100%; overflow-x: auto; scrollbar-width: none; } .rooms a { padding: 6px 7px; font-size: 13px; }
   .poster .race header { position: static; width: auto; margin: 10px 10px 0; padding: 12px 17px 14px; } .race h2 { font-size: 25px; } .race header p { margin-top: 4px; font-size: 14px; } .race .tick { font-size: 11.5px; }

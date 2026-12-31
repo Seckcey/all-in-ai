@@ -61,6 +61,8 @@ export const signed = (n: number): string => (Math.round(n) === 0 ? '0' : `${n >
 export const spread = ({ low, high }: { low: number; high: number }): number => Math.round((high - low) / 2);
 
 export const seconds = (ms: number): string => (ms < 950 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
+/** 1st, 2nd, 3rd, 4th, 11th, 21st */
+export const nth = (n: number): string => `${n}${(n % 100 > 10 && n % 100 < 14 ? '' : ['', 'st', 'nd', 'rd'][n % 10]) || 'th'}`;
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 /** "Qwen 2.5, Llama 3.2 and Opus 5.6" */
 export const listed = (all: readonly (string | number)[]): string => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);

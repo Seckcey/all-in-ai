@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it, test } from 'node:test';
 import { COURSE, ROBOTS } from '../shared/ladder.ts';
 import type { MatchSettings, PlayerId } from '../shared/protocol.ts';
-import { DEALS_FOR_RATING, MARGIN_FOR_PLACE, PRACTICE, rate, solve, type Meeting } from '../shared/rating.ts';
+import { DEALS_FOR_RATING, MARGIN_FOR_PLACE, PRACTICE, rate, type Meeting } from '../shared/rating.ts';
+import { solve } from '../shared/matrix.ts';
 import { counts, leaderboard, type MatchForLeaderboard } from '../server/match/leaderboard.ts';
 import { finalWith, settings } from './helpers.ts';
 
@@ -118,6 +119,11 @@ test('the leaderboard is fed by both modes', () => {
   assert.deepEqual(waiting, [
     { player: GEMINI, deals: 12, climbs: 0, battles: 1, fouls: 0, why: 'unlinked' }, { player: GROK, deals: 12, climbs: 0, battles: 1, fouls: 0, why: 'unlinked' }, { player: 'qwen2.5:1.5b', deals: 4, climbs: 0, battles: 1, fouls: 0, why: 'few' },
   ]);
+
+  // Two climbs that come out nearly the same share the first place, and the site hears what it would take to change that.
+  const [tie, ...others] = leaderboard([...six('one', GPT, 200), ...six('two', OPUS, 180)]).ties;
+  assert.deepEqual([others.length, tie.place, tie.players], [0, 1, [GPT, OPUS]]);
+  assert.ok(tie.climbs && tie.climbs > 1 && tie.chances.every((c) => c === Number(c.toFixed(3))), JSON.stringify(tie));
 
   // The same cards once more say more about the player, but not as much as new cards would.
   const again = leaderboard([...first, ...six('two', GPT, 200)]).players.find((p) => p.player === GPT)!, before = players.find((p) => p.player === GPT)!;

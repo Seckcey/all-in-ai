@@ -535,10 +535,22 @@ export interface RatedStanding extends Standing {
   margin: number;
   /** The places it could have, counted from 1. More than one while somebody else is within reach, and none while the margin is too wide. */
   places: [best: number, worst: number] | null;
+  /** Everybody it is too close to call with, the best first. */
+  tied: PlayerId[];
+}
+/** Players who share a place, because luck could still explain the difference between them. */
+export interface Tie {
+  place: number;
+  players: PlayerId[];
+  /** About how many more climbs each it takes until one of them is clearly ahead: with so many the chance is even. Nothing if it is more than anybody would play. */
+  climbs: number | null;
+  /** The chance of that after 1, 2, 3 … more climbs each, if what is known today is the best guess. */
+  chances: number[];
 }
 export interface Leaderboard {
   /** The best first, and after them everybody it is too early to give a place. */
   players: RatedStanding[];
+  ties: Tie[];
   /** Whoever has results that count, but not enough of them or none that lead to a robot. */
   waiting: (Standing & { why: 'few' | 'unlinked' })[];
 }

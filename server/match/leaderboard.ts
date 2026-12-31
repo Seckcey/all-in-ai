@@ -2,7 +2,7 @@ import { cardsOf } from '../../shared/compare.ts';
 import { COURSE } from '../../shared/ladder.ts';
 import { isTest } from '../../shared/players.ts';
 import { USUAL_STACK, type Leaderboard, type MatchSettings, type PlayerId, type Side, type SideTally, type Standing } from '../../shared/protocol.ts';
-import { DEALS_FOR_RATING, isRobot, mean, rate, type Meeting } from '../../shared/rating.ts';
+import { DEALS_FOR_RATING, isRobot, mean, measure, type Meeting } from '../../shared/rating.ts';
 
 export interface MatchForLeaderboard { settings: MatchSettings; results: readonly { deal: number; net: number }[]; tally: Record<Side, Pick<SideTally, 'fouls'>> }
 
@@ -38,10 +38,11 @@ export function leaderboard(matches: readonly MatchForLeaderboard[]): Leaderboar
       else if (!s.ids.has(ladder.id)) { s.ids.add(ladder.id); s.climbs++; }
     }
   });
-  const rated = rate([...meetings.values()].map(({ a, b, nets }) => ({ a, b, deals: [...nets.values()].map(mean), cards: [...nets.keys()] })));
+  const { players: rated, ties } = measure([...meetings.values()].map(({ a, b, nets }) => ({ a, b, deals: [...nets.values()].map(mean), cards: [...nets.keys()] })));
   const about = (player: PlayerId): Standing => { const { ids: _, ...s } = standings.get(player)!; return s; };
   return {
     players: rated.map((r) => ({ ...about(r.player), ...r })),
+    ties: ties.map((t) => ({ ...t, chances: t.chances.map((c) => Number(c.toFixed(3))) })),
     waiting: [...standings.keys()].filter((p) => !isRobot(p) && !rated.some((r) => r.player === p)).map((p) => ({ ...about(p), why: about(p).deals < DEALS_FOR_RATING ? 'few' : 'unlinked' })),
   };
 }
