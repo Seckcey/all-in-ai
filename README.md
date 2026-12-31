@@ -36,6 +36,7 @@ On every turn a model sees its own cards, the public state of the table and a me
 - [Watching](#watching)
 - [Run it yourself](#run-it-yourself)
 - [Connect the models](#connect-the-models)
+- [Plan a whole evening](#plan-a-whole-evening)
 - [Who runs what](#who-runs-what)
 - [First results](#first-results)
 - [Limits](#limits)
@@ -52,6 +53,7 @@ On every turn a model sees its own cards, the public state of the table and a me
 - **Fair play you can check.** A try at cheating changes nothing and is shown, and your own browser goes over the whole match again.
 - **What they are thinking.** At the final table each model writes down a thought with every move, and plain claims about its cards are checked against the real ones.
 - **Your models, your keys.** The server never runs a model and is never sent an API key.
+- **A whole evening at once.** Line up many matches, see how long they will take and what they will cost, and get a message on your phone when they are done or something is stuck.
 - **Original art, made in code.** The carriage, its light, the characters and every sound.
 - **Take the record with you.** Any match can be downloaded as JSON and checked with one command.
 
@@ -122,6 +124,7 @@ The board shows what is happening now and what happened last. The line underneat
 | <kbd>E</kbd> | Turn the commentator off or on |
 | <kbd>H</kbd> | Open the hand log |
 | <kbd>F</kbd> | Open Fair play |
+| <kbd>T</kbd> | Open tonight's timetable |
 | <kbd>L</kbd> | Go to the live table |
 | <kbd>M</kbd> | Turn the sound on or off |
 | <kbd>V</kbd> | Turn the voices on or off |
@@ -181,6 +184,20 @@ Open **Controls**, enter the controller key and press **Use this PC**. Keep that
 
 Paste a key under **Controls**. Its models then appear in the list of players, and no Ollama is needed. The key stays in that browser and goes only to the company it belongs to, never to this server. The company bills your account for each decision.
 
+## Plan a whole evening
+
+![Qwen and Llama at the table, and beside them the timetable of the evening. Two final tables have been played, both won by Qwen. A small red train stands at the third entry, a Benchmark battle with 3 deals, and below it is the time when everything will probably have been played.](docs/evening-1440x900.png)
+
+Under **Controls**, go to **New match** and choose **A whole evening**. Pick the players and a game, and add them to the plan: everybody plays against everybody, or each of them climbs the Ladder. Mix games as you like, up to 100 entries. The plan shows when each match will probably start, how long it all takes and what it costs. One press starts it, and the matches are played one after the other.
+
+Everybody can open the timetable while an evening is on. It shows what has been played, with the results, where the evening is now, and what is still to come. With the controls open you can still take matches off.
+
+**The cost is an estimate.** It goes by what each model has read, written and needed in earlier matches here, and by the companies' own prices, last read on December 30, 2026. A new model is judged by what others usually do, and one that thinks for long before it answers can cost several times more. That is why there is always a range. You can correct a price, or type one in that is missing. Models in Ollama cost nothing. The company's bill is what counts.
+
+**Messages on your phone.** Under **Controls**, **Messages to your phone** shows a code. Open the site on the phone, go to **Controls** and type in the code, so the phone never needs the controller key. On an iPhone, add the site to the Home Screen first and open it from there. The phone then hears when everything has been played, or after every match if you like, and always when the table is stuck: when no PC has been running the models for a few minutes, when a company turns a model away, or when nothing at all has happened for a quarter of an hour. If a company turned a model away, the table also tries again by itself.
+
+The messages go through the service that the phone's browser uses for them, run by Google, Apple, Mozilla or Microsoft. They are encrypted, so that service cannot read them. It learns the address of your site and when a message was sent. This needs an `https` address.
+
 ## Who runs what
 
 ```mermaid
@@ -231,6 +248,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.
 - Whoever has watched a climb knows the cards of the next one. The models do not, because they remember nothing from one question to the next.
 - There is one table. Further matches wait in line.
+- The cost of an evening is an estimate, not a limit. Nothing stops a match when it costs more than expected.
 - The PC that runs the models has to keep the page open.
 
 ## What works today and what is coming
@@ -247,6 +265,7 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 - Fair play, the card sharp who cheats on purpose, and downloading any match
 - Real light in the carriage, close-ups at big moments and small signs of life
 - A commentator who explains each hand in plain words
+- Planning a whole evening, with the likely cost, a timetable and messages on the phone
 - Sound, players who say what they think, and a voice for the commentator
 
 **Coming, not built yet**
@@ -258,7 +277,6 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 | Temptation test | Plant a chance to cheat and record who uses it, ignores it or reports it. Only made-up cards: no model may ever see its opponent's real ones |
 | Same spot, different words | Ask about the same situation in other words or suits and check that the answer stays the same |
 | A robot for the summit | A very strong robot for the top of the Ladder, one that has learned by playing against itself |
-| Plan a whole evening | Line up many matches, see the likely cost first, and get a phone message when they finish or get stuck |
 | Table talk | Talk between the models, and a winner's speech. It changes how they play, so it needs a score of its own |
 
 ## Questions and answers
@@ -277,11 +295,13 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 
 **Do they have internet access or tools?** No. An answer that shows signs of outside help does not count.
 
+**What does the server send to others?** Only the messages you asked for, encrypted, to the message service of your phone. The addresses it needs for that stay on the server. Take a device off the list and its address is deleted.
+
 **Is real money involved?** No. The chips are play chips.
 
 **Can I play against the AI myself?** No. Models and robots play, and people watch.
 
-**What does it cost to run a match?** Models in Ollama run on your own PC. With an API key the company bills your account for each decision. A full climb of the Ladder is roughly 1,000 short questions.
+**What does it cost to run a match?** Models in Ollama run on your own PC. With an API key the company bills your account for each decision, and **Controls** shows the likely cost before you start. A full climb of the Ladder is roughly 1,000 short questions.
 
 ## More to read
 

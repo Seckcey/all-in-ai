@@ -9,11 +9,13 @@ import {
 import { ControllerAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import { benchmark } from './match/benchmark.ts';
+import { habitsOf } from './match/habits.ts';
 import { leaderboard } from './match/leaderboard.ts';
 import type { Course } from './match/course.ts';
 import type { MatchStore } from './match/store.ts';
 import { ControlError, type Table } from './match/table.ts';
 import type { EngineRoom } from './players/engine.ts';
+import { readSubscription, type Phones, type Subscription } from './push.ts';
 import { HOSTED } from '../shared/players.ts';
 import { isPlayer, playerById, PLAYERS } from './players/registry.ts';
 import { newSeed } from './poker/rng.ts';
@@ -99,6 +101,7 @@ export interface AppContext {
   table: Table;
   broadcast: Broadcast;
   engine: EngineRoom;
+  phones: Phones;
   status(): ServerStatus;
 }
 
@@ -130,6 +133,9 @@ export function createApp(app: AppContext): Server {
       if (parts[0] === 'status') return json(200, app.status());
       if (parts[0] === 'benchmark') return json(200, readBenchmark(app));
       if (parts[0] === 'leaderboard') return json(200, leaderboard(app.store.matches.map((m) => ({ settings: m.settings, results: m.results(), tally: m.summary().tally }))));
+      // What the players have needed so far, to tell how long a match will take and what it will cost.
+      if (parts[0] === 'habits') return json(200, habitsOf(app.store.matches));
+      if (parts[0] === 'phones') return json(200, { key: app.phones.publicKey });
       if (parts[0] === 'stream') {
         if (request.method === 'HEAD') return json(200, null);
         if (app.broadcast.size >= MAX_STREAMS) throw new RequestError(503, 'The platform is full, try again shortly');
@@ -145,6 +151,17 @@ export function createApp(app: AppContext): Server {
         }
       }
       throw new RequestError(404, 'Not found');
+    }
+
+    // A phone gets onto the list with the six digits shown to whoever has the key, and off it by itself.
+    if (request.method === 'POST' && parts[0] === 'phones') {
+      const body = (await readBody(request) ?? {}) as Record<string, unknown>;
+      if (parts[1] === 'known') return json(200, { known: app.phones.knows(text(body.endpoint, 1000)) });
+      if (parts[1] === 'leave') return json(200, { left: app.phones.leave(text(body.endpoint, 1000)) });
+      const subscription = readSubscription(body.subscription);
+      if (!subscription) throw new RequestError(400, 'This browser cannot get messages from here.');
+      if (!app.phones.redeem(text(body.code, 6))) throw new RequestError(401, 'That code is not right, or it is too old. Ask for a new one.');
+      return json(201, welcome(request, subscription, body));
     }
 
     if (request.method !== 'POST' || parts[0] !== 'control') throw new RequestError(405, 'Spectators can look but not touch');
@@ -176,6 +193,28 @@ export function createApp(app: AppContext): Server {
       requireModels('ladder', [player]);
       return json(201, deal(app.course.climb(player, pace, app.config.defaultTimeoutMs)));
     }
+    // A whole evening at once: every match and every climb is checked before the first of them is put on the list.
+    if (parts[1] === 'evening' && parts.length === 2) {
+      const matches = readEvening(await readBody(request), app.config.defaultTimeoutMs).flatMap((item) => {
+        if ('climb' in item) { requireModels('ladder', [item.climb]); return app.course.climb(item.climb, item.pace, app.config.defaultTimeoutMs); }
+        requireModels(item.settings.format, Object.values(item.settings.players), item.settings.guess);
+        return [item];
+      });
+      return json(201, deal(matches));
+    }
+    if (parts[1] === 'evening' && parts[2] === 'clear') return json(200, { cleared: app.table.clear() });
+    if (parts[1] === 'phones') {
+      if (parts.length === 2) return json(200, { phones: app.phones.list });
+      if (parts[2] === 'code') return json(201, { code: app.phones.invite() });
+      if (parts[2] === 'test') { await app.phones.tell({ title: 'This is a test', body: 'Messages from the table get through to this device.', url: '/', tag: 'hello' }); return json(200, { phones: app.phones.list }); }
+      const body = (await readBody(request) ?? {}) as Record<string, unknown>;
+      if (parts[2] === 'remove') { app.phones.remove(text(body.id, 40)); return json(200, { phones: app.phones.list }); }
+      if (parts[2] === 'add') {
+        const subscription = readSubscription(body.subscription);
+        if (!subscription) throw new RequestError(400, 'This browser cannot get messages from here.');
+        return json(201, welcome(request, subscription, body));
+      }
+    }
     if (parts[1] === 'matches' && parts[2] && parts[3]) {
       const id = parts[2], match = app.store.get(id);
       switch (parts[3]) {
@@ -205,6 +244,19 @@ export function createApp(app: AppContext): Server {
     }
   }
 
+  /** Put a device on the list, and let it know at once. If that message arrives, the others will. */
+  function welcome(request: IncomingMessage, subscription: Subscription, body: Record<string, unknown>): { id: string } {
+    const host = request.headers.host ?? '', every = body.every === true;
+    const site = request.headers['x-forwarded-proto'] === 'https' && /^[a-z0-9.-]+$/i.test(host) ? `https://${host}` : '';
+    const phone = app.phones.add(subscription, { label: text(body.label, 40).replace(/[^\w .,()-]/g, '') || 'A device', every, site });
+    if (!phone) throw new RequestError(409, 'There are too many devices on the list already. Take one off first.');
+    void app.phones.tell({
+      title: 'This device is on the list', url: '/', tag: 'hello',
+      body: every ? 'You will hear how every match ended, and when the table is stuck.' : 'You will hear when everything has been played, and when the table is stuck.',
+    }, (p) => p.id === phone.id);
+    return { id: phone.id };
+  }
+
   /** Put matches at the end of the queue. Returns the first of them. */
   function deal(matches: { settings: MatchSettings; seed: string }[]): MatchSummary {
     const [first] = matches.map(({ settings, seed }) => app.store.create(settings, seed));
@@ -212,6 +264,23 @@ export function createApp(app: AppContext): Server {
     app.broadcast.send({ type: 'status', status: app.status() });
     return first.summary();
   }
+}
+
+/** More than anybody can watch in one night. A climb is one item here, and takes several matches. */
+const MOST_ITEMS = 100;
+export function readEvening(body: unknown, defaultTimeoutMs: number): ({ climb: PlayerId; pace: Pace } | { settings: MatchSettings; seed: string })[] {
+  const { items } = (body && typeof body === 'object' ? body : {}) as { items?: unknown };
+  if (!Array.isArray(items) || !items.length || items.length > MOST_ITEMS) throw new RequestError(400, `An evening has 1 to ${MOST_ITEMS} matches`);
+  return items.map((item: Record<string, unknown> | null, i) => {
+    try {
+      if (item?.climb === undefined) return readSettings(item, defaultTimeoutMs);
+      const { player: climb, pace } = readClimb({ player: item.climb, pace: item.pace });
+      return { climb, pace };
+    } catch (error) {
+      if (error instanceof RequestError) throw new RequestError(error.status, `Match ${i + 1}: ${error.message}`);
+      throw error;
+    }
+  });
 }
 
 export function readClimb(body: unknown): { player: PlayerId; pace: Pace } {

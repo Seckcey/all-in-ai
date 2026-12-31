@@ -3,7 +3,7 @@ import { inspect } from '../../shared/inspect.ts';
 import { inWords, type PastAction } from '../../shared/prompt.ts';
 import { higher, type Card } from '../../shared/cards.ts';
 import {
-  CAUGHT_SECONDS, FINALE_SECONDS, levelAt, OPENING_SECONDS, readingSeconds, STEP_SECONDS, type EventOf, type Exchange, type Leg, type Level, type MatchEvent, type Seat, type Side, type Street,
+  CAUGHT_SECONDS, FINALE_SECONDS, levelAt, OPENING_SECONDS, PACE, readingSeconds, STEP_SECONDS, type EventOf, type Exchange, type Leg, type Level, type MatchEvent, type Seat, type Side, type Street,
 } from '../../shared/protocol.ts';
 import { drawForButton, layOut, shuffledDeck } from '../poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../poker/hand.ts';
@@ -15,14 +15,9 @@ import { ModelUnavailable, type Engine } from '../players/engine.ts';
 import { playerById } from '../players/registry.ts';
 import type { MatchRecord, MatchStore } from './store.ts';
 
-/** Broadcast pace leaves room for spectators to see each move. Models usually take longer than this anyway. */
-const BROADCAST_DECISION_MS = 2600;
-const BROADCAST_HAND_MS = 3600;
-/** What a deal came to is shown after its second hand. */
-const BROADCAST_PAIR_MS = 1500;
 /** The ending of a final table, and the all-in before it, which takes longer to watch than to deal. */
-const BROADCAST_FINALE_MS = FINALE_SECONDS * 1000 + 8000;
-const BROADCAST_STEP_MS = STEP_SECONDS * 1000 + 5000;
+const FINALE_MS = FINALE_SECONDS * 1000 + PACE.finale;
+const STEP_MS = STEP_SECONDS * 1000 + PACE.step;
 
 type Unsequenced<T> = T extends unknown ? Omit<T, 'seq' | 't'> : never;
 
@@ -69,6 +64,9 @@ export class Table {
     this.hooks = hooks;
   }
 
+  /** Matches that ended because something broke, and not because somebody wanted them to. */
+  readonly failed = new Set<string>();
+
   get currentMatch(): MatchRecord | null {
     return this.current?.match ?? null;
   }
@@ -82,7 +80,7 @@ export class Table {
     if (!next) return;
     this.running = this.play(next)
       .catch((error) => {
-        if (!(error instanceof Stopped) && !this.closing) console.error(`Match ${next.id} failed:`, error);
+        if (!(error instanceof Stopped) && !this.closing) { this.failed.add(next.id); console.error(`Match ${next.id} failed:`, error); }
         if (!this.closing && !next.isOver) this.end(next, 'stopped');
       })
       .finally(() => {
@@ -139,6 +137,15 @@ export class Table {
       else this.store.discard(match);
       this.hooks.onStatus();
     }
+  }
+
+  /** Take everything off the list that has not begun. The match on the table is played to its end, and so is a climb. */
+  clear(): number {
+    const climb = this.current?.match.settings.ladder?.id;
+    const waiting = this.store.matches.filter((m) => m.status === 'queued' && !m.events.length && (!climb || m.settings.ladder?.id !== climb));
+    for (const match of waiting) this.store.discard(match);
+    if (waiting.length) this.hooks.onStatus();
+    return waiting.length;
   }
 
   /** Leave a running match resumable: the unfinished hand is dealt again after a restart. */
@@ -215,8 +222,8 @@ export class Table {
     this.end(match, 'finished');
     // Everybody watching gets to see how it ended before the next match takes the table.
     if (match.settings.pace !== 'broadcast') return;
-    if (match.winner) await sleep(BROADCAST_FINALE_MS, undefined, { signal });
-    if (match.settings.ladder) await sleep(BROADCAST_STEP_MS, undefined, { signal });
+    if (match.winner) await sleep(FINALE_MS, undefined, { signal });
+    if (match.settings.ladder) await sleep(STEP_MS, undefined, { signal });
   }
 
   private sitDown(match: MatchRecord, index: number): Sitting {
@@ -288,7 +295,7 @@ export class Table {
       signal.throwIfAborted();
       const foul = question.prompt === null ? null
         : inspect(decision.answer, { ...turn, menu: menu.map((m) => m.id), rival: cards.hole[rival], stack: turn.myStack }).foul;
-      if (broadcast) await sleep(Math.max(0, BROADCAST_DECISION_MS + reading - (Date.now() - started)), undefined, { signal });
+      if (broadcast) await sleep(Math.max(0, PACE.decision + reading - (Date.now() - started)), undefined, { signal });
       reading = readingSeconds(decision.thought) * 1000;
 
       const street = hand.street;
@@ -335,7 +342,7 @@ export class Table {
       this.hooks.onReveal(match, deal);
     }
     this.hooks.onStatus();
-    if (broadcast) await sleep(BROADCAST_HAND_MS + reading + (leg === 1 ? BROADCAST_PAIR_MS : 0), undefined, { signal });
+    if (broadcast) await sleep(PACE.hand + reading + (leg === 1 ? PACE.pair : 0), undefined, { signal });
   }
 
   /** Ask for a decision. If the model cannot be reached at all, pause and ask again once somebody resumes the match. */

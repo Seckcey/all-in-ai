@@ -7,7 +7,7 @@ import { keep, recall } from './engine/keep.ts';
 import { actsAt, emptyTable, landsAt, Timeline, type Beat, type LeftOut } from './replay/timeline.ts';
 
 export type Page = 'table' | 'leaderboard' | 'benchmark' | 'ladder';
-export type Panel = 'log' | 'fair' | 'controls';
+export type Panel = 'log' | 'fair' | 'controls' | 'tonight';
 
 export const page = signal<Page>('table');
 export const panel = signal<Panel | null>(null);
@@ -384,10 +384,11 @@ export function connect(): void {
   };
 }
 
-/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /leaderboard, /benchmark or /ladder. */
+/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /leaderboard, /benchmark, /ladder or /tonight. */
 export function openFromAddress(): void {
   const parts = location.pathname.split('/').filter(Boolean);
   page.value = parts[0] === 'leaderboard' || parts[0] === 'benchmark' || parts[0] === 'ladder' ? parts[0] : 'table';
+  if (parts[0] === 'tonight') panel.value = 'tonight';
   if (parts[0] !== 'match' || !parts[1]) return;
   const q = new URLSearchParams(location.search);
   const moment = q.has('event')

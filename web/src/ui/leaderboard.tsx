@@ -8,7 +8,7 @@ import { colourOf } from '../art/palette.ts';
 import { controller } from '../control.ts';
 import { leaderboard, loadLeaderboard } from '../state.ts';
 import { plural, signed } from '../words.ts';
-import { climbNext } from './controls.tsx';
+import { climbNext } from './deal.tsx';
 import { Mountain } from './icons.tsx';
 import { Tabs } from './ladder.tsx';
 import { useWidth } from './size.ts';

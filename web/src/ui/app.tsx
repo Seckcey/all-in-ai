@@ -12,6 +12,7 @@ import { Chart, Lever, Log, Shield, Table } from './icons.tsx';
 import { LadderPage } from './ladder.tsx';
 import { LeaderboardPage } from './leaderboard.tsx';
 import { HandLog } from './log.tsx';
+import { Tonight, TonightDoor } from './tonight.tsx';
 import { CarriageWindow } from './window.tsx';
 
 const toggle = (which: Panel) => () => { panel.value = panel.value === which ? null : which; };
@@ -33,6 +34,7 @@ function Service() {
   const trouble = viewer.running.value ? status.value?.engine.trouble : null;
   return (
     <p class="service">
+      <TonightDoor />
       {link.value === 'lost' && <span class="warned"><i class="lamp bad" />Reconnecting</span>}
       {trouble && link.value !== 'lost' && <span class="warned"><i class="lamp bad" />{trouble}</span>}
       {viewer.report.value?.verdict === 'broken' && <button type="button" class="warned" onClick={() => { panel.value = 'fair'; }}><i class="lamp bad" />This match does not add up</button>}
@@ -65,7 +67,7 @@ export function App() {
       if (page.value !== 'table') return;
       const act: Record<string, () => void> = {
         ' ': () => viewer.toggle(), ArrowRight: () => viewer.step(1), ArrowLeft: () => viewer.step(-1), l: () => viewer.goLive(),
-        c: () => viewer.showCards(!viewer.peek.value), s: () => viewer.skipSwapped(!viewer.skip.value), h: toggle('log'), f: toggle('fair'), m: toggleSound, v: toggleVoices, e: toggleCommentator,
+        c: () => viewer.showCards(!viewer.peek.value), s: () => viewer.skipSwapped(!viewer.skip.value), h: toggle('log'), f: toggle('fair'), t: toggle('tonight'), m: toggleSound, v: toggleVoices, e: toggleCommentator,
       };
       const run = act[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!run || (e.key === ' ' && at.closest('button, a'))) return;
@@ -93,6 +95,7 @@ export function App() {
     {panel.value === 'log' && <HandLog />}
     {panel.value === 'fair' && <FairPlay />}
     {panel.value === 'controls' && <Controls />}
+    {panel.value === 'tonight' && <Tonight />}
     </div>
   );
 }

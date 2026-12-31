@@ -1,4 +1,5 @@
 import type { Card } from './cards.ts';
+import type { EveningStatus } from './evening.ts';
 import type { Climb } from './ladder.ts';
 
 /** Seat 0 is the left-hand seat as the spectator sees the table, seat 1 the right-hand seat. */
@@ -132,6 +133,11 @@ export const OPENING_SECONDS = 9;
 export const FINALE_SECONDS = 6;
 /** On the Ladder a sign tells who waits on the next step, and at the end of it how it went. */
 export const STEP_SECONDS = 5;
+/**
+ * At an easy pace the audience gets time to see everything, in milliseconds: for every move, after every hand, and for what
+ * a deal came to. After a final table and after a step of the Ladder there is a little more. Models usually take longer anyway.
+ */
+export const PACE = { decision: 2600, hand: 3600, pair: 1500, finale: 8000, step: 5000, /** About what a thought adds to a move. */ thought: 2500 } as const;
 
 interface Base {
   seq: number;
@@ -396,6 +402,8 @@ export interface ServerStatus {
     trouble: string | null;
   };
   models: Record<PlayerId, 'ready' | 'missing' | 'unknown'>;
+  /** What is on tonight. Null when nothing has been dealt since anybody kept count. */
+  evening: EveningStatus | null;
 }
 
 /** What a PC says about itself when it offers to run the models. API keys stay on that PC and are never part of this. */

@@ -9,7 +9,7 @@ import { controller } from '../control.ts';
 import { go, matches, page, panel, type Page } from '../state.ts';
 import { plural, signed, spread } from '../words.ts';
 import { local } from './app.tsx';
-import { climbNext } from './controls.tsx';
+import { climbNext } from './deal.tsx';
 import { Mountain } from './icons.tsx';
 import { useWidth } from './size.ts';
 

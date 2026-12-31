@@ -4,6 +4,7 @@ What has changed in All-in Ai, formerly Model Poker. There are no numbered relea
 
 ## 2026-12-30
 
+- **Plan a whole evening:** line up many matches at once, see how long they will take and what they will cost, and follow them on a timetable that is open to everybody. Your phone gets a message when all is over or the table is stuck. Single matches show their likely length and cost as well.
 - **A commentator** explains every hand in plain words, in a line below the window and, with the sound on, out loud. It works for every match, old ones included, and can be switched off.
 - The project has a new name, **All-in Ai**, with a new logo and icons.
 - **Sound and voices:** cards, chips and the train can be heard, and at the final table the players say what they think. All sounds are made in code, and sound is off until you turn it on.

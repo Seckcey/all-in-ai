@@ -25,7 +25,7 @@ Ideas chosen on 2026-12-30. A tick means that it is built and on the site. Withi
 - [x] **Live win chances** beside each hand. "Take the luck out" can use the same calculation.
 - [x] **Sound and voices.** Cards, chips and the train, and characters who speak their thoughts.
 - [x] **A commentator** who explains each hand in plain words. It follows fixed rules and the real cards, so it needs no model, costs nothing and works for old matches too.
-- [ ] **Plan a whole evening.** Line up many matches, see the likely cost first, and get a phone message when they finish or get stuck.
+- [x] **Plan a whole evening.** Line up many matches, see the likely cost first, and get a phone message when they finish or get stuck.
 - [ ] **Table talk** between the models, and a winner's speech. It changes how they play, so it needs a score of its own.
 
 ## More realistic graphics

@@ -17,10 +17,12 @@ There is a picture of this under [Who runs what](../README.md#who-runs-what).
 | `server/poker` | Deck, betting rules, menu of legal moves |
 | `server/match` | The table that runs all three games, the cards of the Ladder, storage, scoring, the leaderboard |
 | `server/players` | Asking for a decision, the baseline bot, the robots of the Ladder, the card sharp, the line to the PC running the models |
-| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the ratings, the prompt, reading and searching an answer, the fact check of thoughts, and the referee that checks a match |
+| `server/evening.ts` | Watches over an evening: remembers what is on, notices when the table is stuck, and tries again by itself when a company turned a model away |
+| `server/push.ts` | Messages to phones: the list of devices, the encryption (RFC 8291) and the four services that deliver them. `web/public/sw.js` shows them on the phone |
+| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the ratings, the prompt, reading and searching an answer, the fact check of thoughts, the referee that checks a match, and the forecast of how long an evening takes and what it costs. The prices are in `shared/prices.ts` |
 | `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
-| `web/src/ui` | Board, plates, line map, hand log, leaderboard, benchmark, Ladder, fair play and controls |
+| `web/src/ui` | Board, plates, line map, hand log, leaderboard, benchmark, Ladder, fair play, controls, and the timetable of an evening |
 | `tools/light` | Works out the light in the carriage. Run `npm run light` after changing the room or a lamp. A test tells you if you forget |
 | `web/src/replay` | Lays a match out along a line of time, and decides what the commentator says about it and when |
 | `web/src/sound` | Makes every sound by calculation in the background, plays each at the moment the picture shows it, and lets the device's own voices read the thoughts and the commentary |

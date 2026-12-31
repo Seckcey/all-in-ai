@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Card } from '../../shared/cards.ts';
+import { noHabit, type Habit } from '../../shared/forecast.ts';
 import { COURSE } from '../../shared/ladder.ts';
 import { systemPrompt } from '../../shared/prompt.ts';
 import type {
@@ -215,6 +216,28 @@ export class MatchRecord {
       };
     }
     return this.cachedSummary;
+  }
+
+  private cachedUsage: { key: string; value: Record<Side, Habit> } | null = null;
+  /** What each side needed so far: moves, time and tokens. */
+  usage(): Record<Side, Habit> {
+    const key = `${this.events.length}:${this.exchanges.size}:${this.voidedHands}`;
+    if (this.cachedUsage?.key !== key) {
+      const value = { A: noHabit(), B: noHabit() };
+      let seats: [Side, Side] = ['A', 'B'];
+      for (const e of this.events) {
+        if (e.type === 'hand_started') seats = e.seats;
+        else if (e.type === 'hand_ended') { value.A.hands++; value.B.hands++; }
+        else if (e.type === 'decision') {
+          const habit = value[seats[e.seat]], said = this.exchanges.get(e.seq);
+          habit.moves++;
+          habit.ms += e.latencyMs;
+          if (said?.promptTokens) { habit.counted++; habit.read += said.promptTokens; habit.written += said.replyTokens ?? 0; }
+        }
+      }
+      this.cachedUsage = { key, value };
+    }
+    return this.cachedUsage!.value;
   }
 
   /** The master seed would give away every deck, so it stays private unless every deal has been completed. */

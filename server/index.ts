@@ -1,17 +1,19 @@
 import type { ServerStatus } from '../shared/protocol.ts';
 import { loadConfig } from './config.ts';
+import { Evening } from './evening.ts';
 import { Broadcast, createApp } from './http.ts';
 import { Course } from './match/course.ts';
 import { MatchStore } from './match/store.ts';
 import { Table } from './match/table.ts';
 import { EngineRoom } from './players/engine.ts';
 import { PLAYERS } from './players/registry.ts';
+import { Phones } from './push.ts';
 
 const config = loadConfig();
 const store = new MatchStore(config.dataDir);
 const course = new Course(config.dataDir);
 const broadcast = new Broadcast();
-const announce = () => broadcast.send({ type: 'status', status: status() });
+const announce = () => { evening.look(); broadcast.send({ type: 'status', status: status() }); };
 const engine = new EngineRoom(announce);
 
 const table = new Table(store, engine, {
@@ -20,6 +22,10 @@ const table = new Table(store, engine, {
   onReveal: (match, deal) => broadcast.send({ type: 'reveal', match: match.id, reveals: match.reveals(deal) }),
   onStatus: announce,
 });
+
+const phones = new Phones(config.dataDir);
+const evening = new Evening(config.dataDir, store, table, engine, (note, to) => void phones.tell(note, to === 'all' ? undefined : (p) => p.every));
+setInterval(() => evening.tick(), 15_000).unref();
 
 function status(): ServerStatus {
   return {
@@ -30,13 +36,15 @@ function status(): ServerStatus {
     models: Object.fromEntries(PLAYERS.map((p) => [
       p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown',
     ])),
+    evening: evening.status,
   };
 }
 
-const server = createApp({ config, store, course, table, broadcast, engine, status });
+const server = createApp({ config, store, course, table, broadcast, engine, phones, status });
 server.listen(config.port, config.host, () => {
   console.log(`All-in Ai is on http://${config.host}:${config.port} with ${store.matches.length} saved matches`);
 });
+evening.look();
 table.wake();
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

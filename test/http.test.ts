@@ -1,3 +1,4 @@
+import { createECDH } from 'node:crypto';
 import { get } from 'node:http';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,9 @@ import { Course } from '../server/match/course.ts';
 import { MatchStore } from '../server/match/store.ts';
 import { Table } from '../server/match/table.ts';
 import { EngineRoom } from '../server/players/engine.ts';
+import { Evening } from '../server/evening.ts';
 import { PLAYERS } from '../server/players/registry.ts';
+import { Phones } from '../server/push.ts';
 import { tempDir, until } from './helpers.ts';
 
 const KEY = 'a-long-controller-key';
@@ -20,6 +23,7 @@ let base = '';
 let stop = () => {};
 let engine: EngineRoom;
 let store: MatchStore;
+const posted: { url: string; bytes: number }[] = [];
 
 before(async () => {
   mkdirSync(join(dir, 'web', 'assets'), { recursive: true });
@@ -27,7 +31,7 @@ before(async () => {
   writeFileSync(join(dir, 'secret.txt'), 'do not serve');
   store = new MatchStore(dir);
   const broadcast = new Broadcast();
-  const announce = () => broadcast.send({ type: 'status', status: status() });
+  const announce = () => { evening.look(); broadcast.send({ type: 'status', status: status() }); };
   engine = new EngineRoom(announce);
   const table = new Table(store, engine, {
     onEvent: (m, event) => broadcast.send({ type: 'event', match: m.id, event }),
@@ -35,13 +39,16 @@ before(async () => {
     onReveal: (m, deal) => broadcast.send({ type: 'reveal', match: m.id, reveals: m.reveals(deal) }),
     onStatus: announce,
   });
+  const phones = new Phones(dir, async (url, { body }) => { posted.push({ url, bytes: body.length }); return { status: 201 }; });
+  const evening = new Evening(dir, store, table, engine, () => {});
   const status = (): ServerStatus => ({
+    evening: evening.status,
     players: [...PLAYERS], matches: store.matches.map((m) => m.summary()), current: table.currentMatch?.id ?? null,
     engine: { online: engine.online, stalled: engine.stalled, trouble: table.trouble },
     models: Object.fromEntries(PLAYERS.map((p) => [p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown'])),
   });
   const config = { port: 0, host: '127.0.0.1', dataDir: dir, webDir: join(dir, 'web'), controllerKey: KEY, defaultTimeoutMs: 5000 };
-  const server = createApp({ config, store, course: new Course(dir), table, broadcast, engine, status });
+  const server = createApp({ config, store, course: new Course(dir), table, broadcast, engine, phones, status });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   stop = () => { void table.shutDown(); engine.close(); broadcast.close(); server.closeAllConnections(); server.close(); };
@@ -325,6 +332,72 @@ test('one call deals a climb up the whole ladder, on the same terms for everybod
   await until(() => steps[0].isOver, 'the climb stops');
   assert.deepEqual(store.matches.slice(before).map((m) => m.id), [first.id], 'and takes the steps after it along');
   pc.close(); await pc.done;
+});
+
+test('a whole evening is checked first and dealt then, and the rest of it can be called off', async () => {
+  const robots = { players: { A: 'baseline', B: 'cardsharp' }, mode: 'tells', pairs: 1, pace: 'broadcast' }, final = { ...robots, pairs: undefined, format: 'final', stack: 20 };
+  assert.equal((await post('/api/control/evening', { items: [robots] }, null)).status, 401);
+  assert.equal((await post('/api/control/evening/clear', {}, null)).status, 401);
+  const count = store.matches.length;
+  for (const [items, wrong] of [
+    [[], /1 to 100/], [undefined, /1 to 100/], [Array(101).fill(robots), /1 to 100/], [[robots, { ...robots, pairs: 0 }], /^Match 2: /], [[robots, null], /^Match 2: /],
+    [[robots, { climb: 'baseline' }], /^Match 2: /], [[robots, { climb: 'qwen2.5:1.5b', pace: 'express' }], /./],
+  ] as const) {
+    const response = await post('/api/control/evening', { items });
+    assert.ok(response.status === 400 || response.status === 409, `${response.status}`);
+    assert.match(((await response.json()) as { error: string }).error, wrong);
+  }
+  assert.equal(store.matches.length, count, 'nothing is dealt unless all of it can be');
+
+  const pc = await connectPc(['qwen2.5:1.5b'], firstCheap);
+  assert.equal((await post('/api/control/evening', { items: [robots, final, { climb: 'qwen2.5:1.5b', pace: 'express' }, robots] })).status, 201);
+  const status = async () => (await (await fetch(`${base}/api/status`)).json()) as ServerStatus;
+  const planned = (await status()).evening!;
+  assert.deepEqual([planned.over, planned.matches.length], [false, 9]);
+  assert.deepEqual(planned.matches.map((id) => store.get(id)!.settings.format).slice(0, 2), ['paired', 'final']);
+  assert.deepEqual(await (await post('/api/control/evening/clear')).json(), { cleared: 8 });
+  const { evening, current } = await status();
+  assert.deepEqual(evening!.matches, [current]);
+  await post(`/api/control/matches/${current}/stop`);
+  await until(() => store.get(current!)!.isOver, 'the match is over');
+  pc.close();
+});
+
+test('a phone gets on the list with a code, and nobody else does', async () => {
+  const { key } = (await (await fetch(`${base}/api/phones`)).json()) as { key: string };
+  assert.equal(Buffer.from(key, 'base64url').length, 65);
+  const pair = createECDH('prime256v1');
+  pair.generateKeys();
+  const subscription = { endpoint: 'https://web.push.apple.com/QAbc', keys: { p256dh: pair.getPublicKey('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') } };
+  for (const path of ['', '/code', '/test', '/add', '/remove']) assert.equal((await post(`/api/control/phones${path}`, { subscription }, null)).status, 401, path);
+  assert.equal((await post('/api/phones', { code: '123456', subscription }, null)).status, 401);
+  const { code } = (await (await post('/api/control/phones/code')).json()) as { code: string };
+  assert.equal((await post('/api/phones', { code, subscription: { ...subscription, endpoint: 'https://example.com/x' } }, null)).status, 400);
+  assert.equal((await post('/api/phones', { code, subscription, every: true, label: 'iPhone <b>' }, null)).status, 201);
+  await until(() => posted.length === 1, 'it is welcomed');
+  assert.equal(posted[0].url, subscription.endpoint);
+  assert.equal((await post('/api/phones', { code, subscription }, null)).status, 401, 'a code works once');
+
+  const known = async (endpoint: string) => ((await (await post('/api/phones/known', { endpoint }, null)).json()) as { known: boolean }).known;
+  assert.deepEqual([await known(subscription.endpoint), await known('https://web.push.apple.com/other')], [true, false]);
+  const list = async () => ((await (await post('/api/control/phones')).json()) as { phones: { id: string; label: string; every: boolean }[] }).phones;
+  const [phone, ...others] = await list();
+  assert.deepEqual([phone.label, phone.every, others.length], ['iPhone b', true, 0]);
+  assert.ok(!JSON.stringify(phone).includes('QAbc'), 'its address stays on the server');
+  assert.ok(!JSON.stringify(await (await fetch(`${base}/api/status`)).json()).includes('iPhone'), 'and spectators do not see it at all');
+  assert.deepEqual(await (await post('/api/phones/leave', { endpoint: 'https://web.push.apple.com/other' }, null)).json(), { left: false });
+  assert.deepEqual(await (await post('/api/phones/leave', { endpoint: subscription.endpoint }, null)).json(), { left: true });
+  assert.deepEqual(await list(), []);
+  // Whoever has the key does not need a code.
+  assert.equal((await post('/api/control/phones/add', { subscription, every: false, label: 'Windows PC' })).status, 201);
+  await until(() => posted.length === 2, 'it is welcomed too');
+  await post('/api/control/phones/remove', { id: (await list())[0].id });
+  assert.deepEqual(await list(), []);
+});
+
+test('what the players have needed so far is there for everybody to read', async () => {
+  const habits = (await (await fetch(`${base}/api/habits`)).json()) as Record<string, Record<string, { moves: number }>>;
+  assert.ok(Object.values(habits).some((h) => h.battle?.moves > 0));
 });
 
 test('a page from before the last update still plays pairs, but no final table', async () => {
