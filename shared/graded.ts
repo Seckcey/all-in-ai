@@ -16,8 +16,9 @@ export const QUESTION_RULES = 1;
 export const GRADED_RULES = 2;
 /**
  * Everybody is asked in the same way. The thinking that a company calls "medium" is what most people get from its models, or a little less.
- * The time limit is only there for an answer that never comes. A model that writes 30 tokens a second can use up all the room that it has for
- * thinking before it is over, so nobody is marked down for being slow. `memory` and `room`, both in tokens, are for small models.
+ * The time limit is meant for an answer that never comes. A model that writes 30 tokens a second can use up all the room that it has for
+ * thinking before it is over. Only xAI does not count the thinking towards that room, so Grok can think until its time is up, and does.
+ * `memory` and `room`, both in tokens, are for small models.
  */
 export const ASKED: { effort: Effort; timeoutMs: number; temperature: number; memory: number; room: number } = { effort: 'medium', timeoutMs: 1_200_000, temperature: 0, memory: 8192, room: 220 };
 /**
