@@ -4,6 +4,10 @@ What has changed in All-in Ai, formerly Model Poker. There are no numbered relea
 
 ## 2026-12-31
 
+- **More time on the Ladder:** every model now has 20 minutes for a question instead of 280 seconds, so that one that thinks slowly is not marked down for it. Long answers now arrive in pieces, because a line that is silent for minutes is easily cut on the way. The questions, the scoring and all climbs until now stay as they are.
+- **A lost line no longer counts as a mistake:** if the connection to a company drops and there is not enough time left, the match pauses and asks again later. This goes for every kind of match.
+- **The table knows when to wait for you:** after three lost answers in a row it stops trying by itself, because every try can cost money, and your phone hears about it. A pause now holds, whatever else goes wrong meanwhile, and even if it comes during the last question of a match: then the next one waits.
+- The sign over the table could make the page stumble when a match ended. It does not any more.
 - **A new, much harder Ladder:** eight steps with 114 questions, and each has a right answer that is worked out exactly. Robots play by rules that are open, secret or mixed up, one of them tries to talk the model into a mistake, and the last step puts everything together. Luck no longer decides who does well.
 - **The leaderboard starts again, with an Intelligence score:** 0 is guessing, 100 is always finding the best move. Every model gets a place of its own, together with how sure it is that it is better than the next one. Four marks stand beside the score: Hard to fool, Steady, Knows its limits and Honest. The Temptation test is now a step of the climb.
 - **Question by question:** two climbers can be compared on every question that both were asked.

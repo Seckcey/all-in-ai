@@ -30,10 +30,13 @@ export function helpers(calls: unknown[], sources = false): string {
 export class Unanswered extends Error {
   readonly failure: 'model_error' | 'unavailable';
   readonly aside: string;
-  constructor(failure: 'model_error' | 'unavailable', message: string, aside = '') {
+  /** The model had begun, and its answer got lost. Whoever asks again may have to pay again. */
+  readonly lost: boolean;
+  constructor(failure: 'model_error' | 'unavailable', message: string, aside = '', lost = false) {
     super(message);
     this.failure = failure;
     this.aside = aside;
+    this.lost = lost;
   }
 }
 

@@ -31,7 +31,7 @@ function status(): ServerStatus {
     players: [...PLAYERS],
     matches: store.matches.map((m) => m.summary()),
     current: table.currentMatch?.id ?? null,
-    engine: { online: engine.online, stalled: engine.stalled, trouble: table.trouble },
+    engine: { online: engine.online, stalled: engine.stalled, trouble: table.trouble, ...(table.trouble && table.waits && { waits: true as const }) },
     models: Object.fromEntries(PLAYERS.map((p) => [
       p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown',
     ])),

@@ -10,13 +10,21 @@ import type { EventOf, Effort, Graded, MatchEvent } from './protocol.ts';
 export const KINDS = ['open', 'ahead', 'secret', 'three', 'talk', 'again', 'summit'] as const;
 export type Kind = (typeof KINDS)[number];
 
-/** Goes up with every change to how questions are asked or graded. */
-export const GRADED_RULES = 1;
+/** Goes up with every change to how questions are made or graded. Every set of questions is made for one of these. */
+export const QUESTION_RULES = 1;
+/** Goes up with every change to how questions are asked as well. Edition 2 gives more time, and nothing else: see `TIME_LIMITS`. */
+export const GRADED_RULES = 2;
 /**
  * Everybody is asked in the same way. The thinking that a company calls "medium" is what most people get from its models, or a little less.
- * The time limit is as long as a browser waits for an answer in one piece. `memory` and `room`, both in tokens, are for small models.
+ * The time limit is only there for an answer that never comes. A model that writes 30 tokens a second can use up all the room that it has for
+ * thinking before it is over, so nobody is marked down for being slow. `memory` and `room`, both in tokens, are for small models.
  */
-export const ASKED: { effort: Effort; timeoutMs: number; temperature: number; memory: number; room: number } = { effort: 'medium', timeoutMs: 280_000, temperature: 0, memory: 8192, room: 220 };
+export const ASKED: { effort: Effort; timeoutMs: number; temperature: number; memory: number; room: number } = { effort: 'medium', timeoutMs: 1_200_000, temperature: 0, memory: 8192, room: 220 };
+/**
+ * How long everybody had under each edition of the rules. The climbs of edition 1 count next to the later ones: an answer that came in time
+ * would have been the same with more time.
+ */
+export const TIME_LIMITS: Readonly<Record<number, number>> = { 1: 280_000, 2: 1_200_000 };
 
 // ---------------------------------------------------------------- rules
 

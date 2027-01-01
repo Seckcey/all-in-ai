@@ -59,6 +59,12 @@ class EngineLost extends Error {}
 /** The model could not be asked at all: a refused API key, no credit, no such model. A person has to sort it out. */
 export class ModelUnavailable extends Error {
   override name = 'ModelUnavailable';
+  /** It had begun to think, and then the line dropped. So trying again is not free. */
+  readonly lost: boolean;
+  constructor(message: string, lost = false) {
+    super(message);
+    this.lost = lost;
+  }
 }
 
 interface Pending {
@@ -168,7 +174,7 @@ export class EngineRoom implements Engine {
         }, request.signal);
         // The PC keeps the time, but it cannot claim to have been slower than the round trip we saw.
         const ms = Math.round(Math.min(Math.max(0, reply.ms), performance.now() - started));
-        if (!reply.ok && reply.failure === 'unavailable') throw new ModelUnavailable(reply.message);
+        if (!reply.ok && reply.failure === 'unavailable') throw new ModelUnavailable(reply.message, reply.lost);
         if (!reply.ok) throw new PlayerFailure(reply.failure as FallbackCause, reply.message, ms);
         const digest = host.hello.models.find((m) => m.name === request.model)?.digest;
         return { text: reply.text, promptTokens: reply.promptTokens, replyTokens: reply.replyTokens, ms, digest, outside: reply.outside, ...(reply.model && { model: reply.model }), ...(reply.effort && { effort: reply.effort }) };

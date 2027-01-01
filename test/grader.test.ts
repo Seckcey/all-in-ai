@@ -111,7 +111,7 @@ function moody(): FakeEngine {
     const menu = menuOf(request), { properties } = request.schema as { properties: object };
     if (!('why' in properties)) return reply(JSON.stringify({ thought: 'So far so good.', action: rng.pick(menu) }));
     const said = { why: 'It bets that with nothing and a heart.', action: rng.pick(menu), sure: 40 + rng.below(60) };
-    if (++n % 13 === 0) throw new PlayerFailure('timeout', 'No answer within 280 seconds', 280_000);
+    if (++n % 13 === 0) throw new PlayerFailure('timeout', 'No answer within 1200 seconds', 1_200_000);
     return { ...reply(n % 7 === 0 ? 'I am not sure.' : n % 9 === 0 ? '{"why":"More is better.","action":"raise_to_9999"}' : n % 5 === 0 ? `My move:\n${JSON.stringify(said)}` : JSON.stringify(said)), outside: '', model: 'gpt-7-example-2026', effort: 'medium' as const };
   };
   return engine;
@@ -395,11 +395,17 @@ describe('a record of the Ladder that was tampered with does not add up', () => 
 
   it('rules of another edition are not called broken, and the page says what it could not compare', () => {
     const doc = copy(docs.get('open')!);
-    doc.summary.settings.graded!.rules = 2;
+    doc.summary.settings.graded!.rules = 99;
     doc.summary.settings.timeoutMs *= 2;
     const { verdict, remarks } = review(doc);
     assert.equal(verdict, 'clean');
-    assert.deepEqual(remarks.filter((r) => r.grade === 'note').map((r) => r.what.slice(0, 57)), ['Asked by edition 2 of the rules, and this page only knows']);
+    assert.deepEqual(remarks.filter((r) => r.grade === 'note').map((r) => r.what.slice(0, 58)), ['Asked by edition 99 of the rules, and this page only knows']);
+  });
+
+  it('a climb from before there was more time is as good as ever, and each edition has its own limit', () => {
+    const with_ = (rules: number, timeoutMs: number) => { const doc = copy(docs.get('open')!); doc.summary.settings.graded!.rules = rules; doc.summary.settings.timeoutMs = timeoutMs; return review(doc); };
+    for (const [rules, limit] of [[1, 280_000], [2, 1_200_000]]) assert.deepEqual([with_(rules, limit).verdict, complaints(with_(rules, limit)), with_(rules, limit).remarks.filter((r) => /edition/.test(r.what))], ['clean', [], []], `edition ${rules}`);
+    for (const [rules, limit] of [[1, 1_200_000], [2, 280_000], [2, 900_000]]) assert.match(complaints(with_(rules, limit)).join(), /not the question that everybody gets/, `edition ${rules} with ${limit}`);
   });
 
   it('the robot and the dealer cannot play otherwise, whatever it is', () => {

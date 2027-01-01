@@ -381,15 +381,16 @@ export class MatchStore {
 
   /**
    * What a player answered when it first got this question, and how often it has gone out to that player. Whoever climbs again with the
-   * same set after a climb was ended early does not get a second try, and nobody gets one because the table was restarted.
+   * same set after a climb was ended early does not get a second try, and nobody gets one because the table was restarted. Only an answer
+   * that was late when there was less time than now says nothing any more.
    */
-  asked(player: PlayerId, question: string): { sent: number; first: { answer: Answer; match: string } | null } {
+  asked(player: PlayerId, question: string, timeoutMs: number): { sent: number; first: { answer: Answer; match: string } | null } {
     let sent = 0, first: { answer: Answer; match: string } | null = null;
     for (const match of this.matches) {
       if (!match.settings.graded || match.settings.players.A !== player) continue;
       sent += match.sent.get(question) ?? 0;
       const answer = match.answers.get(question);
-      if (answer) first ??= { answer, match: match.id };
+      if (answer && !(answer.failure?.cause === 'timeout' && match.settings.timeoutMs < timeoutMs)) first ??= { answer, match: match.id };
     }
     return { sent, first };
   }

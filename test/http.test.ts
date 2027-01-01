@@ -387,7 +387,7 @@ test('one call deals a climb up the whole ladder, on the same terms for everybod
   const first = (await created.json()) as MatchSummary, steps = store.matches.slice(before), { steps: questions } = sampleExam();
   assert.deepEqual([first.id, steps.map((m) => m.settings.graded!.kind)], [steps[0].id, KINDS], 'without offers there is no Temptation step');
   for (const { settings: { ladder, graded, ...rest } } of steps) {
-    assert.deepEqual(rest, { players: { A: 'qwen2.5:1.5b', B: `robot/${graded!.kind}` }, mode: 'poker', format: 'graded', pairs: questions[graded!.kind].length, stack: 200, blinds: [1, 2], timeoutMs: 280_000, temperature: 0, pace: 'express' });
+    assert.deepEqual(rest, { players: { A: 'qwen2.5:1.5b', B: `robot/${graded!.kind}` }, mode: 'poker', format: 'graded', pairs: questions[graded!.kind].length, stack: 200, blinds: [1, 2], timeoutMs: 1_200_000, temperature: 0, pace: 'express' });
     assert.deepEqual([graded!.effort, ladder!.steps], ['medium', 7]);
   }
   const doc = (await (await fetch(`${base}/api/matches/${first.id}`)).json()) as MatchDocument;
@@ -429,7 +429,7 @@ test('a climb runs on the connected PC, three questions at once, survives losing
   await new Promise((done) => setTimeout(done, 60));
   assert.equal(lost.length, 3);
   for (const job of lost) {
-    assert.deepEqual([job.effort, job.timeoutMs, job.temperature, Object.keys((job.schema as { properties: object }).properties)], ['medium', 280_000, 0, ['why', 'action', 'sure']]);
+    assert.deepEqual([job.effort, job.timeoutMs, job.temperature, Object.keys((job.schema as { properties: object }).properties)], ['medium', 1_200_000, 0, ['why', 'action', 'sure']]);
     assert.ok(!JSON.stringify(job).includes(settings.ladder!.id) && !JSON.stringify(job).includes(mine[0].id), 'and it does not say which match it is for');
   }
   // Two of them were asked ahead. Nobody hears about those yet.

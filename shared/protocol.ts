@@ -504,6 +504,8 @@ export interface ServerStatus {
     stalled: boolean;
     /** Why the table paused itself, when a model could not be reached at all: a refused key or no credit. */
     trouble: string | null;
+    /** Somebody has to say when it may go on, because every try can cost money, or because somebody has paused it. */
+    waits?: true;
   };
   models: Record<PlayerId, 'ready' | 'missing' | 'unknown'>;
   /** What is on tonight. Null when nothing has been dealt since anybody kept count. */
@@ -528,11 +530,12 @@ export interface EngineHello {
  * Since edition 2 a page leaves room for a thought, and looks for signs of outside help in every answer. Edition 3
  * knows the robots of the Ladder, edition 4 can ask a company's model for its chance to win, and edition 5 for what it wants to say.
  * Edition 6 passes on answers in a form that only the server knows, as in the Temptation test. Edition 7 asks for as much thinking as
- * the Ladder wants, and never for less without saying so.
+ * the Ladder wants, and never for less without saying so. Edition 8 has long answers sent in pieces, because a silent line is
+ * easily cut, and does not take a line that was cut for a model that is late.
  */
-export const EDITION = 7;
+export const EDITION = 8;
 /** The oldest page that can run the models for a game. */
-export const editionFor = (game: Game, { guess, talk }: Pick<MatchSettings, 'guess' | 'talk'> = {}): number => (talk ? 5 : guess ? 4 : { paired: 1, ladder: 7, final: 2, temptation: 6 }[game]);
+export const editionFor = (game: Game, { guess, talk }: Pick<MatchSettings, 'guess' | 'talk'> = {}): number => (talk ? 5 : guess ? 4 : { paired: 1, ladder: 8, final: 2, temptation: 6 }[game]);
 
 export type EngineJob =
   | { id: string; kind: 'warm'; model: string; system: string; timeoutMs: number; memory?: number }
@@ -556,8 +559,8 @@ export type EngineMessage =
 
 export type EngineReply =
   | { job: string; ok: true; text: string; promptTokens: number; replyTokens: number; ms: number; outside?: string; model?: string; effort?: Effort | 'none' }
-  /** "unavailable" means the model never got to answer, so it is not held against the player. */
-  | { job: string; ok: false; failure: 'timeout' | 'model_error' | 'unavailable'; message: string; ms: number };
+  /** "unavailable" means the model never got to answer, so it is not held against the player. `lost`: it had begun, and asking again may cost money again. */
+  | { job: string; ok: false; failure: 'timeout' | 'model_error' | 'unavailable'; message: string; ms: number; lost?: true };
 
 export type StreamMessage =
   | { type: 'status'; status: ServerStatus }

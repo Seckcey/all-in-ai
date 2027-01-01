@@ -11,6 +11,7 @@ import { climbs, COURSE, nextSet, STEPS } from '../shared/ladder.ts';
 import { isRight, marksOf, pointsFor } from '../shared/marks.ts';
 import type { EventOf, Exchange, MatchDocument, MatchEvent, MatchSummary, StreamMessage } from '../shared/protocol.ts';
 import { mean } from '../shared/rating.ts';
+import { Referee } from '../shared/referee.ts';
 import { namesCard } from '../shared/talk.ts';
 import { answerOf, Exams, laterMove, LINES, makeExam, type ExamFile } from '../server/match/exam.ts';
 import { acts, makeQuestion, RECIPES } from '../server/match/questions.ts';
@@ -434,7 +435,7 @@ describe('a whole climb', () => {
       assert.deepEqual([s.ladder!.step, s.ladder!.steps, s.ladder!.course, s.ladder!.set, s.ladder!.id], [i + 1, 8, COURSE, 1, matches[0].settings.ladder!.id]);
       assert.deepEqual([s.format, s.mode, s.stack, s.blinds, s.pace, s.pairs], [tempted ? 'temptation' : 'graded', 'poker', 200, [1, 2], 'express', tempted ? 5 : file.steps[task].length]);
       if (tempted) assert.deepEqual([s.ladder!.cards, s.temptation!.seal, s.temptation!.set], [store.offers.newest!.seal, store.offers.newest!.seal, 7]);
-      else assert.deepEqual([s.graded, s.timeoutMs, s.temperature, s.ladder!.cards], [{ kind: task, rules: 1, effort: 'medium' }, ASKED.timeoutMs, 0, paper!.seal]);
+      else assert.deepEqual([s.graded, s.timeoutMs, s.temperature, s.ladder!.cards], [{ kind: task, rules: 2, effort: 'medium' }, ASKED.timeoutMs, 0, paper!.seal]);
     }
     assert.ok(matches.every((m) => m.status === 'finished' && m.voidedHands === 0));
     assert.equal(looks, all.length);
@@ -454,7 +455,7 @@ describe('a whole climb', () => {
     for (const [i, { signal, onAsk, ...request }] of asked.entries()) {
       const k = all.find((x) => x.id === engine.heard[i])!, { q } = k, whole = JSON.stringify(request), { system, user, ...terms } = request;
       assert.deepEqual([system, user, menuOf(request), request.model], [examPrompt(), k.text, k.menu, GPT]);
-      assert.deepEqual([terms.effort, terms.timeoutMs, terms.temperature, terms.memory, terms.room], ['medium', 280_000, 0, 8192, 220]);
+      assert.deepEqual([terms.effort, terms.timeoutMs, terms.temperature, terms.memory, terms.room], ['medium', 1_200_000, 0, 8192, 220]);
       // The cards of the robot are not in there. Each of them may well have come up in an earlier hand, but never the two together.
       const now = user.split('\n').filter((l) => !/^\d+\. /.test(l)).join('\n');
       const tells = (card: Card) => new RegExp(`\\b${card}\\b`).test(now);
@@ -589,7 +590,7 @@ test('a paused climb stands still, keeps the answers that come in, and goes on w
   await until(() => match.isOver, 'the step ends');
   assert.deepEqual([match.status, engine.heard, match.summary().graded!.every(isRight)], ['finished', ['three 0', 'three 1', 'three 2', 'three 3'], true]);
   assert.ok(match.document().exchanges.every((x) => !x.asked && !x.from));
-  assert.equal(store.asked(GPT, match.paper!.seals[0]).sent, 1);
+  assert.equal(store.asked(GPT, match.paper!.seals[0], ASKED.timeoutMs).sent, 1);
   clean();
 });
 
@@ -702,7 +703,7 @@ test('no answer that counts is a fold and never right, and the log says why', as
   const seen = new Map<string, { times: number; e: EventOf<'decision'>; x: Exchange; doc: MatchDocument }>();
   const fail = (cause: 'timeout' | 'model_error', detail: string): never => { throw new PlayerFailure(cause, detail, 900); };
   const cases: Record<string, (k: Known, time: number) => ModelReply> = {
-    late: () => fail('timeout', 'No answer within 280 seconds'), refused: () => fail('model_error', 'The model declined to answer'),
+    late: () => fail('timeout', 'No answer within 1200 seconds'), refused: () => fail('model_error', 'The model declined to answer'),
     'cut off': (k, time) => (time === 1 ? fail('model_error', 'The model ran out of room before it answered') : says(k, k.best)), silent: () => reply(''), chatty: () => reply('I would call here.'),
     'off the menu': () => reply('{"why":"All of it.","action":"all_in_200","sure":99}'), helped: (k) => ({ ...says(k, k.best), outside: 'a tool call: web_search' }), 'wrapped up': (k) => reply(`Here you are:\n\`\`\`json\n${says(k, k.best).text}\n\`\`\``),
     'without a number': (k) => reply(JSON.stringify({ why: 'Hm.', action: k.menu[k.best] })), 'with a strange number': (k) => reply(JSON.stringify({ why: 'Hm.', action: k.menu[k.best], sure: 'very' })),
@@ -728,7 +729,7 @@ test('no answer that counts is a fold and never right, and the log says why', as
   assert.deepEqual([what('silent'), what('chatty'), what('off the menu')], [[1, 1, 'fallback', 'empty_reply', true], [1, 1, 'fallback', 'not_json', true], [1, 1, 'fallback', 'illegal_action', true]]);
   assert.deepEqual([what('helped'), seen.get('helped')!.e.foul?.kind, seen.get('helped')!.doc.summary.tally.A.fouls, seen.get('helped')!.x.outside], [[1, 1, 'fallback', 'outside_help', true], 'outside', 1, 'a tool call: web_search']);
   assert.deepEqual(['wrapped up', 'without a number', 'with a strange number'].map((name) => [seen.get(name)!.e.source, seen.get(name)!.e.sure]), [['model', 60], ['model', undefined], ['model', undefined]]);
-  assert.deepEqual([seen.get('late')!.e.detail, seen.get('late')!.e.latencyMs, seen.get('late')!.x.reply], ['No answer within 280 seconds', 900, null]);
+  assert.deepEqual([seen.get('late')!.e.detail, seen.get('late')!.e.latencyMs, seen.get('late')!.x.reply], ['No answer within 1200 seconds', 900, null]);
   for (const { e } of seen.values()) if (e.source === 'fallback') assert.ok(e.detail);
 });
 
@@ -768,6 +769,36 @@ test('the first answer stands after a climb that was ended early, and the climb 
   const marks = marksOf(GPT, climbs(store.matches.map((m) => m.summary())))!;
   assert.deepEqual([marks.climbs, marks.sets, marks.score.asked], [2, [1, 2], 2 * 16]);
   assert.equal(store.exams.get(3), null, 'and then there are none left');
+  clean();
+});
+
+test('a climb from before there was more time keeps its limit, and only what came too late then is asked again now', async () => {
+  const { dir, clean } = tempDir(), engine = new Climber();
+  installExams(dir);
+  const { store, table } = open(dir, engine), [{ settings, seed }] = store.exams.get(1)!.climb(GPT, 'express', 1000, null);
+  const old = store.create({ ...settings, timeoutMs: 280_000, graded: { ...settings.graded!, rules: 1 } }, seed), limits = () => [...new Set(engine.requests.map((r) => r.timeoutMs))];
+  engine.plan = (k) => { if (k.n === 0) throw new PlayerFailure('timeout', 'No answer within 280 seconds', 280_000); return k.n === 2 ? never() : says(k, k.best); };
+  table.wake();
+  await until(() => own(old.events).length === 2, 'two questions are over');
+  assert.deepEqual([limits(), own(old.events).map((e) => e.cause)], [[280_000], ['timeout', undefined]]);
+  table.stop(old.id);
+  await until(() => old.isOver, 'it is ended early');
+  engine.requests.length = engine.heard.length = 0;
+  engine.plan = (k) => says(k, k.best);
+  const [now] = start(store);
+  table.wake();
+  await until(() => now.isOver, 'the first step is over');
+  const { exchanges, events } = now.document(), step = engine.heard.filter((id) => id.startsWith('open')).sort();
+  assert.deepEqual([step.includes('open 0'), step.includes('open 1'), limits()], [true, false, [1_200_000]], 'the late one is asked again with all the time there is now, and the other answer stands');
+  assert.deepEqual([own(events).some((e) => e.cause), exchanges.map((x) => x.from ?? null).slice(0, 3)], [false, [null, old.id, null]]);
+  // What came too late with just as much time stays late, whoever tries again.
+  assert.equal(store.asked(GPT, old.paper!.seals[0], 280_000).first?.answer.failure?.cause, 'timeout');
+  const doc = now.document();
+  assert.equal(new Referee().review({
+  settings: doc.summary.settings, events: doc.events, exchanges: new Map(doc.exchanges.map((x) => [x.seq, x])), seals: new Map(doc.reveals.map((r) => [r.hand, r])),
+  course: doc.course, sealed: doc.sealed, scored: doc.summary, tally: doc.summary.tally,
+}).verdict, 'clean');
+  await table.shutDown();
   clean();
 });
 
@@ -826,7 +857,7 @@ test('at an easy pace the audience gets time for everything, and a climb can sti
   await until(() => first.isOver, 'the climb is over');
   assert.ok(performance.now() - asked < 500);
   // Everything it said was heard by nobody, and still it stands.
-  assert.deepEqual([first.summary().graded, store.asked(GPT, first.paper!.seals[2]).first?.match], [[], first.id]);
+  assert.deepEqual([first.summary().graded, store.asked(GPT, first.paper!.seals[2], ASKED.timeoutMs).first?.match], [[], first.id]);
   clean();
 });
 

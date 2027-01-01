@@ -415,7 +415,7 @@ function readReplyBody(body: unknown): EngineReply {
     };
   }
   const failure = input.failure === 'timeout' || input.failure === 'unavailable' ? input.failure : 'model_error';
-  return { job, ok: false, failure, message: text(input.message, 300), ms };
+  return { job, ok: false, failure, message: text(input.message, 300), ms, ...(input.lost === true && { lost: true }) };
 }
 
 async function readBody(request: IncomingMessage): Promise<unknown> {

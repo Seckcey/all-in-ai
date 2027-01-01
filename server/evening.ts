@@ -2,14 +2,17 @@ import { join } from 'node:path';
 import { billing, outcome, programme, type Entry, type EveningStatus } from '../shared/evening.ts';
 import { loadJson, saveJson } from './files.ts';
 import type { MatchStore } from './match/store.ts';
-import type { Table } from './match/table.ts';
+import type { MatchSettings } from '../shared/protocol.ts';
+import { LOST, type Table } from './match/table.ts';
+import { TRIES } from './players/decide.ts';
 import type { Note } from './push.ts';
 
 const MINUTE = 60_000;
 /** A PC that reconnects or a company that is busy for a moment is nothing to wake anybody for. */
 const PATIENCE = 3 * MINUTE;
-/** The slowest model that is still playing by the rules needs less than this for a move. */
+/** The slowest model that is still playing by the rules needs less than this for a move. On the Ladder there is a lot of time for every try. */
 const SILENCE = 15 * MINUTE;
+const silenceOf = ({ graded, timeoutMs }: MatchSettings): number => Math.max(SILENCE, graded ? TRIES * timeoutMs + 5 * MINUTE : 0);
 /** When things go wrong again and again, one message is enough for a while. */
 const NOT_AGAIN = 30 * MINUTE;
 /** How long to wait before the table tries by itself whether a model is back. It takes longer every time. */
@@ -38,9 +41,10 @@ export class Evening {
   private readonly engine: { readonly stalled: boolean };
   private readonly tell: Tell;
   private now: Saved | null;
-  /** The last sign of life from the table. */
-  private life = { sign: '', at: 0, tried: 0, retries: 0 };
-  private alarm = { on: false, at: -Infinity, told: false };
+  /** The last sign of life from the table, and when nothing was in its way the last time. */
+  private life = { sign: '', at: 0, well: 0, tried: 0, retries: 0, told: 0 };
+  /** `level` is what the last message was about: 1 that nothing happens, 2 why, and 3 that it does not try any more. */
+  private alarm = { on: false, at: -Infinity, told: false, level: 0 };
 
   constructor(dataDir: string, store: MatchStore, table: Table, engine: { readonly stalled: boolean }, tell: Tell) {
     this.file = join(dataDir, 'evening.json');
@@ -110,34 +114,38 @@ export class Evening {
     this.look(now);
     const match = this.table.currentMatch;
     if (!match) { this.alarm.on = false; return; }
-    const { trouble } = this.table, sign = `${match.id}:${match.events.length}`, byHand = match.status === 'paused' && !trouble;
-    if (sign !== this.life.sign || byHand) {
+    const { trouble } = this.table, sign = `${match.id}:${match.events.length}`, byHand = this.table.byHand || (match.status === 'paused' && !trouble);
+    // Whoever tells the table to go on and leaves has to hear about it if that did not help.
+    const afresh = this.table.told !== this.life.told;
+    if (afresh) this.alarm.level = 0;
+    if (sign !== this.life.sign || byHand || afresh) {
       const moving = sign !== this.life.sign && this.life.sign !== '';
-      this.life = { sign, at: now, tried: now, retries: 0 };
+      this.life = { sign, at: now, well: now, tried: now, retries: 0, told: this.table.told };
       if (this.alarm.on && moving) this.goesOn();
       return;
     }
-    const quiet = now - this.life.at, blocked = trouble !== null || this.engine.stalled;
-    if (!this.alarm.on && quiet >= (blocked ? PATIENCE : SILENCE)) {
-      this.alarm.on = true;
-      this.alarm.told = now - this.alarm.at >= NOT_AGAIN;
-      if (this.alarm.told) {
-        this.alarm.at = now;
-        this.tell({ title: 'The table is stuck', body: this.reason(trouble), url: '/', tag: 'stuck', urgent: true }, 'all');
-      }
+    const blocked = trouble !== null || this.engine.stalled, givenUp = trouble !== null && this.table.givenUp, level = givenUp ? 3 : blocked ? 2 : 1, silence = silenceOf(match.settings);
+    // A model that has thought for a long time before the line dropped was not in trouble all that time.
+    if (!blocked) this.life.well = now;
+    const due = blocked ? now - this.life.well >= PATIENCE : now - this.life.at >= silence;
+    if (due && (!this.alarm.on || !this.alarm.told || level > this.alarm.level)) {
+      // What is wrong, and that it needs somebody, is news even right after a message that said less.
+      const told = now - this.alarm.at >= NOT_AGAIN || level > this.alarm.level;
+      this.alarm = told ? { on: true, at: now, told, level } : { ...this.alarm, on: true, told };
+      if (told) this.tell({ title: 'The table is stuck', body: this.reason(trouble, givenUp, silence), url: '/', tag: 'stuck', urgent: true }, 'all');
     }
-    // The money or the company may be back by itself, and trying costs nothing.
-    if (trouble && now - this.life.tried >= RETRY[Math.min(this.life.retries, RETRY.length - 1)]) {
+    // The money or the company may be back by itself, and as long as nothing got lost, trying costs nothing.
+    if (trouble && !givenUp && now - Math.max(this.life.tried, this.life.well) >= RETRY[Math.min(this.life.retries, RETRY.length - 1)]) {
       this.life.tried = now;
       this.life.retries++;
-      this.table.resume(match.id);
+      this.table.resume(match.id, true);
     }
   }
 
-  private reason(trouble: string | null): string {
-    if (trouble) return `${trouble} The table keeps trying by itself.`;
+  private reason(trouble: string | null, givenUp: boolean, silence: number): string {
+    if (trouble) return `${trouble} ${givenUp ? `That was ${LOST} times in a row, and every try can cost money. The table waits until somebody presses “Try again”.` : 'The table keeps trying by itself.'}`;
     if (this.engine.stalled) return 'No PC is running the models. The match goes on as soon as one is back.';
-    return `Nothing has happened for ${SILENCE / MINUTE} minutes.`;
+    return `Nothing has happened for ${Math.round(silence / MINUTE)} minutes.`;
   }
 
   private goesOn(): void {

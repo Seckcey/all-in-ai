@@ -237,6 +237,217 @@ test('when a model cannot be asked, the table tries again by itself and takes it
   clean();
 });
 
+/** An engine whose every question from a certain one on waits until it is told how it ends: with an answer, or with what went wrong. */
+function told(from: number) {
+  const engine = new FakeEngine(), open: ((error?: Error) => void)[] = [];
+  engine.before = (n) => (n < from ? undefined : new Promise<void>((resolve, reject) => { open.push((error) => (error ? reject(error) : resolve())); }));
+  return { engine, open, free: () => { engine.before = () => {}; for (const end of open) end(); } };
+}
+const DROPPED = () => new ModelUnavailable('The line to OpenAI dropped before the answer was there.', true);
+
+test('a model may take its time on the Ladder before anybody is woken, and the reason for a stop is told even after that', async () => {
+  const { dir, clean } = tempDir(), { engine, open, free } = told(1);
+  installExams(dir);
+  const { store, table, evening, said } = watched(dir, engine), [first] = climb(store, QWEN);
+  table.wake();
+  await until(() => open.length >= 1, 'the first question is out');
+  const start = Date.now();
+  for (let m = 0; m < 44; m++) evening.tick(start + m * MINUTE);
+  assert.equal(said.length, 0, 'two tries of 20 minutes each are within the rules');
+  for (let m = 44; m < 50; m++) evening.tick(start + m * MINUTE);
+  assert.deepEqual(said.map((n) => n.body), ['Nothing has happened for 45 minutes.']);
+  // Then the credit is gone. That is news, however short ago the last message was.
+  open[0](new ModelUnavailable('OpenAI says that the credit is used up.'));
+  await until(() => table.trouble !== null, 'the table has paused itself');
+  for (let m = 50; m < 52; m++) evening.tick(start + m * MINUTE);
+  assert.equal(said.length, 1, 'a moment of trouble is nothing yet');
+  for (let m = 52; m < 60; m++) { evening.tick(start + m * MINUTE); if (!table.trouble) { await until(() => open.length >= 2, 'it asks again'); open.pop()!(new ModelUnavailable('OpenAI says that the credit is used up.')); await until(() => table.trouble !== null, 'again'); } }
+  assert.match(said[1].body, /credit is used up\. The table keeps trying by itself\./);
+  assert.equal(said.length, 2);
+  table.stop(first.id);
+  free();
+  await table.shutDown();
+  clean();
+});
+
+test('the time that a model spent thinking before the line dropped is not time in trouble', async () => {
+  const { dir, clean } = tempDir(), { engine, open, free } = told(1);
+  installExams(dir);
+  const { store, table, evening, said } = watched(dir, engine), [first] = climb(store, QWEN);
+  table.wake();
+  await until(() => open.length >= 1, 'the first question is out');
+  const start = Date.now(), tries: number[] = [];
+  let lost = 0;
+  for (let m = 0; m <= 12; m++) evening.tick(start + m * MINUTE);
+  // It drops after twelve minutes, every time.
+  open[lost++](DROPPED());
+  await until(() => table.trouble !== null, 'the table has paused itself');
+  for (let m = 13, back = 0; m <= 600; m++) {
+    const before = open.length;
+    evening.tick(start + m * MINUTE);
+    if (!back && !table.trouble) { tries.push(m); back = m + 12; await until(() => open.length > before, 'it asks again'); }
+    if (m === back) { open[lost++](DROPPED()); await until(() => table.trouble !== null, 'it drops again'); back = 0; }
+  }
+  assert.deepEqual(tries, [14, 30], 'two minutes after the first time, four after the second, and after the third nobody pays for another one unasked');
+  assert.deepEqual([table.waits, table.trouble, first.status], [true, DROPPED().message, 'paused']);
+  assert.deepEqual(said.map((n) => n.body.slice(DROPPED().message.length + 1)), ['The table keeps trying by itself.', 'That was 3 times in a row, and every try can cost money. The table waits until somebody presses “Try again”.']);
+  assert.ok(!first.events.some((e) => e.type === 'decision' && e.source !== 'script'), 'and nothing went on record');
+  // Somebody does, the answer comes, and everything is as it was before.
+  free();
+  table.resume(first.id);
+  await until(() => first.events.some((e) => e.type === 'grade'), 'it goes on');
+  assert.equal(table.waits, false);
+  if (!first.isOver) table.stop(first.id);
+  free();
+  await table.shutDown();
+  clean();
+});
+
+test('a match that somebody has paused stays that way when its question gets lost', async () => {
+  const { dir, clean } = tempDir(), { engine, open, free } = told(1);
+  installExams(dir);
+  const { store, table, evening, said } = watched(dir, engine), [first] = climb(store, QWEN);
+  table.wake();
+  await until(() => open.length >= 1, 'the first question is out');
+  table.pause(first.id);
+  open[0](DROPPED());
+  await until(() => table.trouble !== null, 'the question is lost');
+  const start = Date.now();
+  for (let m = 0; m < 300; m++) evening.tick(start + m * MINUTE);
+  assert.deepEqual([first.status, table.waits, open.length, said], ['paused', true, 1, []]);
+  table.resume(first.id);
+  await until(() => open.length >= 2, 'it is asked again when somebody says so');
+  assert.deepEqual([table.trouble, table.waits], [null, false]);
+  table.stop(first.id);
+  free();
+  await table.shutDown();
+  clean();
+});
+
+test('whoever presses “Try again” and leaves hears about it when that did not help either', async () => {
+  for (const next of ['lost again', 'no credit', 'no PC', 'silence'] as const) {
+    const { dir, clean } = tempDir(), { engine, open, free } = told(1);
+    installExams(dir);
+    const { store, table, evening, said, line } = watched(dir, engine), [first] = climb(store, QWEN), start = Date.now();
+    const fail = async (error: Error) => { await until(() => table.trouble === null && open.length > done, 'it asks'); open[done++](error); await until(() => table.trouble !== null, 'that fails as well'); };
+    let m = 0, done = 0;
+    table.wake();
+    for (let i = 0; i < 3; i++) { await fail(DROPPED()); for (let k = 0; k < 9; k++) evening.tick(start + m++ * MINUTE); }
+    assert.match(said.at(-1)!.body, /3 times in a row/);
+    for (let k = 0; k < 40; k++) evening.tick(start + m++ * MINUTE);
+    const { length } = said;
+    table.resume(first.id);
+    assert.equal(table.waits, false, 'a person has decided, so it begins anew');
+    await until(() => open.length > done, 'it asks again');
+    evening.tick(start + m++ * MINUTE);
+    if (next === 'lost again') await fail(DROPPED());
+    if (next === 'no credit') await fail(new ModelUnavailable('OpenAI says that the credit is used up.'));
+    if (next === 'no PC') line.stalled = true;
+    const asked = open.length;
+    for (let k = 0; k < 50 && said.length === length; k++) { evening.tick(start + m++ * MINUTE); if (!table.trouble && /again|credit/.test(next)) await fail(DROPPED()); }
+    assert.equal(said.length, length + 1, next);
+    assert.match(said.at(-1)!.body, { 'lost again': /dropped.*keeps trying/, 'no credit': /keeps trying/, 'no PC': /No PC/, silence: /Nothing has happened/ }[next]);
+    if (/again|credit/.test(next)) assert.ok(open.length > asked, 'and it tries again by itself');
+    table.stop(first.id);
+    free();
+    await table.shutDown();
+    clean();
+  }
+});
+
+test('“Next move” lets go of the trouble at once, and afterwards the match stands still', async () => {
+  const { dir, clean } = tempDir(), { engine, open: asked, free } = told(1), seen: (string | null)[] = [];
+  installExams(dir);
+  const { store, table } = open(dir, engine, { onStatus: () => seen.push(table.trouble) }), [first] = climb(store, QWEN);
+  table.wake();
+  await until(() => asked.length >= 1, 'the first question is out');
+  asked[0](DROPPED());
+  await until(() => table.trouble !== null, 'the line drops');
+  table.step(first.id);
+  assert.deepEqual([table.trouble, seen.at(-1), table.waits, first.status], [null, null, true, 'paused'], 'and everybody is told');
+  await until(() => asked.length >= 2, 'the question is out again');
+  asked[1]();
+  await until(() => first.events.some((e) => e.type === 'grade'), 'it is answered');
+  await new Promise((done) => setTimeout(done, 30));
+  assert.deepEqual([asked.length, first.status], [2, 'paused']);
+  table.stop(first.id);
+  free();
+  await table.shutDown();
+  clean();
+});
+
+test('a pause in the last question of a match holds up the next one, and ending a match does not', async () => {
+  for (const how of ['pause', 'step', 'stop'] as const) {
+    const { dir, clean } = tempDir(), engine = new FakeEngine();
+    let hold: (() => void) | null = null, last = 0;
+    installExams(dir);
+    const { store, table } = open(dir, engine), [first, second] = climb(store, QWEN);
+    engine.before = (n) => (n < first.settings.pairs || hold ? undefined : new Promise<void>((resolve) => { last = n; hold = resolve; }));
+    table.wake();
+    await until(() => hold !== null, 'the last question is out');
+    assert.equal(first.events.filter((e) => e.type === 'grade').length, first.settings.pairs - 1);
+    if (how === 'stop') { table.pause(first.id); table.stop(first.id); } else table[how](first.id);
+    hold!();
+    await until(() => first.isOver, 'the first step is over');
+    await new Promise((done) => setTimeout(done, 40));
+    if (how === 'stop') assert.deepEqual([first.status, table.currentMatch, engine.requests.length], ['stopped', null, last]);
+    else {
+      assert.deepEqual([first.status, second.status, table.currentMatch?.id, table.waits], ['finished', 'paused', second.id, true], how);
+      const answered = () => second.events.filter((e) => e.type === 'grade').length;
+      assert.equal(answered(), how === 'step' ? 1 : 0, 'only what somebody has asked for');
+      table.resume(second.id);
+      await until(() => second.isOver, 'and then it goes on');
+      assert.equal(second.status, 'finished');
+    }
+    await table.shutDown();
+    clean();
+  }
+});
+
+test('a table that was still trying goes on after a restart, and one that waits for somebody still waits', async () => {
+  for (const byHand of [false, true]) {
+    const { dir, clean } = tempDir(), { engine, open: asked } = told(1);
+    installExams(dir);
+    const before = open(dir, engine), [first] = climb(before.store, QWEN);
+    before.table.wake();
+    await until(() => asked.length >= 1, 'the first question is out');
+    if (byHand) before.table.pause(first.id);
+    asked[0](DROPPED());
+    await until(() => before.table.trouble !== null, 'the line drops');
+    await before.table.shutDown();
+    const again = new FakeEngine(), { store, table } = open(dir, again);
+    table.wake();
+    if (byHand) { await new Promise((done) => setTimeout(done, 50)); assert.deepEqual([again.requests.length, store.get(first.id)!.status], [0, 'paused']); }
+    else await until(() => store.get(first.id)!.events.some((e) => e.type === 'grade'), 'it goes on by itself');
+    await table.shutDown();
+    clean();
+  }
+});
+
+test('a message that was held back because there had just been one is sent later, if it is still true', async () => {
+  const { dir, clean } = tempDir(), { engine, open, free } = told(1), { store, table, evening, said, line } = watched(dir, engine);
+  const match = store.create(settings({ pairs: 1 }), 'twice');
+  table.wake();
+  await until(() => open.length >= 1, 'the first question is out');
+  const start = Date.now();
+  line.stalled = true;
+  for (let m = 0; m < 5; m++) evening.tick(start + m * MINUTE);
+  line.stalled = false;
+  const { length } = match.events;
+  open[0]();
+  await until(() => match.events.length > length && open.length >= 2, 'it goes on');
+  evening.tick(start + 5 * MINUTE);
+  line.stalled = true;
+  for (let m = 6; m < 33; m++) evening.tick(start + m * MINUTE);
+  assert.deepEqual(said.map((n) => n.title), ['The table is stuck', 'The table is moving again']);
+  for (let m = 33; m < 90; m++) evening.tick(start + m * MINUTE);
+  assert.deepEqual(said.map((n) => n.title), ['The table is stuck', 'The table is moving again', 'The table is stuck']);
+  table.stop(match.id);
+  free();
+  await table.shutDown();
+  clean();
+});
+
 test('every ending has its words, and a small lead is not called a win', () => {
   const ended = (over: object, more: object = {}): MatchSummary => ({ id: 'x', status: 'finished', settings: settings(more), winner: null, ...over }) as unknown as MatchSummary;
   const one = (m: MatchSummary) => { const [entry] = programme([m.id], [m]); return `${entry.state}: ${outcome(entry)}`; }, winner = (m: MatchSummary) => winnerOf(programme([m.id], [m])[0]);

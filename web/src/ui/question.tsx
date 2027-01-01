@@ -77,7 +77,9 @@ interface Asked { menu: string[]; says?: string; reason?: string; /** The answer
 function asked(beat: Beat | null, acting: boolean): Asked | null {
   const e = beat?.event;
   if (!beat || !beat.after.graded || !((asks(beat.after) && acting) || (e?.type === 'decision' && e.source !== 'script' && !(e.foul && acting)) || e?.type === 'grade')) return null;
-  const { beats } = viewer.timeline, put = beats.slice(0, beat.index + 1).findLast((b) => asks(b.after))!;
+  const { beats } = viewer.timeline, put = beats.slice(0, beat.index + 1).findLast((b) => asks(b.after));
+  // When the table goes on to another match, the last moment of the old one is still around for an instant.
+  if (!put) return null;
   const answer = beat.index > put.index ? beats[put.index + 1].event as DecisionEvent : null, own = answer && (e?.type === 'grade' || acting) ? answer : null;
   return { menu: put.after.menu.map((m) => m.label), says: answer ? undefined : beat.after.about?.says, reason: answer?.thought, own, move: !own || own.source === 'fallback' ? null : own.action === 'fold' ? 0 : own.action === 'call' ? 1 : 2, grade: e?.type === 'grade' ? e : null };
 }

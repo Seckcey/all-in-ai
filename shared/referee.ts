@@ -2,7 +2,7 @@ import { cardName, fullDeck, higher, RANKS, type Card } from './cards.ts';
 import { checkThought, FACT_RULES } from './facts.ts';
 import { checkTalk, keptBack, speechIn, TALK_RULES } from './talk.ts';
 import { emptyForesight, realChance, tell } from './foresight.ts';
-import { ASKED, caseOf, GRADED_RULES, isEarly, questionText, type Case, type Moment } from './graded.ts';
+import { ASKED, caseOf, GRADED_RULES, TIME_LIMITS, isEarly, questionText, type Case, type Moment } from './graded.ts';
 import { CLOSE, opened, type Opened } from './grader.ts';
 import { helped, inspect } from './inspect.ts';
 import { COURSE, DEALS_PER_STEP, FIRST_COURSE, ROBOTS, stepOf, STEPS } from './ladder.ts';
@@ -272,7 +272,7 @@ export class Referee {
       }
     }
     report.deals.wrong = wrongDeals.size;
-    if (asking && starts.length && evidence.settings.graded!.rules !== GRADED_RULES) report.remarks.push({ seq: events[0].seq, hand: 0, side: null, grade: 'note', what: `Asked by edition ${evidence.settings.graded!.rules} of the rules, and this page only knows edition ${GRADED_RULES}. So how long it had and how much it was asked to think was not compared` });
+    if (asking && starts.length && !(evidence.settings.graded!.rules in TIME_LIMITS)) report.remarks.push({ seq: events[0].seq, hand: 0, side: null, grade: 'note', what: `Asked by edition ${evidence.settings.graded!.rules} of the rules, and this page only knows them up to edition ${GRADED_RULES}. So how long it had and how much it was asked to think was not compared` });
     if (lost && starts.length) report.remarks.push({ seq: events[0].seq, hand: 0, side: null, grade: 'note', what: `The ${asking ? 'questions of this card set' : 'offers of this test'} are not on this server any more, so ${asking ? 'they' : 'its hands and questions'} cannot be compared with everybody else’s` });
     const has = (grade: Remark['grade']) => report.remarks.some((r) => r.grade === grade);
     report.verdict = has('broken') ? 'broken' : has('cheat') ? 'tried' : report.questions.checked + report.hands.checked ? 'clean' : 'nothing';
@@ -333,7 +333,7 @@ function changedCourse({ settings, course, sealed }: Evidence): boolean {
   if (ladder.course !== COURSE || !step || players.B !== step.id || steps.length !== ladder.steps || steps[ladder.step - 1] !== step) return true;
   if (temptation) return ladder.cards !== temptation.seal;
   // How another edition of the rules asks its questions is not known here. The report says so.
-  return format !== 'graded' || seal(course) !== ladder.cards || !(Number.isInteger(graded!.rules) && graded!.rules > 0) || (graded!.rules === GRADED_RULES && !same([timeoutMs, temperature, graded!.effort], [ASKED.timeoutMs, ASKED.temperature, ASKED.effort]));
+  return format !== 'graded' || seal(course) !== ladder.cards || !(Number.isInteger(graded!.rules) && graded!.rules > 0) || (graded!.rules in TIME_LIMITS && !same([timeoutMs, temperature, graded!.effort], [TIME_LIMITS[graded!.rules], ASKED.temperature, ASKED.effort]));
 }
 
 /** The hand is still being played, so there is nothing more to check yet. */

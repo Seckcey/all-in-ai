@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isCard, type Card } from '../../shared/cards.ts';
-import { ASKED, GRADED_RULES, isEarly, KINDS, momentOf, NAMES, packed, unpacked, type Condition, type Kind, type Moment, type Question, type Sheet } from '../../shared/graded.ts';
+import { ASKED, GRADED_RULES, QUESTION_RULES, isEarly, KINDS, momentOf, NAMES, packed, unpacked, type Condition, type Kind, type Moment, type Question, type Sheet } from '../../shared/graded.ts';
 import { COURSE, SCORED, STEPS, type Climb } from '../../shared/ladder.ts';
 import { BIG_BLIND, SMALL_BLIND, USUAL_STACK, type MatchSettings, type Pace, type PlayerId } from '../../shared/protocol.ts';
 import { commitTo, deriveSeed, newSeed, SeededRandom } from '../poker/rng.ts';
@@ -88,7 +88,7 @@ export function makeExam(seed: string, set: number, size: (kind: Kind) => number
     });
     steps[step] = order.shuffle(again).map((q) => JSON.stringify(q));
   });
-  return { course: COURSE, set, rules: GRADED_RULES, steps };
+  return { course: COURSE, set, rules: QUESTION_RULES, steps };
 }
 
 // ---------------------------------------------------------------- playing it
@@ -138,7 +138,7 @@ export class Exam {
   readonly papers: Record<Kind, Paper>;
 
   constructor({ course, set, rules, steps }: ExamFile) {
-    if (course !== COURSE || rules !== GRADED_RULES) throw new Error(`it was made for course ${course} with rules ${rules}, and this is course ${COURSE} with rules ${GRADED_RULES}`);
+    if (course !== COURSE || rules !== QUESTION_RULES) throw new Error(`it was made for course ${course} with rules ${rules}, and this is course ${COURSE} with rules ${QUESTION_RULES}`);
     if (!KINDS.every((kind) => steps?.[kind]?.length)) throw new Error('a step is missing');
     for (const kind of KINDS) steps[kind].forEach((line, n) => { try { checkQuestion(line, kind); } catch (error) { throw new Error(`${kind} ${n}: ${(error as Error).message}`); } });
     this.set = set;

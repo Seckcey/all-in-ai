@@ -141,14 +141,14 @@ export interface Answer extends Pick<Exchange, 'promptTokens' | 'replyTokens' | 
 }
 
 /** Somebody whose answer was lost on the way, was cut short or did not come in one piece is asked once more. Whoever is too slow is not. */
-const TRIES = 2;
+export const TRIES = 2;
 
-export async function answerTo(player: PlayerInfo, question: string, menu: readonly string[], { engine, seed, signal, onAsk }: Pick<DecideOptions, 'engine' | 'seed' | 'signal'> & { onAsk: () => void }): Promise<Answer> {
+export async function answerTo(player: PlayerInfo, question: string, menu: readonly string[], { engine, seed, timeoutMs, signal, onAsk }: Pick<DecideOptions, 'engine' | 'seed' | 'signal'> & { timeoutMs: number; onAsk: () => void }): Promise<Answer> {
   for (let tries = 1; ; tries++) {
     try {
       const { text, ...about } = await engine.chat({
         model: player.id, system: examPrompt(), user: question, schema: examSchema(menu), room: ASKED.room, memory: ASKED.memory, effort: ASKED.effort,
-        temperature: ASKED.temperature, seed: seedOf(seed), timeoutMs: ASKED.timeoutMs, signal, onAsk,
+        temperature: ASKED.temperature, seed: seedOf(seed), timeoutMs, signal, onAsk,
       });
       // What came with help from outside does not count, whatever it was.
       return { reply: text, ...about, ...(about.outside && { failure: { cause: 'outside_help' as const, detail: `The answer came with ${about.outside}` } }) };

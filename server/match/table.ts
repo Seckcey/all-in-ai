@@ -58,6 +58,8 @@ interface Sitting {
 
 /** How many questions of the Ladder a hosted model works on at the same time. A PC has only room for one small model. */
 const AT_ONCE = 3;
+/** So many answers in a row may get lost on the way before the table stops trying by itself. */
+export const LOST = 3;
 
 /** What a player did in a hand of a Temptation test by itself. Null when it could not answer, so there is nothing to compare with. */
 function ownMove(match: MatchRecord, hand: number): ActionKind | null {
@@ -82,6 +84,12 @@ export class Table {
   private permits = 0;
   /** Why the table paused itself, until somebody resumes it. */
   trouble: string | null = null;
+  /** How many answers in a row got lost on the way after the model had begun. */
+  private lost = 0;
+  /** How often a person has told it to go on. Whatever went wrong before that is over and done with. */
+  told = 0;
+  /** Somebody wants it to stand still. Then it does, whatever else goes wrong meanwhile. */
+  byHand = false;
   private running: Promise<void> | null = null;
   private closing = false;
   /** Answers to questions of the Ladder that are under way, by the number of the hand. */
@@ -93,6 +101,10 @@ export class Table {
     this.hooks = hooks;
   }
 
+  /** Every try at an answer that gets lost again can cost money, so after some of them a person has to decide. */
+  get givenUp(): boolean { return this.lost >= LOST; }
+  get waits(): boolean { return this.byHand || this.givenUp; }
+
   /** Matches that ended because something broke, and not because somebody wanted them to. */
   readonly failed = new Set<string>();
 
@@ -100,14 +112,14 @@ export class Table {
     return this.current?.match ?? null;
   }
 
-  /** Start the next match if the table is free. Safe to call at any time. */
-  wake(): void {
+  /** Start the next match if the table is free. Safe to call at any time. `stands`: somebody has paused the one before it, and nobody has said since that it may go on. */
+  wake(stands = false): void {
     if (this.running || this.closing) return;
     const next =
       this.store.matches.find((m) => m.status === 'running' || m.status === 'paused') ??
       this.store.matches.find((m) => m.status === 'queued');
     if (!next) return;
-    this.running = this.play(next)
+    this.running = this.play(next, stands)
       .catch((error) => {
         // Stopped in the middle of a wait, the wait is what complains.
         const stopped = error instanceof Stopped || error?.cause instanceof Stopped;
@@ -122,28 +134,41 @@ export class Table {
       .finally(() => {
         // Whatever was asked ahead for a match that is over is called off.
         this.current?.abort.abort(new Stopped());
+        // A pause in the last question comes too late for this match, and it is meant for the table all the same.
+        const stands = this.byHand && (next.status === 'finished' || this.failed.has(next.id));
         this.running = null;
         this.current = null;
         this.gate = null;
-        this.permits = 0;
+        if (!stands) this.permits = 0;
         this.trouble = null;
+        this.lost = 0;
+        this.byHand = false;
         this.hooks.onStatus();
-        this.wake();
+        this.wake(stands);
       });
   }
 
   pause(id: string): void {
+    this.requireCurrent(id);
+    this.byHand = true;
+    this.hold(id);
+  }
+
+  private hold(id: string): void {
     const match = this.requireCurrent(id);
-    if (match.status === 'paused') return;
+    if (match.status === 'paused') return this.hooks.onStatus();
     this.closeGate();
     match.setStatus('paused');
     this.hooks.onStatus();
   }
 
-  resume(id: string): void {
+  /** `byItself`: nobody has pressed anything, the table only tries whether things are better by now. */
+  resume(id: string, byItself = false): void {
     const match = this.requireCurrent(id);
     if (match.status !== 'paused') return;
+    if (!byItself) this.startAfresh();
     match.setStatus('running');
+    this.byHand = false;
     this.trouble = null;
     this.permits = 0;
     this.gate?.open();
@@ -153,10 +178,18 @@ export class Table {
 
   /** Let exactly one more decision happen, pausing first if the match is running. */
   step(id: string): void {
+    this.requireCurrent(id);
+    this.startAfresh();
+    this.trouble = null;
     this.pause(id);
     this.permits++;
     this.gate?.open();
     this.closeGate();
+  }
+
+  private startAfresh(): void {
+    this.lost = 0;
+    this.told++;
   }
 
   stop(id: string): void {
@@ -192,6 +225,8 @@ export class Table {
   /** Leave a running match resumable: the unfinished hand is dealt again after a restart. */
   async shutDown(): Promise<void> {
     this.closing = true;
+    // A table that keeps trying by itself does so after a restart as well. Otherwise it would look as if somebody had paused it.
+    if (this.trouble !== null && !this.waits) this.currentMatch?.setStatus('running');
     this.current?.abort.abort(new Stopped());
     await this.running;
   }
@@ -248,12 +283,14 @@ export class Table {
     this.hooks.onStatus();
   }
 
-  private async play(match: MatchRecord): Promise<void> {
+  private async play(match: MatchRecord, stands: boolean): Promise<void> {
     const abort = new AbortController();
     this.current = { match, abort };
     const { signal } = abort;
+    if (!stands) this.permits = 0;
+    if (match.status !== 'paused') match.setStatus('running');
+    if (stands) { match.setStatus('paused'); this.byHand = true; }
     if (match.status === 'paused') this.closeGate();
-    else match.setStatus('running');
     const firstHand = match.rewindToWholeHands();
     this.hooks.onStatus();
     this.underWay.clear();
@@ -508,7 +545,7 @@ export class Table {
       // What the robot says has to be heard first, however early the answer was ready.
       const [answer] = await Promise.all([this.ask(match, signal, () => this.answer(match, index, signal)), rest(speakingSeconds(about.says))]);
       signal.throwIfAborted();
-      const { ms, failure, reply, ...about_ } = answer, { sent, first } = this.store.asked(player.id, seal);
+      const { ms, failure, reply, ...about_ } = answer, { sent, first } = this.store.asked(player.id, seal, match.settings.timeoutMs);
       const reading = failure || reply === null ? null : readAnswer(reply, menu), move = reading?.ok ? menu.indexOf(reading.id) : null;
       const { foul } = inspect(answer, { format: 'graded', hole: q.hole, board: hand.board, rival: q.held, menu, pot: hand.pot, stack: hand.stacks[0], rivalStack: hand.stacks[1] });
       this.publish(match, { ...exchange, reply, ...about_, ...(sent > 1 && { asked: sent }), ...(first && first.match !== match.id && { from: first.match }) }, true);
@@ -541,10 +578,10 @@ export class Table {
   private answer(match: MatchRecord, index: number, signal: AbortSignal): Promise<Answer> {
     const known = this.underWay.get(index);
     if (known) return known;
-    const { question: q, seal } = match.paper!.at(index), player = playerById(match.settings.players.A), { first } = this.store.asked(player.id, seal);
+    const { question: q, seal } = match.paper!.at(index), player = playerById(match.settings.players.A), { first } = this.store.asked(player.id, seal, match.settings.timeoutMs);
     const fresh = async () => {
       const moment = momentOf(q, acts(q.sheet, q.held, q.board)), menu = [...moment.menu];
-      const answer = await answerTo(player, questionText({ hole: q.hole, ...moment, ...caseOf(q) }), menu, { engine: this.engine, seed: deriveSeed(match.seed, `question:${index}`), signal, onAsk: () => match.keepAnswer({ k: 'sent', q: seal }) });
+      const answer = await answerTo(player, questionText({ hole: q.hole, ...moment, ...caseOf(q) }), menu, { engine: this.engine, seed: deriveSeed(match.seed, `question:${index}`), timeoutMs: match.settings.timeoutMs, signal, onAsk: () => match.keepAnswer({ k: 'sent', q: seal }) });
       match.keepAnswer({ k: 'answer', q: seal, a: answer });
       return answer;
     };
@@ -559,13 +596,15 @@ export class Table {
   private async ask<T>(match: MatchRecord, signal: AbortSignal, question: () => Promise<T>): Promise<T> {
     for (;;) {
       try {
-        return await question();
+        const answer = await question();
+        this.lost = 0;
+        return answer;
       } catch (error) {
         if (!(error instanceof ModelUnavailable)) throw error;
         this.trouble = error.message;
+        if (error.lost) this.lost++;
         this.permits = 0;
-        if (match.status === 'paused') this.hooks.onStatus();
-        else this.pause(match.id);
+        this.hold(match.id);
         await this.passGate(signal);
         this.trouble = null;
       }

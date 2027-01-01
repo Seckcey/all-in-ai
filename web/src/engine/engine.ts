@@ -200,7 +200,7 @@ async function work(job: EngineJob, engine: string, jobs: Map<string, AbortContr
     if (late) reply = { job: job.id, ok: false, failure: 'timeout', message: `No answer within ${Math.round(job.timeoutMs / 100) / 10} seconds`, ms };
     else if (error instanceof Unanswered) {
       mishap.value = error.aside || null;
-      reply = { job: job.id, ok: false, failure: error.failure, message: error.message, ms };
+      reply = { job: job.id, ok: false, failure: error.failure, message: error.message, ms, ...(error.lost && { lost: true }) };
     } else {
       console.error(error);
       reply = { job: job.id, ok: false, failure: 'model_error', message: 'The reply could not be read', ms };
