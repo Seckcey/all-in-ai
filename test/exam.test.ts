@@ -8,7 +8,7 @@ import { bestScore, CATEGORIES, evaluate } from '../shared/evaluate.ts';
 import { ASKED, caseOf, examPrompt, inEnglish, isEarly, KINDS, momentOf, questionText, sheetInEnglish, unpacked, type Condition, type Kind, type Question, type Sheet } from '../shared/graded.ts';
 import { inspect } from '../shared/inspect.ts';
 import { climbs, COURSE, nextSet, STEPS } from '../shared/ladder.ts';
-import { isRight, marksOf, pointsFor } from '../shared/marks.ts';
+import { isRight, lateOn, marksOf, pointsFor } from '../shared/marks.ts';
 import type { EventOf, Exchange, MatchDocument, MatchEvent, MatchSummary, StreamMessage } from '../shared/protocol.ts';
 import { mean } from '../shared/rating.ts';
 import { Referee } from '../shared/referee.ts';
@@ -731,6 +731,7 @@ test('no answer that counts is a fold and never right, and the log says why', as
   assert.deepEqual(['wrapped up', 'without a number', 'with a strange number'].map((name) => [seen.get(name)!.e.source, seen.get(name)!.e.sure]), [['model', 60], ['model', undefined], ['model', undefined]]);
   assert.deepEqual([seen.get('late')!.e.detail, seen.get('late')!.e.latencyMs, seen.get('late')!.x.reply], ['No answer within 1200 seconds', 900, null]);
   for (const { e } of seen.values()) if (e.source === 'fallback') assert.ok(e.detail);
+  for (const [name, { doc }] of seen) assert.equal(lateOn(doc.summary), name === 'late' ? 1 : 0, `${name}: only a late answer is called late`);
 });
 
 test('the first answer stands after a climb that was ended early, and the climb after that has new questions', async () => {

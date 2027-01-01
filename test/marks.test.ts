@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it, test } from 'node:test';
 import { KINDS, type Kind } from '../shared/graded.ts';
 import { climbs, COURSE, FIRST_COURSE, SCORED, STEPS, type ClimbSummary } from '../shared/ladder.ts';
-import { answersOf, duel, lead, leaderboard, marksOf, pointsFor, QUESTIONS, scoreOf, sharedBy, sureOf } from '../shared/marks.ts';
+import { answersOf, duel, lateOn, lead, leaderboard, marksOf, pointsFor, QUESTIONS, scoreOf, sharedBy, sureOf } from '../shared/marks.ts';
 import type { Graded, MatchSummary } from '../shared/protocol.ts';
 
 const A = 'openai/gpt-7-example', B = 'xai/grok-9-example', C = 'google/gemini-5-example', D = 'qwen2.5:1.5b';
@@ -40,6 +40,12 @@ describe('the Intelligence score', () => {
     assert.deepEqual(m.steps, { open: { count: 3, of: 3 }, ahead: { count: 5, of: 6 }, secret: { count: 1, of: 3 }, three: { count: 0, of: 3 }, talk: { count: 0, of: 6 }, again: { count: 0, of: 6 }, summit: { count: 2, of: 3 } });
     // Whoever does not answer gets no point, and has given away what the best move was worth.
     near(m.cost, (7 * 0.5) / 18, 1e-9);
+  });
+
+  it('tells answers that came too late from wrong ones, and only on a step with right answers', () => {
+    const step = (causes: object, graded?: Graded[]) => ({ graded, tally: { A: { causes }, B: { causes: { timeout: 5 } } } }) as unknown as MatchSummary;
+    assert.deepEqual([lateOn(step({ timeout: 2, not_json: 1 }, answers('rw---'))), lateOn(step({}, answers('rw'))), lateOn(step({ not_json: 1 }, answers('r-')))], [2, 0, 0]);
+    assert.equal(lateOn(step({ timeout: 3 })), 0, 'in other games a late move is a fold like any other');
   });
 
   it('says how much it could be off by', () => {

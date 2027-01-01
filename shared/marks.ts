@@ -65,6 +65,8 @@ export interface Ranked extends Marks {
 export interface Leaderboard { players: Ranked[] }
 
 export const isRight = ({ move, best }: Pick<Graded, 'move' | 'best'>): boolean => move === best;
+/** How many questions of a step ran out of time. They are not right either, but nobody should take them for wrong moves. */
+export const lateOn = ({ graded, tally }: Pick<MatchSummary, 'graded' | 'tally'>): number => (graded ? tally.A.causes.timeout ?? 0 : 0);
 const countOf = <T>(all: readonly T[], test: (x: T) => boolean): Count => ({ count: all.filter(test).length, of: all.length });
 const average = (all: readonly number[]): number => all.reduce((a, b) => a + b, 0) / all.length;
 const few = <T>(all: readonly T[], what: (x: T) => number): number | null => (all.length < 10 ? null : average(all.map(what)));

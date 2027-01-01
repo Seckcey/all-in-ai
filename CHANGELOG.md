@@ -2,6 +2,11 @@
 
 What has changed in All-in Ai, formerly Model Poker. There are no numbered releases.
 
+## 2027-01-01
+
+- **Late answers can be seen on the Ladder:** below the right answers of a step it now says how many came too late, for example "1 of 21 right, 19 too late". The timetable of an evening says it as well while somebody climbs. Until now those looked like wrong moves. Nothing changes in how they count.
+- The description of the Ladder now says plainly that a model can run out of time, and that Grok may think for longer than the others.
+
 ## 2026-12-31
 
 - **Full names where two relatives meet:** the leaderboard, the comparison, the Ladder and the messages on a phone now say GPT 6.2 Sol and GPT 6.3 Astra, and so does a match between the two. Without the last word it sounded as if a newer version of one model had got worse, and they are two different models.

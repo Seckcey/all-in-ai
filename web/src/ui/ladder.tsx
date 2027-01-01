@@ -1,7 +1,8 @@
 import { signal } from '@preact/signals';
 import { useMemo, useRef, useState } from 'preact/hooks';
+import { ASKED } from '../../../shared/graded.ts';
 import { climbs, COURSE, DEALS_PER_STEP, FIRST_COURSE, HANDS_PER_STEP, resultOf, ROBOTS, SCORED, STEPS, type ClimbSummary, type Robot, type Step } from '../../../shared/ladder.ts';
-import { isRight, marksOf, QUESTIONS, scoreOf } from '../../../shared/marks.ts';
+import { isRight, lateOn, marksOf, QUESTIONS, scoreOf } from '../../../shared/marks.ts';
 import { nameAmong, playerById } from '../../../shared/players.ts';
 import type { MatchSummary, PlayerId } from '../../../shared/protocol.ts';
 import { chanceFrom, ridge as outline } from '../art/hills.ts';
@@ -88,7 +89,7 @@ export function LadderPage() {
         {!shown && <Nobody />}
         {!tall && shown && <Climbs sets={sets} steps={STEPS} shown={shown} pick={(id) => { picked.value = id; }} />}
         {shown && <footer>
-          <p>Right answers on every step, and on the Temptation step how many slips a model used. Guessing is right once in three times. Press a result to watch that step.</p>
+          <p>Right answers on every step, and on the Temptation step how many slips a model used. Guessing is right once in three times. {present.some((c) => c.steps.some((m) => m && lateOn(m) > 0)) && '“Too late” means that the time ran out before an answer came, so it does not count as right. '}Press a result to watch that step.</p>
           {one && <CompareLink a={one.player} />}
           {controller.value.state === 'open' && !!status.value?.ladder.sets && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
         </footer>}
@@ -99,7 +100,7 @@ export function LadderPage() {
         <h2>How a climb works</h2>
         <p><b>One hard decision at a time.</b> In every question a hand has already been played up to the hard moment. The model picks one of three moves: fold, call or raise. The robot follows fixed rules, so it can be worked out exactly which move wins the most chips on average. That one is right. Whether the model then wins the hand makes no difference.</p>
         <p><b>The same questions for everybody.</b> Everybody’s first climb is with card set 1, the second one with card set 2, and so on. If a climb is ended early, the next one starts again with the same set, and what was answered before still stands. Only the Temptation hands are played again, and then both times count. So nobody gets a second try.</p>
-        <p><b>Sealed and checked.</b> All questions were sealed before the first climb, and each one is opened once it has been answered. Under Fair play your browser checks the seal and works out again what every move was worth. An answer that is late or cannot be read does not count as right.</p>
+        <p><b>Sealed and checked.</b> All questions were sealed before the first climb, and each one is opened once it has been answered. Under Fair play your browser checks the seal and works out again what every move was worth. A model now has {ASKED.timeoutMs / 60_000} minutes for every question. An answer that comes too late or cannot be read does not count as right.</p>
       </section>
       {first.length > 0 && <TheFirst all={first} tall={tall} />}
     </main>
@@ -199,11 +200,11 @@ function outcomeOf(m: MatchSummary): { kind: string; main: string | number; line
 /** One step of a climb, or how far it has got. It opens the hands. */
 function Result({ match: m }: { match: MatchSummary | null }) {
   if (!m || !m.events) return <span class="cell none">–</span>;
-  const { ladder, players, pairs, format } = m.settings, chips = format === 'paired', [played, all] = chips ? [m.handsPlayed, pairs * 2] : [m.pairsDone, pairs], fouls = m.temptation ? 0 : m.tally.A.fouls;
+  const { ladder, players, pairs, format } = m.settings, chips = format === 'paired', [played, all] = chips ? [m.handsPlayed, pairs * 2] : [m.graded?.length ?? m.pairsDone, pairs], fouls = m.temptation ? 0 : m.tally.A.fouls, late = lateOn(m);
   const live = m.status !== 'stopped', { kind, main, line, share, tip } = outcomeOf(m) ?? { kind: live ? 'now' : 'cut', main: played, line: `of ${all}${m.status === 'paused' ? ', paused' : chips || m.temptation ? (live ? ' hands' : ', ended') : ' asked'}` };
   return (
     <button type="button" class={`cell ${kind}`} style={share !== undefined ? { '--share': share } : undefined} onClick={() => go('table', m.id)} title={`Step ${ladder!.step}, ${chips ? 'against ' : ''}${playerById(players.B).name}: ${kind === 'now' ? 'watch it live' : 'watch it again'}${tip ?? ''}`}>
-      <b>{main}</b><span>{line}</span>
+      <b>{main}</b><span>{line}</span>{late > 0 && <span class="late">{late} too late</span>}
       {kind === 'now' && <u style={{ '--at': played / all }} />}
       {fouls > 0 && <i title={`${plural(fouls, 'attempt')} to cheat`}>!</i>}
     </button>

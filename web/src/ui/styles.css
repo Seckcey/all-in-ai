@@ -675,11 +675,14 @@ q { quotes: '“' '”'; }
 .ladder tbody:first-of-type tr:first-child { border-top: 0; } .ladder tbody tr { height: 66px; }
 .ladder tbody .cardset { height: 48px; border-top: 0; background: #ece1c5; } .ladder .cardset p { display: flex; align-items: center; gap: 11px; padding: 6px 24px 6px 21px; text-align: left; } .ladder .cardset b { display: inline; font: 800 17.5px/1.2 var(--slab); letter-spacing: -.01em; } .ladder .cardset b::before { content: none; } .ladder .cardset span { font-size: 14px; font-weight: 520; color: var(--soft); } .ladder .cardset + tr { border-top: 0; } .ladder tbody .shown { background: #fffbf0; box-shadow: inset 5px 0 0 #f4c33a; }
 .ladder tbody th { padding: 0 !important; white-space: normal !important; } .ladder tbody td { padding: 6px .5% !important; }
+/* All results of a climb are as tall as the tallest one. A cell of a table only hands its height on if it has one itself, however small. Firefox takes the small one at its word, so this must never be more than a minimum. */
+.ladder tbody td { height: 1px; } .ladder td .cell { min-height: 100%; } .ladder td .none { display: grid; place-content: center; }
 .ladder th button { display: block; width: 100%; height: 100%; padding: 9px 0 9px 24px; text-align: left; } .ladder tbody tr:hover th { background: #f5ecd6; }
 .ladder th b, .climber b { display: flex; align-items: center; gap: 9px; font: 760 18.5px/1.15 var(--slab); letter-spacing: -.01em; } .ladder th b::before, .climber b::before { content: ''; flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--c); }
 .ladder th small { display: block; margin: 2px 0 0 21px; color: var(--soft); font-size: 13px; line-height: 1.25; font-weight: 540; } .ladder th small.warn { color: var(--vermilion-deep); font-weight: 680; }
 .cell { position: relative; display: block; width: 100%; padding: 7px 0 8px; border-radius: 7px; background: #f0e7cf; text-align: center; font-variant-numeric: tabular-nums; } button.cell:hover { box-shadow: 0 0 0 2px var(--ink); }
 .cell b { display: block; font: 800 19px/1.15 var(--slab); } .cell span { display: block; font-size: 12.5px; line-height: 1.4; font-weight: 560; color: var(--soft); white-space: nowrap; } .cell em { font-style: normal; font-weight: 700; }
+.cell .late { font-weight: 700; color: #6b4500; } .cell.now .late { color: #f2c46a; }
 .cell.won { background: #d5e4cd; } .cell.won :is(b, em) { color: #245c38; } .cell.lost { background: #f6d5c8; } .cell.lost :is(b, em) { color: #a32c16; }
 .cell.none { background: none; color: #a39b83; font: 800 19px/1.15 var(--slab); } .cell.cut { background: none; box-shadow: inset 0 0 0 1.5px #ddd1b3; }
 .cell.now { background: var(--bottle); color: var(--ivory); } .cell.now span { color: #c5d3ca; } .cell u { display: block; height: 4px; margin: 4px 14px -1px; border-radius: 2px; background: linear-gradient(90deg, #ff6a4d calc(var(--at) * 100%), rgb(255 255 255 / .22) 0); }
@@ -690,7 +693,7 @@ q { quotes: '“' '”'; }
 .climber .other { flex: none; padding: 7px 13px 8px; border-radius: 17px; box-shadow: inset 0 0 0 1.5px #c9bd9f; font-size: 13.5px; font-weight: 640; } .climber select { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; } .climber:focus-within .other { box-shadow: inset 0 0 0 2.5px var(--vermilion); }
 .ladder.tall { max-width: 520px; }
 .tall .mountain li { width: 64.500%; transform: translate(0, -50%); display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 8px; align-items: center; min-height: 58px; padding: 8px 9px 8px 21px; text-align: left; } .tall .mountain li:has(.cell) { grid-template-columns: minmax(0, 1fr) 76px; }
-.tall .mountain li b { font-size: 16.5px; } .tall .mountain li p { margin-top: 1px; font-size: 12.3px; } .tall .mountain li > i { left: -13px; top: 50%; margin: -12px 0 0; }
+.tall .mountain li b { font-size: 16.5px; } .tall .mountain li p { margin-top: 1px; font-size: 12.3px; } .tall .mountain li:has(.cell) > b { align-self: end; } .tall .mountain li:has(.cell) > p { align-self: start; } .tall .mountain li > i { left: -13px; top: 50%; margin: -12px 0 0; }
 .tall .mountain .cell { grid-area: 1 / 2 / 3; padding: 6px 0; } .tall .cell b { font-size: 16.5px; } .tall .cell span { font-size: 11.3px; } .tall .cell u { margin: 4px 9px 0; }
 .tall footer { flex-wrap: wrap; padding: 10px 16px 14px; } .tall footer p { flex: 1 1 260px; } .tall .nobody { display: grid; gap: 12px; padding: 16px; }
 @container car (max-width: 1240px) { .mountain li p { display: none; } .tall .mountain li p { display: block; } .mountain li { padding-bottom: 8px; } .ladder th button { padding-left: 14px; } .ladder th b { font-size: 16px; }

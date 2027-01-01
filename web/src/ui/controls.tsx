@@ -70,7 +70,7 @@ function OnTheTable() {
     <section class="block ticketed">
       <h3>On the table</h3>
       {now && <>
-        <p><b>{versus(now)}</b><br />{gameName(now.settings)}, {now.settings.format === 'final' ? plural(now.handsPlayed, 'hand') : `${now.pairsDone} of ${plural(now.settings.pairs, now.settings.graded ? 'question' : now.settings.temptation ? 'hand' : 'deal')}`} {now.settings.graded ? 'answered' : 'played'}{paused ? '. Paused.' : '.'}</p>
+        <p><b>{versus(now)}</b><br />{gameName(now.settings)}, {now.settings.format === 'final' ? plural(now.handsPlayed, 'hand') : `${now.graded?.length ?? now.pairsDone} of ${plural(now.settings.pairs, now.settings.graded ? 'question' : now.settings.temptation ? 'hand' : 'deal')}`} {now.settings.graded ? 'answered' : 'played'}{paused ? '. Paused.' : '.'}</p>
         {engine?.trouble && <p class="alert">{engine.trouble} {engine.waits ? 'It does not try again by itself.' : 'The table also tries again by itself, every now and then.'}{mishap.value && <small>It said: {mishap.value}</small>}</p>}
         {engine?.stalled && !engine.trouble && <p class="alert">The table is waiting for a PC to run the models.</p>}
         <div class="row">

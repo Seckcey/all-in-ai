@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { billing, outcome, winnerOf, type Stop } from '../../../shared/evening.ts';
 import { FIRST_COURSE, resultOf, setOf, stepOf } from '../../../shared/ladder.ts';
-import { isRight } from '../../../shared/marks.ts';
+import { isRight, lateOn } from '../../../shared/marks.ts';
 import { gameName, type MatchSummary } from '../../../shared/protocol.ts';
 import { control, controller } from '../control.ts';
 import { clock, dollars, loadHabits, oclock, roughly, sizeOf, spent, stops } from '../plan.ts';
@@ -34,9 +34,9 @@ const send = (path: string) => async () => { complaint.value = ''; try { await c
 
 /** Where a climb is, and how it is going. The first Ladder was about beating robots, and the present one is about right answers. */
 function climbing(steps: readonly MatchSummary[], now: MatchSummary): string {
-  const ladder = now.settings.ladder!, beaten = steps.filter((m) => resultOf(m) === 'won').length, answers = steps.flatMap((m) => m.graded ?? []);
+  const ladder = now.settings.ladder!, beaten = steps.filter((m) => resultOf(m) === 'won').length, answers = steps.flatMap((m) => m.graded ?? []), late = steps.reduce((n, m) => n + lateOn(m), 0);
   if (ladder.course === FIRST_COURSE) return `, step ${ladder.step} of ${ladder.steps}${beaten ? `, ${plural(beaten, 'robot')} beaten` : ''}`;
-  return `, step ${ladder.step} of ${ladder.steps}: ${stepOf(now.settings)!.name}${answers.length ? `. ${answers.filter(isRight).length} of ${answers.length} answers right so far` : ''}`;
+  return `, step ${ladder.step} of ${ladder.steps}: ${stepOf(now.settings)!.name}${answers.length ? `. ${answers.filter(isRight).length} of ${answers.length} questions right so far${late ? `, ${late} too late` : ''}` : ''}`;
 }
 
 function rowOf({ entry, from }: Stop, mine: boolean): Row {
