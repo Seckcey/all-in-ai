@@ -21,8 +21,8 @@ function verdict(racers: [Racer, Racer], found: Comparison): { title: string; li
 }
 
 /** Where everything stands, for a wide picture and for a phone: the rails of both tracks, how big the trains are, and the ruler. */
-const WIDE = { H: 456, far: { y: 243, s: 0.85 }, near: { y: 400, s: 1 }, ruler: { y: 413, h: 35 }, land: 206, from: 0.35, left: 0.35, right: 46, apart: 66 };
-const TALL = { H: 238, far: { y: 100, s: 0.5 }, near: { y: 194, s: 0.6 }, ruler: { y: 202, h: 28 }, land: 80, from: 0.4, left: 0.03, right: 12, apart: 44 };
+export const WIDE = { H: 456, far: { y: 243, s: 0.85 }, near: { y: 400, s: 1 }, ruler: { y: 413, h: 35 }, land: 206, from: 0.35, left: 0.35, right: 46, apart: 66 };
+export const TALL = { H: 238, far: { y: 100, s: 0.5 }, near: { y: 194, s: 0.6 }, ruler: { y: 202, h: 28 }, land: 80, from: 0.4, left: 0.03, right: 12, apart: 44 };
 const STEPS = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 
 /**
@@ -71,9 +71,9 @@ export function Race({ racers, found, set }: { racers: [Racer, Racer] | null; fo
 }
 
 /** From the nose of a train straight down to the ruler. */
-const Plumb = ({ x, from, to }: { x: number; from: number; to: number }) => <path d={`M${x} ${from}V${to}`} stroke="#fff6dc" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" />;
+export const Plumb = ({ x, from, to }: { x: number; from: number; to: number }) => <path d={`M${x} ${from}V${to}`} stroke="#fff6dc" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" />;
 
-const Rails = ({ y, s, W }: { y: number; s: number; W: number }) => {
+export const Rails = ({ y, s, W }: { y: number; s: number; W: number }) => {
   const every = 22 * s, n = Math.ceil(W / every) + 1;
   return (
     <g>
@@ -84,7 +84,7 @@ const Rails = ({ y, s, W }: { y: number; s: number; W: number }) => {
   );
 };
 
-function Night({ W, set, g }: { W: number; set: number; g: typeof WIDE }) {
+export function Night({ W, set, g }: { W: number; set: number; g: typeof WIDE }) {
   const sky = skyOf(set), { H, land } = g, far = land / 214;
   const { stars, hills, pines } = useMemo(() => {
     const chance = chanceFrom(31);
@@ -126,7 +126,7 @@ const Wheels = ({ x }: { x: number }) => (
 );
 
 /** A train that comes in from the left, with its nose at `x`. The driver looks out of the big window. Without one it is an empty train in the dark. */
-function Train({ racer, x, y, s, name }: { racer?: Racer; x: number; y: number; s: number; name: string }) {
+export function Train({ racer, x, y, s, name }: { racer?: Racer; x: number; y: number; s: number; name: string }) {
   const c = racer?.colour ?? '#3f5a50', coaches = Math.max(1, Math.ceil((x / s - 246) / 196));
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>

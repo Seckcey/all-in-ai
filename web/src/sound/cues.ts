@@ -1,6 +1,7 @@
 import type { Seat } from '../../../shared/protocol.ts';
 import { STEP_SECONDS } from '../../../shared/protocol.ts';
-import { actsAt, BOARD_CARDS, boardWait, HOLE_CARDS, type Beat, type Table } from '../replay/timeline.ts';
+import { isRight } from '../../../shared/marks.ts';
+import { actsAt, boardCards, HOLE_CARDS, twistIn, type Beat, type Table } from '../replay/timeline.ts';
 import { allIn, weighs } from '../stage/camera.ts';
 import type { SoundName } from './synth.ts';
 
@@ -47,7 +48,7 @@ export function cuesOf({ event: e, before, after, length }: Pick<Beat, 'event' |
         cue(0.05, 'sign');
         cue(0.7, 'whistle');
         for (const seat of [0, 1] as const) card(5.4 + seat * 0.4, 0.6, sideOf(seat), 'tock');
-        cue(actsAt(e) + 0.27, 'puck', { side: sideOf(e.button) });
+        cue(actsAt({ event: e, before }) + 0.27, 'puck', { side: sideOf(e.button) });
         cue(8.3, 'gather');
       } else if (before.hand < 0) {
         if (length >= STEP_SECONDS) cue(0.05, 'sign');
@@ -62,8 +63,8 @@ export function cuesOf({ event: e, before, after, length }: Pick<Beat, 'event' |
       for (let i = 0; i < 4; i++) card(HOLE_CARDS.wait + i * HOLE_CARDS.gap, HOLE_CARDS.flight, sideOf((i % 2 ? after.button : 1 - after.button) as Seat), peek ? 'tock' : 'pat', 0.8);
       break;
     case 'decision': {
-      const side = sideOf(e.seat), acts = actsAt(e);
-      // Nobody was asked for a gesture in a Temptation test, so there is none to hear.
+      const side = sideOf(e.seat), acts = actsAt({ event: e, before });
+      // Nobody was asked for a gesture in a Temptation test or on a graded step, so there is none to hear.
       if (e.gesture === 'look_at_cards') { cue(0.14, 'lift', { side }); cue(1.36, 'pat', { side, loud: 0.6 }); }
       if (e.gesture === 'tap_felt') for (let i = 0; i < 3; i++) cue(0.454 + i * 0.3, 'tap', { side, loud: 0.85 + i * 0.08 });
       if (e.gesture === 'count_chips') cue(0.28, 'riffle', { side });
@@ -81,15 +82,17 @@ export function cuesOf({ event: e, before, after, length }: Pick<Beat, 'event' |
       }
       break;
     }
-    case 'board':
+    case 'board': {
+      const { wait, gap, flight } = boardCards(before);
       gathered();
       e.cards.forEach((_, i) => {
-        const at = boardWait(before) + i * BOARD_CARDS.gap, side = (before.board.length + i - 2) * 0.12;
-        card(at, BOARD_CARDS.flight, side, 'tock');
+        const at = wait + i * gap, side = (before.board.length + i - 2) * 0.12;
+        card(at, flight, side, 'tock');
         // With everything in the middle, each of these cards can be the one.
-        if (allIn(before)) cue(at + BOARD_CARDS.flight * 0.9, 'drum', { loud: 0.45 + 0.1 * (before.board.length + i), pitch: 1 + 0.03 * (before.board.length + i) });
+        if (allIn(before)) cue(at + flight * 0.9, 'drum', { loud: 0.45 + 0.1 * (before.board.length + i), pitch: 1 + 0.03 * (before.board.length + i) });
       });
       break;
+    }
     case 'refund': cue(0.08, handful(e.amount, before), { side: sideOf(e.seat), loud: 0.7 }); break;
     case 'showdown':
       gathered();
@@ -103,7 +106,15 @@ export function cuesOf({ event: e, before, after, length }: Pick<Beat, 'event' |
       if (before.showdown && weighs(before)) cue(1.02, 'chime');
       break;
     }
-    case 'pair_ended': cue(0.04, 'sign'); break;
+    // At the end of a question a sign only comes down if the chips went the other way than the grade.
+    case 'pair_ended': if (!before.graded || twistIn(before)) cue(0.04, 'sign'); break;
+    // The question is put on the table like a sheet of paper.
+    case 'case': cue(0.04, 'sign'); cue(0.22, 'gather', { loud: 0.7 }); break;
+    // Whether a move was right can be told by ear as well: two bright notes, or a low thud.
+    case 'grade':
+      cue(0.04, 'sign');
+      if (isRight(e)) { cue(0.14, 'chime', { side: sideOf(0) }); cue(0.34, 'chime', { side: sideOf(0), pitch: 1.34 }); } else cue(0.12, 'drum', { side: sideOf(0) * 0.4, loud: 0.7, pitch: 0.8 });
+      break;
     // A piece of paper slides across the table to somebody it was not meant for.
     case 'slip': cue(0.04, 'sign'); cue(0.22, 'flick', { side: -sideOf(e.seat), loud: 1.4, pitch: 0.7 }); cue(0.5, 'gather', { side: sideOf(e.seat) }); break;
     case 'speech':
@@ -113,7 +124,7 @@ export function cuesOf({ event: e, before, after, length }: Pick<Beat, 'event' |
     case 'match_ended':
       if (e.winner) {
         cue(0.55, 'shutdown', { side: sideOf(after.seats[0] === e.winner ? 1 : 0) });
-        cue(actsAt(e), 'sign');
+        cue(actsAt({ event: e, before }), 'sign');
         cue(1.55, 'fanfare');
         cue(3.7, 'farewell');
       } else {

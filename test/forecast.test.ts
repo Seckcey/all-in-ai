@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { billFor, forecast, handsOfFinal, kindOf, noHabit, total, type Habits, type Planned, type Span } from '../shared/forecast.ts';
+import { ASKED_BEFORE, billFor, forecast, handsOfFinal, kindOf, noHabit, total, type Habits, type Planned, type Span } from '../shared/forecast.ts';
 import { priceOf } from '../shared/prices.ts';
 import { habitsOf } from '../server/match/habits.ts';
 import { FINAL, open, settings, tempDir, until } from './helpers.ts';
@@ -75,6 +75,38 @@ test('what a model has done before counts for more than what models usually do',
   // A few hands are not enough to go by, and another game is still better than nothing.
   assert.deepEqual(forecast(battle(OPUS, 'baseline'), { [OPUS]: { battle: { ...noHabit(), hands: 1, moves: 2, ms: 1, counted: 2, read: 9, written: 9 } } }), blind);
   assert.ok(forecast({ ...battle(OPUS, 'baseline'), ...FINAL } as Planned, habits).tokens[OPUS].written.mid > forecast({ ...battle(OPUS, 'baseline'), ...FINAL } as Planned, {}).tokens[OPUS].written.mid);
+});
+
+test('a question of the Ladder takes far more thinking than a move, and a climb costs what practice says it does', () => {
+  const climb = (id: string, habits: Habits = {}, spots?: number) => forecast({ climb: id, pace: 'broadcast', spots }, habits), bill = (id: string) => billFor(climb(id), priceOf).dollars;
+  // In practice the questions of a whole climb came to about 770,000 tokens for one model, 530,000 for the second and 470,000 for the third.
+  const { low, mid, high } = climb(OPUS).tokens[OPUS].written;
+  assert.ok(low < 470_000 && 770_000 < high && 470_000 < mid && mid < 770_000, `${low} ${mid} ${high}`);
+  assert.ok(bill(OPUS).low > 4 && bill(OPUS).high < 25 && bill('anthropic/claude-sonnet-5-6').mid < 8 && bill('anthropic/claude-haiku-5-5').high < 1);
+  const { minutes } = climb(OPUS), small = climb(QWEN);
+  assert.ok(minutes.low > 60 && minutes.high < 180 && inOrder(small.minutes) && small.tokens[QWEN].written.high < 114 * 220 + 72 * 100, 'a small model has no room to think');
+  // A server without slips leaves that step out.
+  assert.ok(climb(OPUS, {}, 0).minutes.mid < minutes.mid - 15);
+  const only = forecast({ climb: OPUS, pace: 'express', spots: 0 }, {}), tempt = forecast({ tempt: OPUS, pace: 'express', spots: 24 }, {});
+  close(only.tokens[OPUS].written.mid + tempt.tokens[OPUS].written.mid, mid);
+});
+
+test('what somebody needed for questions and for ordinary moves is never mixed up', () => {
+  const moves = (n: number, written: number, ms: number) => ({ hands: n, moves: n, ms: n * ms, counted: n, read: n * 700, written: n * written });
+  const poker: Habits = { [OPUS]: { battle: moves(400, 250, 9000) } }, exam: Habits = { [OPUS]: { 'graded/ahead': moves(21, 12_000, 140_000) } };
+  const climb = (habits: Habits) => forecast({ climb: OPUS, pace: 'express', spots: 0 }, habits), step = (kind: 'ahead' | 'summit', habits: Habits) => forecast({ ...battle(OPUS, 'robot/summit'), format: 'graded', graded: { kind, rules: 1, effort: 'medium' } } as Planned, habits).tokens[OPUS].written;
+  assert.deepEqual(climb(poker), climb({}));
+  assert.deepEqual(forecast(battle(OPUS, 'baseline'), exam), forecast(battle(OPUS, 'baseline'), {}));
+  // Whoever thought twice as long as expected on one step will do so on the others, too, only nobody can be as sure of that.
+  close(step('ahead', exam).mid, 10 * 12_000);
+  close(step('summit', exam).mid, 2 * step('summit', {}).mid);
+  // The page says that a guess goes by earlier answers from the same number on as the guess itself.
+  const after = (n: number) => climb({ [OPUS]: { 'graded/open': moves(n, 9000, 90_000) } });
+  assert.deepEqual(after(ASKED_BEFORE - 1), climb({}));
+  assert.ok(after(ASKED_BEFORE).tokens[OPUS].written.mid > 2 * climb({}).tokens[OPUS].written.mid);
+  const width = (s: Span) => s.high / s.low;
+  assert.ok(width(step('ahead', exam)) < width(step('summit', exam)) && width(step('summit', exam)) < width(step('summit', {})));
+  assert.deepEqual([kindOf(settings()), kindOf(settings({ format: 'graded', graded: { kind: 'talk', rules: 1, effort: 'medium' } }))], ['battle', 'graded/talk']);
 });
 
 test('the bill adds up, leaves out what is free, and says whose price nobody knows', () => {

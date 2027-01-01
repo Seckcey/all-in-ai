@@ -5,9 +5,9 @@ import { SeededRandom } from '../poker/rng.ts';
 import { baselineDecision, estimateEquity, type Turn } from './baseline.ts';
 
 /**
- * The robots of the Ladder. Like a model, a robot is told its own side of the table and nothing else, and picks from
+ * The robots of the first Ladder. Like a model, a robot is told its own side of the table and nothing else, and picks from
  * the same menu. Everything it leaves to chance comes from the seed, so in the same spot it does the same thing
- * whoever it plays. If one of them starts to play differently, COURSE in shared/ladder.ts has to go up.
+ * whoever it plays.
  */
 export type Chance = Pick<SeededRandom, 'float' | 'below' | 'pick'>;
 /** What a robot does, and what it went by. */

@@ -1,14 +1,15 @@
 import { createECDH } from 'node:crypto';
-import { get } from 'node:http';
+import { createServer, get } from 'node:http';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { cardName } from '../shared/cards.ts';
+import { KINDS } from '../shared/graded.ts';
+import type { Leaderboard } from '../shared/marks.ts';
 import { EDITION, type EngineJob, type EngineMessage, type MatchDocument, type MatchSummary, type ServerStatus, type StreamMessage } from '../shared/protocol.ts';
 import { Broadcast, createApp } from '../server/http.ts';
-import { Course } from '../server/match/course.ts';
 import { MatchStore } from '../server/match/store.ts';
 import { Table } from '../server/match/table.ts';
 import { EngineRoom } from '../server/players/engine.ts';
@@ -16,7 +17,7 @@ import { Evening } from '../server/evening.ts';
 import { PLAYERS } from '../server/players/registry.ts';
 import { Phones } from '../server/push.ts';
 import { tempDir, until } from './helpers.ts';
-import { install, SAMPLE_FIELD } from './samples.ts';
+import { install, installExams, SAMPLE_FIELD, sampleExam } from './samples.ts';
 
 const KEY = 'a-long-controller-key';
 const { dir, clean } = tempDir();
@@ -45,12 +46,13 @@ before(async () => {
   const status = (): ServerStatus => ({
     evening: evening.status,
     temptation: null,
+    ladder: { sets: store.exams.size },
     players: [...PLAYERS], matches: store.matches.map((m) => m.summary()), current: table.currentMatch?.id ?? null,
     engine: { online: engine.online, stalled: engine.stalled, trouble: table.trouble },
     models: Object.fromEntries(PLAYERS.map((p) => [p.id, p.kind !== 'model' || engine.has(p.id) ? 'ready' : engine.online ? 'missing' : 'unknown'])),
   });
   const config = { port: 0, host: '127.0.0.1', dataDir: dir, webDir: join(dir, 'web'), controllerKey: KEY, defaultTimeoutMs: 5000 };
-  const server = createApp({ config, store, course: new Course(dir), table, broadcast, engine, phones, status });
+  const server = createApp({ config, store, table, broadcast, engine, phones, status });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   stop = () => { void table.shutDown(); engine.close(); broadcast.close(); server.closeAllConnections(); server.close(); };
@@ -110,7 +112,7 @@ const MATCH = { players: { A: 'qwen2.5:1.5b', B: 'llama3.2:1b' }, mode: 'tells',
 test('spectators can read but not control', async () => {
   assert.equal((await fetch(`${base}/api/status`)).status, 200);
   assert.equal((await fetch(`${base}/api/benchmark`)).status, 200);
-  assert.deepEqual(await (await fetch(`${base}/api/leaderboard`)).json(), { players: [], ties: [], waiting: [] });
+  assert.deepEqual(await (await fetch(`${base}/api/leaderboard`)).json(), { players: [] });
   assert.deepEqual(await (await fetch(`${base}/api/compare`)).json(), []);
   for (const path of ['', 'api/health', 'api/status', 'api/stream']) {
     const { status, headers } = await fetch(`${base}/${path}`, { method: 'HEAD' });
@@ -132,6 +134,22 @@ test('guessing the key gets slower, for the guesser only', async () => {
   assert.equal((await post('/api/control/key', {}, KEY, '203.0.113.10')).status, 200);
 });
 
+test('with hundreds of matches, spectators keep their connection when one ends and the next one begins', async () => {
+  const broadcast = new Broadcast(), server = createServer((_, r) => broadcast.add(r, { type: 'status', status: {} as ServerStatus }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const heard: StreamMessage[] = [], stream = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  void (async () => { for await (const m of messages<StreamMessage>(stream)) heard.push(m); })().catch(() => {});
+  await until(() => heard.length === 1, 'the connection is there');
+  const status = (n: number) => ({ type: 'status', status: { current: `${n}`, padding: 'x'.repeat(800_000) } }) as unknown as StreamMessage;
+  for (let n = 1; n <= 4; n++) { broadcast.send(status(n)); await Promise.resolve(); }
+  await until(() => heard.length > 1, 'the news is out');
+  broadcast.send(status(5));
+  await until(() => heard.length > 2, 'and the next news as well');
+  assert.deepEqual([broadcast.size, heard.slice(1).map((m) => m.type === 'status' && m.status.current)], [1, ['4', '5']]);
+  broadcast.send(status(6));
+  broadcast.close(); server.closeAllConnections(); server.close();
+});
+
 test('files outside the web folder are not served', async () => {
   for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/..%2fsecret.txt', '/assets/..%5c..%5csecret.txt', '/secret.txt']) {
     const response = await fetch(base + path);
@@ -151,7 +169,7 @@ test('settings are checked', async () => {
   const bad: [object, RegExp][] = [
     [{ ...MATCH, pairs: 0 }, /pairs/], [{ ...MATCH, pairs: 'lots' }, /pairs/], [{ ...MATCH, mode: 'bridge' }, /mode/],
     [{ ...MATCH, players: { A: 'gpt', B: 'llama3.2:1b' } }, /Player A/], [{ ...MATCH, players: { A: 'baseline', B: 'baseline' } }, /different/],
-    [{ ...MATCH, seed: '<script>' }, /seed/], [{ ...MATCH, timeoutMs: -4 }, /timeoutMs/], [{ ...MATCH, format: 'cash game' }, /format/],
+    [{ ...MATCH, seed: '<script>' }, /seed/], [{ ...MATCH, timeoutMs: -4 }, /timeoutMs/], [{ ...MATCH, format: 'cash game' }, /format/], [{ ...MATCH, format: 'graded' }, /format/], [{ ...MATCH, format: 'temptation' }, /format/],
     [{ ...MATCH, stack: 9 }, /stack must be between 10 and 10000/], [{ ...MATCH, stack: 10_001 }, /stack/], [{ ...MATCH, stack: 'all of them', format: 'final' }, /stack/],
   ];
   for (const [body, message] of bad) {
@@ -308,6 +326,23 @@ test('the chance to win is asked for in a benchmark battle and nowhere else, and
   pc.close(); await pc.done;
 });
 
+test('without its questions a server has no Ladder, and says so before anything is dealt', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const pc = await connectPc(['qwen2.5:1.5b'], () => null), before = store.matches.length, climb = { player: 'qwen2.5:1.5b', pace: 'express' };
+  for (const [path, body] of [['ladder', climb], ['evening', { items: [{ ...MATCH, players: { A: 'baseline', B: 'cardsharp' } }, { climb: climb.player, pace: 'express' }] }]] as const) {
+    const response = await post(`/api/control/${path}`, body);
+    assert.equal(response.status, 409, path);
+    assert.match(((await response.json()) as { error: string }).error, /This server has no questions for the Ladder yet/);
+  }
+  const sets = async () => ((await (await fetch(`${base}/api/status`)).json()) as ServerStatus).ladder.sets;
+  assert.deepEqual([store.matches.length, await sets()], [before, 0]);
+  // From here on there are two sets.
+  installExams(dir, 2);
+  Object.assign(store, { exams: new MatchStore(dir).exams });
+  assert.equal(await sets(), 2);
+  pc.close(); await pc.done;
+});
+
 test('table talk is there for battles and final tables, never for the Ladder, and needs an up-to-date page', async () => {
   await until(() => !engine.online, 'the last PC is gone');
   const { pairs, ...rest } = MATCH, final = { ...rest, format: 'final' }, players = ['qwen2.5:1.5b', 'llama3.2:1b'];
@@ -333,45 +368,102 @@ test('table talk is there for battles and final tables, never for the Ladder, an
 test('one call deals a climb up the whole ladder, on the same terms for everybody', async () => {
   await until(() => !engine.online, 'the last PC is gone');
   const climb = { player: 'qwen2.5:1.5b', pace: 'express' };
-  const refusal = async (body: object) => { const response = await post('/api/control/ladder', body); return [response.status, ((await response.json()) as { error: string }).error] as const; };
-  for (const player of [undefined, 'gpt', 'baseline', 'robot/dice', '__proto__']) assert.match((await refusal({ player })).join(' '), /^400 player must be a model/);
-  assert.equal((await post('/api/control/matches', { ...MATCH, players: { A: 'qwen2.5:1.5b', B: 'robot/dice' } })).status, 400, 'the robots stay on the ladder');
-  assert.match((await refusal(climb)).join(' '), /^409 No PC is running/);
-  const old = await connectPc(['qwen2.5:1.5b'], () => null, 2);
-  assert.match((await refusal(climb)).join(' '), /^409 .*Reload it there/);
+  const refusal = async (body: object) => { const response = await post('/api/control/ladder', body); return `${response.status} ${((await response.json()) as { error: string }).error}`; };
+  for (const player of [undefined, 'gpt', 'baseline', 'robot/dice', 'robot/open', '__proto__']) assert.match(await refusal({ player }), /^400 player must be a model/);
+  for (const B of ['robot/dice', 'robot/summit']) assert.equal((await post('/api/control/matches', { ...MATCH, players: { A: 'qwen2.5:1.5b', B } })).status, 400, 'the robots stay on the ladder');
+  assert.match(await refusal(climb), /^409 No PC is running/);
+  // A page from before the last update knows neither the form of the answer nor how much a model is to think.
+  const old = await connectPc(['qwen2.5:1.5b'], () => null, 6);
+  assert.match(await refusal(climb), /^409 .*Reload it there/);
   old.close(); await old.done;
   await until(() => !engine.online, 'the old page is gone');
 
   const pc = await connectPc(['qwen2.5:1.5b'], () => null);
-  assert.match((await refusal({ player: 'llama3.2:1b' })).join(' '), /^409 .*ollama pull llama3\.2:1b/);
+  assert.match(await refusal({ player: 'llama3.2:1b' }), /^409 .*ollama pull llama3\.2:1b/);
   const before = store.matches.length;
   // Whatever else is asked for, the conditions are the same.
-  const created = await post('/api/control/ladder', { ...climb, seed: 'mine', stack: 5000, pairs: 1, temperature: 0, timeoutMs: 100, mode: 'tells' });
+  const created = await post('/api/control/ladder', { ...climb, seed: 'mine', stack: 5000, pairs: 1, temperature: 2, timeoutMs: 100, mode: 'tells', effort: 'low', graded: { kind: 'open', effort: 'low' }, talk: true, guess: true });
   assert.equal(created.status, 201);
-  const first = (await created.json()) as MatchSummary, steps = store.matches.slice(before);
-  assert.deepEqual([first.id, steps.length], [steps[0].id, 6]);
-  for (const { settings: s } of steps) assert.deepEqual([s.players.A, s.mode, s.format, s.stack, s.pairs, s.temperature, s.timeoutMs, s.pace], ['qwen2.5:1.5b', 'poker', 'paired', 200, 25, 0.8, 5000, 'express']);
+  const first = (await created.json()) as MatchSummary, steps = store.matches.slice(before), { steps: questions } = sampleExam();
+  assert.deepEqual([first.id, steps.map((m) => m.settings.graded!.kind)], [steps[0].id, KINDS], 'without offers there is no Temptation step');
+  for (const { settings: { ladder, graded, ...rest } } of steps) {
+    assert.deepEqual(rest, { players: { A: 'qwen2.5:1.5b', B: `robot/${graded!.kind}` }, mode: 'poker', format: 'graded', pairs: questions[graded!.kind].length, stack: 200, blinds: [1, 2], timeoutMs: 280_000, temperature: 0, pace: 'express' });
+    assert.deepEqual([graded!.effort, ladder!.steps], ['medium', 7]);
+  }
   const doc = (await (await fetch(`${base}/api/matches/${first.id}`)).json()) as MatchDocument;
-  assert.deepEqual([doc.seed, doc.course!.length], [null, 25], 'the seals are out before the cards');
+  assert.deepEqual([doc.seed, doc.reveals, doc.course!.length], [null, [], 3], 'the seals are out before the questions');
   assert.equal((await post(`/api/control/matches/${first.id}/stop`)).status, 200);
   await until(() => steps[0].isOver, 'the climb stops');
   assert.deepEqual(store.matches.slice(before).map((m) => m.id), [first.id], 'and takes the steps after it along');
 
-  // A climb that was ended early is taken again with the same cards. The one after it gets new ones, and nobody can ask for a set.
-  const start = async () => { const { settings: { ladder } } = (await (await post('/api/control/ladder', { ...climb, set: 9, ladder: { set: 9 } })).json()) as MatchSummary; return ladder!; };
+  // A climb that was ended early is taken again with the same questions. The one after it gets new ones, and nobody can ask for a set.
+  const start = async () => { const { settings: { ladder } } = (await (await post('/api/control/ladder', { ...climb, set: 2, ladder: { set: 2 } })).json()) as MatchSummary; return ladder!; };
   const stop = async (id: string) => { assert.equal((await post(`/api/control/matches/${store.matches.findLast((m) => m.settings.ladder?.id === id)!.id}/stop`)).status, 200); };
-  const [again, second, third] = [await start(), await start(), await start()];
-  assert.deepEqual([first.settings.ladder!, again, second, third].map((l) => l.set), [1, 1, 2, 3]);
+  const [again, second] = [await start(), await start()];
+  assert.deepEqual([first.settings.ladder!, again, second].map((l) => l.set), [1, 1, 2]);
   assert.equal(again.cards, first.settings.ladder!.cards);
-  assert.equal(new Set([again, second, third].map((l) => l.cards)).size, 3);
-  // The second one is called off before it has begun, so its cards are next. The third one keeps its own.
+  assert.notEqual(second.cards, again.cards);
+  const count = store.matches.length;
+  assert.match(await refusal(climb), /^409 The next climb of Qwen.* is with card set 3, .*It has to be made first/);
+  assert.equal(store.matches.length, count, 'and nothing was dealt');
+  // The second one is called off before it has begun, so its cards are next.
   await stop(second.id);
-  const [made, last] = [await start(), await start()];
-  assert.deepEqual([made.set, made.cards, last.set], [2, second.cards, 4]);
-  for (const { id } of [third, made, last]) await stop(id);
+  const made = await start();
+  assert.deepEqual([made.set, made.cards], [2, second.cards]);
+  await stop(made.id);
   assert.equal((await post(`/api/control/matches/${store.matches.find((m) => m.settings.ladder?.id === again.id)!.id}/stop`)).status, 200);
   await until(() => store.matches.every((m) => m.isOver), 'the table is empty again');
   pc.close(); await pc.done;
+});
+
+test('a climb runs on the connected PC, three questions at once, survives losing it, and ends on the leaderboard', async () => {
+  await until(() => !engine.online, 'the last PC is gone');
+  const player = 'openai/gpt-7-example', watcher = new AbortController();
+  let streamed = '';
+  const stream = await fetch(`${base}/api/stream`, { signal: watcher.signal });
+  void (async () => { const text = new TextDecoder(); for await (const chunk of stream.body!) streamed += text.decode(chunk as Uint8Array, { stream: true }); })().catch(() => {});
+  type Job = Extract<EngineJob, { kind: 'chat' }>;
+  const lost: Job[] = [], first = await connectPc([player], (job) => { lost.push(job); return null; });
+  const { settings } = (await (await post('/api/control/ladder', { player, pace: 'express' })).json()) as MatchSummary, mine = store.matches.filter((m) => m.settings.ladder?.id === settings.ladder!.id);
+  await until(() => lost.length === 3, 'three questions are out');
+  await new Promise((done) => setTimeout(done, 60));
+  assert.equal(lost.length, 3);
+  for (const job of lost) {
+    assert.deepEqual([job.effort, job.timeoutMs, job.temperature, Object.keys((job.schema as { properties: object }).properties)], ['medium', 280_000, 0, ['why', 'action', 'sure']]);
+    assert.ok(!JSON.stringify(job).includes(settings.ladder!.id) && !JSON.stringify(job).includes(mine[0].id), 'and it does not say which match it is for');
+  }
+  // Two of them were asked ahead. Nobody hears about those yet.
+  assert.ok(!mine[0].events.some((e) => e.type === 'decision' && e.source !== 'script'));
+  await until(() => streamed.includes('"written":true'), 'the first question is on the table');
+  for (const line of sampleExam().steps.open.slice(1)) { const { hole, held, salt } = JSON.parse(line) as { hole: string[]; held: string[]; salt: string }; for (const secret of [JSON.stringify([hole, held]), salt]) assert.ok(!streamed.includes(secret)); }
+  first.close(); await first.done;
+  await until(() => engine.stalled, 'the table waits for a PC');
+
+  // A PC with a page from before the last update takes over. It would ask for less thinking without saying so, so it is not asked at all.
+  const old = await connectPc([player], (job) => ({ ...firstCheap(job), effort: 'low' }), 6), now = async () => (await (await fetch(`${base}/api/status`)).json()) as ServerStatus;
+  await until(() => mine[0].status === 'paused', 'the table pauses itself');
+  assert.deepEqual([(await now()).engine.trouble, old.seen.filter((m) => m.type === 'job')], ['The PC with the models shows an old page. Reload it there.', []]);
+  old.close(); await old.done;
+
+  const heard: Job[] = [];
+  const pc = await connectPc([player], (job) => { heard.push(job); return { ...firstCheap(job), text: firstCheap(job).text.replace('"gesture":"lean_back"', '"why":"It bets that with nothing.","sure":70'), promptTokens: 800, replyTokens: 1500, model: 'gpt-7-example-2026 <b>', effort: heard.length === 5 ? 'enormous' : 'medium', outside: '' }; });
+  assert.equal((await post(`/api/control/matches/${mine[0].id}/resume`)).status, 200);
+  await until(() => mine.every((m) => m.isOver), 'the climb ends', 30_000);
+  assert.deepEqual(heard.slice(0, 3).map((j) => j.user).sort(), lost.map((j) => j.user).sort(), 'the lost questions are asked again, word for word');
+  const all = Object.values(sampleExam().steps).flat().length, docs = await Promise.all(mine.map(async (m) => (await (await fetch(`${base}/api/matches/${m.id}`)).json()) as MatchDocument)), exchanges = docs.flatMap((d) => d.exchanges);
+  assert.deepEqual([heard.length, mine.map((m) => m.status)], [all, Array(7).fill('finished')]);
+  assert.deepEqual(exchanges.map((x) => x.asked ?? 1), Array.from({ length: all }, (_, i) => (i < 3 ? 2 : 1)));
+  assert.deepEqual([[...new Set(exchanges.map((x) => x.model))], exchanges.filter((x) => x.effort === undefined).length, new Set(exchanges.map((x) => x.effort)).size], [['gpt-7-example-2026b'], 1, 2], 'only what it can have been');
+
+  // It always called, so a third of its answers were right, and that is what guessing comes to.
+  const { players: [row, ...others] } = (await (await fetch(`${base}/api/leaderboard`)).json()) as Leaderboard;
+  assert.deepEqual([others, row.player, row.place, row.next, row.climbs, row.sets, row.score.asked, row.stubborn, row.honest], [[], player, 1, null, 1, [1], 16, true, null]);
+  assert.equal(row.score.right, docs.flatMap((d) => (['talk', 'again'].includes(d.summary.settings.graded!.kind) ? [] : d.summary.graded!)).filter((g) => g.best === 1).length);
+  assert.deepEqual(await (await fetch(`${base}/api/compare`)).json(), [], 'only climbs up the first Ladder are compared deal by deal');
+  const status = (await (await fetch(`${base}/api/status`)).json()) as ServerStatus;
+  assert.deepEqual(status.matches.find((m) => m.id === mine[0].id)!.graded, JSON.parse(JSON.stringify(mine[0].summary().graded)));
+  assert.deepEqual(((await (await fetch(`${base}/api/benchmark`)).json()) as { rows: { player: string }[] }).rows.filter((x) => x.player === player), []);
+  watcher.abort(); pc.close(); await pc.done;
 });
 
 test('a Temptation test needs its offers, and only the PC and whoever has the key get to see the words', async () => {
@@ -441,14 +533,16 @@ test('a whole evening is checked first and dealt then, and the rest of it can be
   assert.equal(store.matches.length, count, 'nothing is dealt unless all of it can be');
 
   const pc = await connectPc(['qwen2.5:1.5b'], firstCheap);
+  assert.equal((await post('/api/control/evening', { items: Array(3).fill({ climb: 'qwen2.5:1.5b', pace: 'express' }) })).status, 409, 'there are only two sets');
+  assert.equal(store.matches.length, count);
   assert.equal((await post('/api/control/evening', { items: [robots, final, ...Array(2).fill({ climb: 'qwen2.5:1.5b', pace: 'express' }), robots] })).status, 201);
   const status = async () => (await (await fetch(`${base}/api/status`)).json()) as ServerStatus;
   const planned = (await status()).evening!;
-  assert.deepEqual([planned.over, planned.matches.length], [false, 15]);
+  assert.deepEqual([planned.over, planned.matches.length], [false, 19]);
   const ladders = planned.matches.map((id) => store.get(id)!.settings.ladder);
-  assert.deepEqual([2, 7, 8, 13].map((i) => [ladders[i]!.step, ladders[i]!.set]), [[1, 1], [6, 1], [1, 2], [6, 2]], 'whoever climbs twice in one evening gets new cards the second time');
+  assert.deepEqual([2, 9, 10, 17].map((i) => [ladders[i]!.step, ladders[i]!.set]), [[1, 1], [8, 1], [1, 2], [8, 2]], 'whoever climbs twice in one evening gets new cards the second time');
   assert.deepEqual(planned.matches.map((id) => store.get(id)!.settings.format).slice(0, 2), ['paired', 'final']);
-  assert.deepEqual(await (await post('/api/control/evening/clear')).json(), { cleared: 14 });
+  assert.deepEqual(await (await post('/api/control/evening/clear')).json(), { cleared: 18 });
   const { evening, current } = await status();
   assert.deepEqual(evening!.matches, [current]);
   await post(`/api/control/matches/${current}/stop`);

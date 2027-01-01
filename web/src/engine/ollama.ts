@@ -90,6 +90,8 @@ export async function askOllama(job: EngineJob, signal: AbortSignal): Promise<An
     text: body.message?.content ?? '', promptTokens: body.prompt_eval_count ?? 0, replyTokens: body.eval_count ?? 0,
     ms: Math.max(0, Math.round(performance.now() - started - (body.load_duration ?? 0) / 1e6)),
     outside: helpers((body.message?.tool_calls ?? []).map((c) => c.function?.name)),
+    // These small models have no setting for how much they think. Where everybody else is asked for a level, that belongs on record.
+    ...(chat && job.effort && { effort: 'none' as const }),
   };
 }
 

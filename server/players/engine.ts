@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
-import type { EngineHello, EngineJob, EngineMessage, EngineReply, FallbackCause } from '../../shared/protocol.ts';
+import { editionFor, type Effort, type EngineHello, type EngineJob, type EngineMessage, type EngineReply, type FallbackCause } from '../../shared/protocol.ts';
 
 export interface ModelRequest {
   model: string;
@@ -14,6 +14,8 @@ export interface ModelRequest {
   room?: number;
   /** How much the model can keep in mind at once, in tokens, if that is more than usual. */
   memory?: number;
+  /** How much a hosted model is to think. */
+  effort?: Effort;
   signal?: AbortSignal;
   /** Called every time the question goes out: more than once if a PC drops out before answering. */
   onAsk?: () => void;
@@ -29,6 +31,9 @@ export interface ModelReply {
   digest?: string;
   /** Signs of outside help the PC found in the response. Missing when it did not look. */
   outside?: string;
+  /** What the company calls the model that answered, and how much thinking it was really asked for. */
+  model?: string;
+  effort?: Effort | 'none';
 }
 
 /** Whatever answers for the models. In production that is a browser on someone's PC. */
@@ -145,6 +150,8 @@ export class EngineRoom implements Engine {
   async chat(request: ModelRequest): Promise<ModelReply> {
     for (;;) {
       const host = await this.whenOnline(request.signal);
+      // This was checked when the climb was dealt, but another PC can take over since then. An older page would ask for less thinking without saying so, and those answers would stand for good.
+      if (request.effort && host.hello.edition < editionFor('ladder')) throw new ModelUnavailable('The PC with the models shows an old page. Reload it there.');
       try {
         // Loading a model takes seconds and says nothing about how it plays, so do it off the clock.
         const warmKey = `${request.model}\n${request.system}`;
@@ -157,14 +164,14 @@ export class EngineRoom implements Engine {
         request.onAsk?.();
         const reply = await this.send(host, {
           kind: 'chat', model: request.model, system: request.system, user: request.user, schema: request.schema,
-          temperature: request.temperature, seed: request.seed, timeoutMs: request.timeoutMs, room: request.room, memory: request.memory,
+          temperature: request.temperature, seed: request.seed, timeoutMs: request.timeoutMs, room: request.room, memory: request.memory, effort: request.effort,
         }, request.signal);
         // The PC keeps the time, but it cannot claim to have been slower than the round trip we saw.
         const ms = Math.round(Math.min(Math.max(0, reply.ms), performance.now() - started));
         if (!reply.ok && reply.failure === 'unavailable') throw new ModelUnavailable(reply.message);
         if (!reply.ok) throw new PlayerFailure(reply.failure as FallbackCause, reply.message, ms);
         const digest = host.hello.models.find((m) => m.name === request.model)?.digest;
-        return { text: reply.text, promptTokens: reply.promptTokens, replyTokens: reply.replyTokens, ms, digest, outside: reply.outside };
+        return { text: reply.text, promptTokens: reply.promptTokens, replyTokens: reply.replyTokens, ms, digest, outside: reply.outside, ...(reply.model && { model: reply.model }), ...(reply.effort && { effort: reply.effort }) };
       } catch (error) {
         if (!(error instanceof EngineLost)) throw error;
       }

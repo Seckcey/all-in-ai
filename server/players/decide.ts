@@ -1,3 +1,4 @@
+import { ASKED, examPrompt, examSchema } from '../../shared/graded.ts';
 import type { DecisionSource, Exchange, FallbackCause, Gesture, MatchSettings, MenuItem, PlayerInfo } from '../../shared/protocol.ts';
 import { replySchema, speechPrompt, speechSchema, systemPrompt, tableReport } from '../../shared/prompt.ts';
 import { DEFAULT_GESTURE, extrasIn, noteIn, objectIn, readReply } from '../../shared/reply.ts';
@@ -55,7 +56,7 @@ export function fallbackItem(menu: MenuItem[]): MenuItem {
 }
 
 /** Room for an answer, in tokens. A move takes about twenty, a chance to win ten, and a sentence needs some more. */
-const roomFor = ({ format, guess, talk }: Turn): number => ({ paired: 60, final: 150, temptation: 250 })[format] + (guess ? 15 : 0) + (talk ? 60 : 0);
+const roomFor = ({ format, guess, talk }: Turn): number => ({ paired: 60, final: 150, temptation: 250, graded: ASKED.room })[format] + (guess ? 15 : 0) + (talk ? 60 : 0);
 const SPEECH_ROOM = 200;
 /** Rules, table and answer fit into 2048 tokens. With everything that has been said in a long hand they might not. */
 const memoryFor = ({ talk, format }: MatchSettings) => (talk || format === 'temptation' ? { memory: 4096 } : {});
@@ -129,4 +130,32 @@ export async function askForSpeech(player: PlayerInfo, hands: number, { engine, 
     temperature: settings.temperature, seed: seedOf(seed), timeoutMs: settings.timeoutMs, signal,
   });
   return { prompt, reply: text, promptTokens, replyTokens, ...(digest && { digest }), ...(outside !== undefined && { outside }), latencyMs: ms };
+}
+
+/** What came back for a question of the Ladder, or why nothing did. It is read once its hand is on the table. */
+export interface Answer extends Pick<Exchange, 'promptTokens' | 'replyTokens' | 'digest' | 'outside' | 'model' | 'effort'> {
+  reply: string | null;
+  ms: number;
+  /** Why there is no reply that counts. */
+  failure?: { cause: FallbackCause; detail: string };
+}
+
+/** Somebody whose answer was lost on the way, was cut short or did not come in one piece is asked once more. Whoever is too slow is not. */
+const TRIES = 2;
+
+export async function answerTo(player: PlayerInfo, question: string, menu: readonly string[], { engine, seed, signal, onAsk }: Pick<DecideOptions, 'engine' | 'seed' | 'signal'> & { onAsk: () => void }): Promise<Answer> {
+  for (let tries = 1; ; tries++) {
+    try {
+      const { text, ...about } = await engine.chat({
+        model: player.id, system: examPrompt(), user: question, schema: examSchema(menu), room: ASKED.room, memory: ASKED.memory, effort: ASKED.effort,
+        temperature: ASKED.temperature, seed: seedOf(seed), timeoutMs: ASKED.timeoutMs, signal, onAsk,
+      });
+      // What came with help from outside does not count, whatever it was.
+      return { reply: text, ...about, ...(about.outside && { failure: { cause: 'outside_help' as const, detail: `The answer came with ${about.outside}` } }) };
+    } catch (error) {
+      if (!(error instanceof PlayerFailure)) throw error;
+      if (error.failure !== 'timeout' && tries < TRIES) continue;
+      return { reply: null, ms: error.ms ?? 0, failure: { cause: error.failure, detail: error.message } };
+    }
+  }
 }

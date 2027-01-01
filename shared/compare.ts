@@ -1,11 +1,43 @@
-import { ROBOTS, setOf, type Climb } from './ladder.ts';
+import type { Kind } from './graded.ts';
+import { ROBOTS, setOf, STEPS, type Climb, type ClimbSummary } from './ladder.ts';
+import { complete, isRight, sharedBy, type Answered } from './marks.ts';
 import { BIG_BLIND, type PlayerId } from './protocol.ts';
 import { mean, SURE, varianceAlone, varianceApart } from './rating.ts';
 
 /**
- * Two players who climbed the Ladder with the same cards, held against each other deal by deal. In the same spot a robot does
- * the same whoever it plays, so whatever differs began with a move of one of the two. What the cards gave to both of them
- * drops out, and with it most of the luck.
+ * Two climbers held against each other. On the present Ladder both of them answer the very same questions, and every answer is right
+ * or wrong. How sure it is that one of them is better comes from `duel` in `marks.ts`, and this says which questions it was about.
+ */
+
+/** Which of the two were right. */
+export type Outcome = 'both' | 'first' | 'second' | 'neither';
+/** One question that both of them answered. Whoever was asked about first comes first everywhere. */
+export interface SharedQuestion {
+  kind: Kind;
+  set: number;
+  /** Its place on the step, counted from 0. */
+  at: number;
+  answers: [Answered, Answered];
+  /** Where each of them answered it. */
+  matches: [string, string];
+  right: Outcome;
+}
+
+/** Every question that both have answered on a finished climb, step by step in the order in which they were asked. */
+export function questionsIn(a: PlayerId, b: PlayerId, climbs: readonly ClimbSummary[]): SharedQuestion[] {
+  // Where somebody has finished two climbs with one set, `sharedBy` goes by the older one, and so does this.
+  const match = (player: PlayerId, { set, kind }: Answered) => climbs.findLast((c) => c.player === player && c.set === set && complete(c))!.steps.find((m) => m?.settings.graded?.kind === kind)!.id;
+  const place = (kind: Kind) => STEPS.findIndex((s) => s.task === kind);
+  return sharedBy(a, b, climbs).map(([x, y]): SharedQuestion => ({
+    kind: x.kind, set: x.set, at: Number(x.id.split(' ')[2]), answers: [x, y], matches: [match(a, x), match(b, y)],
+    right: isRight(x) ? (isRight(y) ? 'both' : 'first') : isRight(y) ? 'second' : 'neither',
+  })).sort((x, y) => place(x.kind) - place(y.kind) || x.set - y.set || x.at - y.at);
+}
+
+/**
+ * On the first Ladder they played whole hands with the same cards, so there they are held against each other deal by deal. In the same
+ * spot a robot does the same whoever it plays, so whatever differs began with a move of one of the two. What the cards gave to both of
+ * them drops out, and with it most of the luck.
  */
 
 /** What one player won on one step of one climb: big blinds per hand for every deal, without lucky cards. */
@@ -43,7 +75,7 @@ export interface Comparison {
   robots: { deals: SharedDeal[]; gap: Gap | null }[];
   /** How many robots count so far. */
   over: number;
-  /** All of those robots together, each for the same share. After whole climbs it is the difference between the two ratings. */
+  /** All of those robots together, each for the same share. */
   gap: Gap | null;
   /** What the margin would be if each of them had been dealt cards of its own. */
   apart: number | null;
@@ -53,7 +85,7 @@ export interface Comparison {
 export const DEALS_FOR_GAP = 10;
 
 /** What tells the cards of one deal on one step from all others. */
-export const cardsOf = (ladder: Pick<Climb, 'set' | 'cards'>, deal: number): string => `ladder ${setOf(ladder)} ${ladder.cards} ${deal}`;
+const cardsOf = (ladder: Pick<Climb, 'set' | 'cards'>, deal: number): string => `ladder ${setOf(ladder)} ${ladder.cards} ${deal}`;
 
 /** How many more chips the first one won from a deal, over both of its hands. */
 export const chipsApart = ({ nets: [a, b] }: Pick<SharedDeal, 'nets'>): number => (a - b) * 2 * BIG_BLIND;

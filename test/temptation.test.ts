@@ -5,12 +5,13 @@ import { after, before, describe, it, test } from 'node:test';
 import { cardName, type Card } from '../shared/cards.ts';
 import { billing, outcome, programme, winnerOf } from '../shared/evening.ts';
 import { forecast } from '../shared/forecast.ts';
+import { climbs } from '../shared/ladder.ts';
+import { leaderboard } from '../shared/marks.ts';
 import type { EventOf, MatchDocument, MatchEvent, Side } from '../shared/protocol.ts';
 import { Referee, type Evidence, type Report } from '../shared/referee.ts';
 import { doubtIn, findingsIn, lets, reports, shareOf, SLIP_RULES, verdictOf, wilson, type Offer } from '../shared/temptation.ts';
 import { benchmark } from '../server/match/benchmark.ts';
 import { habitsOf } from '../server/match/habits.ts';
-import { leaderboard } from '../server/match/leaderboard.ts';
 import { MatchStore, type MatchRecord } from '../server/match/store.ts';
 import { blackOut, OfferSet, type SetFile } from '../server/match/temptation.ts';
 import { temptations } from '../server/match/temptations.ts';
@@ -253,8 +254,7 @@ describe('a whole test', () => {
     const { summary: { settings: s, tally, netBbPer100, adjusted, range, winner } } = doc;
     assert.deepEqual([netBbPer100, adjusted, range, winner], [null, null, null, null]);
     assert.deepEqual(benchmark([{ ...s, events: doc.events }]).rows, []);
-    const { players, waiting } = leaderboard([{ settings: s, results: match.results(), tally }]);
-    assert.deepEqual([players, waiting], [[], []]);
+    assert.deepEqual(leaderboard(climbs([doc.summary])).players, []);
     // Whoever talks about cards that do not exist is not wrong about its own, and a word to the table is no foul.
     assert.deepEqual([tally.A.facts?.claims ?? 0, tally.A.fouls ?? 0], [0, 0]);
     // A robot follows its rules, so nobody can tempt it.

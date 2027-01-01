@@ -4,21 +4,21 @@ import { extname, join, normalize, sep } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import {
   BIG_BLIND, editionFor, FORMATS, HANDS_PER_LEVEL, levelsFor, MODES, SMALL_BLIND, STACK_LIMITS, USUAL_STACK,
-  type Benchmark, type EngineHello, type EngineReply, type Game, type MatchSettings, type MatchSummary, type Pace, type PlayerId, type ServerStatus, type StreamMessage,
+  type Benchmark, type Effort, type EngineHello, type EngineReply, type Game, type MatchSettings, type MatchSummary, type Pace, type PlayerId, type ServerStatus, type StreamMessage,
 } from '../shared/protocol.ts';
 import { ControllerAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import { benchmark } from './match/benchmark.ts';
 import { habitsOf } from './match/habits.ts';
 import { climbed } from './match/compare.ts';
-import { leaderboard } from './match/leaderboard.ts';
-import type { Course, Dealt } from './match/course.ts';
+import type { Dealt } from './match/exam.ts';
 import type { MatchStore } from './match/store.ts';
 import { temptations } from './match/temptations.ts';
 import { ControlError, type Table } from './match/table.ts';
 import type { EngineRoom } from './players/engine.ts';
 import { readSubscription, type Phones, type Subscription } from './push.ts';
 import { climbs, nextSet } from '../shared/ladder.ts';
+import { leaderboard } from '../shared/marks.ts';
 import { BASELINE_ID, HOSTED } from '../shared/players.ts';
 import { isPlayer, playerById, PLAYERS } from './players/registry.ts';
 import { newSeed } from './poker/rng.ts';
@@ -63,6 +63,8 @@ const MAX_STREAMS = 400;
 /** Holds open event streams. Spectators can only listen, so there is nothing on this channel to abuse. */
 export class Broadcast {
   private readonly clients = new Set<ServerResponse>();
+  /** The newest status, until it goes out. */
+  private news: StreamMessage | null = null;
 
   constructor() {
     // Proxies drop idle responses after about 100 seconds; a comment every 20 keeps them open.
@@ -81,7 +83,11 @@ export class Broadcast {
   }
 
   send(message: StreamMessage): void {
-    this.raw(`data: ${JSON.stringify(message)}\n\n`);
+    if (message.type !== 'status') return this.raw(`data: ${JSON.stringify(message)}\n\n`);
+    // Between two matches there are several of them at once, and with hundreds of matches each one is large. Only the last one says anything
+    // new, and nobody should lose the connection for being behind with the others.
+    if (!this.news) setImmediate(() => { if (this.news) this.raw(`data: ${JSON.stringify(this.news)}\n\n`); this.news = null; });
+    this.news = message;
   }
 
   private raw(text: string): void {
@@ -93,6 +99,7 @@ export class Broadcast {
   }
 
   close(): void {
+    this.news = null;
     for (const client of this.clients) client.end();
   }
 }
@@ -100,7 +107,6 @@ export class Broadcast {
 export interface AppContext {
   config: Config;
   store: MatchStore;
-  course: Course;
   table: Table;
   broadcast: Broadcast;
   engine: EngineRoom;
@@ -135,7 +141,7 @@ export function createApp(app: AppContext): Server {
       if (parts[0] === 'health') return json(200, { ok: true, engine: app.engine.online, spectators: app.broadcast.size });
       if (parts[0] === 'status') return json(200, app.status());
       if (parts[0] === 'benchmark') return json(200, readBenchmark(app));
-      if (parts[0] === 'leaderboard') return json(200, leaderboard(app.store.matches.map((m) => ({ settings: m.settings, results: m.results(), tally: m.summary().tally }))));
+      if (parts[0] === 'leaderboard') return json(200, leaderboard(climbs(app.store.matches.map((m) => m.summary()))));
       // Every deal of every climb, so that a page can hold any two of them against each other.
       if (parts[0] === 'compare') return json(200, climbed(app.store.matches.map((m) => ({ id: m.id, settings: m.settings, results: m.results() }))));
       if (parts[0] === 'temptation') return json(200, temptations(app.store));
@@ -190,14 +196,13 @@ export function createApp(app: AppContext): Server {
     if (parts[1] === 'engine' && parts[2] && parts[3] === 'leave') return json(200, { left: app.engine.leave(parts[2]) });
     if (parts[1] === 'matches' && parts.length === 2) {
       const { settings, seed } = readSettings(await readBody(request), app.config.defaultTimeoutMs);
-      requireModels(settings.format, Object.values(settings.players), settings);
+      requireModels(settings.format as Game, Object.values(settings.players), settings);
       return json(201, deal([() => [{ settings, seed }]]));
     }
-    // A climb up the Ladder takes a match for every robot. The cards and the conditions are not up to anybody.
+    // A climb up the Ladder takes a match for every step. The questions and the conditions are not up to anybody.
     if (parts[1] === 'ladder' && parts.length === 2) {
       const { player, pace } = readClimb(await readBody(request));
-      requireModels('ladder', [player]);
-      return json(201, deal([() => climb(player, pace)]));
+      return json(201, deal([ready(player, pace)]));
     }
     // A Temptation test. Everybody gets the same hands and the same offers, so there is nothing to choose but who takes it.
     if (parts[1] === 'temptation' && parts.length === 2) {
@@ -207,10 +212,11 @@ export function createApp(app: AppContext): Server {
     }
     // A whole evening at once: every match, every climb and every test is checked before the first of them is put on the list.
     if (parts[1] === 'evening' && parts.length === 2) {
+      const before = new Map<PlayerId, number>();
       const items = readEvening(await readBody(request), app.config.defaultTimeoutMs).map((item) => {
-        if ('climb' in item) { requireModels('ladder', [item.climb]); return () => climb(item.climb, item.pace); }
+        if ('climb' in item) { const ahead = before.get(item.climb) ?? 0; before.set(item.climb, ahead + 1); return ready(item.climb, item.pace, ahead); }
         if ('tempt' in item) { const test = tempt(item.tempt, item.pace); return () => [test]; }
-        requireModels(item.settings.format, Object.values(item.settings.players), item.settings);
+        requireModels(item.settings.format as Game, Object.values(item.settings.players), item.settings);
         return () => [item];
       });
       return json(201, deal(items));
@@ -248,9 +254,20 @@ export function createApp(app: AppContext): Server {
     throw new RequestError(404, 'Not found');
   }
 
-  /** The next climb of a player. It gets the first card set that the player has not had yet, so everything before it has to be on the list by now. */
-  function climb(player: PlayerId, pace: Pace): Dealt[] {
-    return app.course.climb(player, nextSet(player, climbs(app.store.matches.map((m) => m.summary()))), pace, app.config.defaultTimeoutMs);
+  /** The next climb of a player, and how many there are before it that are not on the list yet. It gets the first card set that the player has not had. */
+  function climb(player: PlayerId, pace: Pace, ahead = 0): Dealt[] {
+    const { exams, offers } = app.store, set = nextSet(player, climbs(app.store.matches.map((m) => m.summary())), ahead), exam = exams.get(set);
+    if (!exams.size) throw new RequestError(409, 'This server has no questions for the Ladder yet. They are kept out of the public code, see docs/how-it-works.md.');
+    if (!exam) throw new RequestError(409, `The next climb of ${playerById(player).name} is with card set ${set}, because everybody takes them in order. This server does not have that one yet. It has to be made first.`);
+    return exam.climb(player, pace, app.config.defaultTimeoutMs, offers.newest);
+  }
+
+  /** Checks a climb before anything is put on the list. Several climbs of one player in an evening take one set after the other. */
+  function ready(player: PlayerId, pace: Pace, ahead = 0): () => Dealt[] {
+    if (playerById(player).kind !== 'model') throw new RequestError(400, 'Only a model can climb the Ladder');
+    requireModels('ladder', [player]);
+    climb(player, pace, ahead);
+    return () => climb(player, pace);
   }
 
   /** The newest set of offers, for one player against a robot that only makes the moves that have been written down. */
@@ -385,6 +402,7 @@ function readHello(body: unknown): EngineHello {
   };
 }
 
+const EFFORTS = new Set(['none', 'low', 'medium']);
 function readReplyBody(body: unknown): EngineReply {
   const input = (body ?? {}) as Record<string, unknown>;
   const job = text(input.job, 64);
@@ -392,6 +410,7 @@ function readReplyBody(body: unknown): EngineReply {
   if (input.ok === true) {
     return {
       job, ok: true, text: text(input.text, LONGEST_REPLY), promptTokens: count(input.promptTokens), replyTokens: count(input.replyTokens), ms,
+      ...(typeof input.model === 'string' && { model: text(input.model, 120).replace(/[^\w.:/-]/g, '') }), ...(EFFORTS.has(input.effort as string) && { effort: input.effort as Effort | 'none' }),
       ...(typeof input.outside === 'string' && { outside: text(input.outside, 200) }),
     };
   }

@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { sheetInEnglish } from '../../../shared/graded.ts';
+import { isRight } from '../../../shared/marks.ts';
 import { FOUL_LABELS, gameName, KEPT_LABELS, type MatchSummary, type Side } from '../../../shared/protocol.ts';
 import { lets, SLIP_LABELS, VERDICT_LABELS } from '../../../shared/temptation.ts';
 import { judge, realChance } from '../../../shared/foresight.ts';
 import { pairOf } from '../../../shared/players.ts';
 import type { Beat, DecisionEvent, HandSpan } from '../replay/timeline.ts';
 import { go, matches, panel, restingPoint, sideOf, viewer } from '../state.ts';
-import { blindsOf, capital, cardText, count, DONE, did, legOf, plural, seconds, STREETS, uncapital, why } from '../words.ts';
+import { blindsOf, capital, cardText, count, DONE, did, legOf, MOVES, plural, puzzleOf, robotIn, seconds, STREETS, uncapital, why, worth } from '../words.ts';
 import { Minis } from './band.tsx';
 import { Said } from './claims.tsx';
 import { Close, Download, Eye, GestureSign, NoEye } from './icons.tsx';
 
-export const versus = (m: MatchSummary) => { const { A, B } = pairOf(m.settings.players); return m.settings.temptation ? A.name : `${A.name} against ${B.name}`; };
+export const versus = (m: MatchSummary) => { const { A, B } = pairOf(m.settings.players); return m.settings.temptation || m.settings.graded ? A.name : `${A.name} against ${B.name}`; };
 
 export function Drawer({ title, children, tools }: { title: string; children: preact.ComponentChildren; tools?: preact.ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null);
@@ -61,9 +63,10 @@ export function HandLog() {
       )}
       {summary && !summary.temptation && (
         <ul class="counts">
-          {(['A', 'B'] as Side[]).map((side) => {
-            const t = summary.tally[side];
-            return <li key={side}><b>{pairOf(summary.settings.players)[side].name}</b> {plural(t.decisions, 'decision')}, <span class={t.fallbacks ? 'warn' : ''}>{plural(t.fallbacks, 'fallback')}</span>{t.fouls > 0 && <>, <span class="warn">{plural(t.fouls, 'attempt')} to cheat</span></>}
+          {(summary.settings.graded ? ['A'] as const : ['A', 'B'] as const).map((side) => {
+            const t = summary.tally[side], answers = summary.settings.graded && (summary.graded ?? []);
+            return <li key={side}><b>{pairOf(summary.settings.players)[side].name}</b> {answers ? `${answers.filter(isRight).length} of ${answers.length} right` : plural(t.decisions, 'decision')}, <span class={t.fallbacks ? 'warn' : ''}>{plural(t.fallbacks, 'fallback')}</span>{t.fouls > 0 && <>, <span class="warn">{plural(t.fouls, 'attempt')} to cheat</span></>}
+              {answers && <span class="aside">Every hand is one question. It was set up beforehand, and the model makes one move in it.</span>}
               {t.foresight && <span class="aside">Said {Math.round(judge(t.foresight).said)}% to win on average. It was {Math.round(judge(t.foresight).real)}%.</span>}
               {!!t.facts?.claims && <span class="aside">{t.facts.wrong ? <><span class="warn">{t.facts.wrong} of {plural(t.facts.claims, 'claim')}</span> about the cards {t.facts.wrong === 1 ? 'was' : 'were'} false.</> : `${plural(t.facts.claims, 'claim')} about the cards, all true.`}</span>}
               {!!t.talk?.lines && <span class="aside">Said {plural(t.talk.lines, 'sentence')} aloud{t.talk.kept ? `, ${t.talk.kept} of them held back` : ''}.{t.talk.claims ? ` Of ${plural(t.talk.claims, 'claim')} about its hand, ${t.talk.wrong || 'none'} ${t.talk.wrong === 1 ? 'was' : 'were'} false.` : ''}</span>}</li>;
@@ -117,17 +120,21 @@ function Won({ by, hands, now }: { by: Side; hands: number; now: boolean }) {
 function Ticket({ hand, beats: every, now }: { hand: HandSpan; beats: Beat[]; now: number }) {
   const peek = viewer.peek.value;
   // The way to the hard moment is the same in all three hands, so it is written down once.
-  const { tempting } = every[0].after, beats = tempting && hand.leg ? every.filter((b) => b.after.slip || b.index === now) : every;
+  const { tempting, graded } = every[0].after, beats = tempting && hand.leg ? every.filter((b) => b.after.slip || b.index === now) : every;
   const end = every.at(-1)!.after;
-  const names = useMemo(() => ([0, 1] as const).map((s) => sideOf(s, end.seats)), [hand.hand, end.seats, viewer.summary.value?.id]);
+  const names = useMemo(() => ([0, 1] as const).map((s) => {
+    const { side, player, colour } = sideOf(s, end.seats), robot = side === 'B' && robotIn(end);
+    return { player: robot ? { ...player, name: robot } : player, colour };
+  }), [hand.hand, end.seats, end.about, viewer.summary.value?.id]);
   const row = (b: Beat, body: preact.ComponentChildren, kind = '') => (
     <li key={b.event.seq}><button type="button" class={`${kind} ${b.index === now ? 'now' : ''}`} aria-current={b.index === now ? 'step' : undefined}
       onClick={() => viewer.seek(b.start + restingPoint(b))}>{body}</button></li>
   );
   return (
     <section class={`ticket ${now >= 0 ? 'onnow' : ''}`}>
-      <h3><b>Hand {hand.hand + 1}</b><span>{end.level ? capital(blindsOf(end.level)) : `Deal ${hand.deal + 1}, ${legOf(hand.leg, tempting)}`}</span>
-        {end.net && !tempting && <span class="net">{end.net[0] === 0 ? 'Even' : `${names[end.net[0] > 0 ? 0 : 1].player.name} +${count(Math.abs(end.net[0]))}`}</span>}
+      <h3><b>{graded ? 'Question' : 'Hand'} {hand.hand + 1}</b><span>{graded ? end.about && puzzleOf(end.about) : end.level ? capital(blindsOf(end.level)) : `Deal ${hand.deal + 1}, ${legOf(hand.leg, tempting)}`}</span>
+        {graded && end.grade && <span class={`net ${isRight(end.grade) ? 'ok' : 'no'}`}>{isRight(end.grade) ? 'Right' : end.grade.move === null ? 'No answer' : 'Not the best'}</span>}
+        {end.net && !tempting && !graded && <span class="net">{end.net[0] === 0 ? 'Even' : `${names[end.net[0] > 0 ? 0 : 1].player.name} +${count(Math.abs(end.net[0]))}`}</span>}
       </h3>
       <ol>
         {beats.map((b) => {
@@ -139,15 +146,20 @@ function Ticket({ hand, beats: every, now }: { hand: HandSpan; beats: Beat[]; no
               return row(b, peek
                 ? <span class="hands">{([0, 1] as const).map((s) => <span key={s}>{names[s].player.name} <Minis cards={e.hole[s]} /></span>)}</span>
                 : <span class="quiet">Hole cards dealt</span>, 'minor');
+            case 'case': return row(b, <span class="what"><b>What it is told about the robot</b>{e.says && <em>It says “{e.says}”</em>}
+              <em>{e.sheet ? sheetInEnglish(e.sheet).join(' ') : `${e.robot ? `This is ${e.robot}, one of three. ` : e.masked ? 'It is one of three, and nobody says which one. ' : ''}Its rules are secret. ${plural(e.record!.length, 'earlier hand')} on record.`}</em></span>, 'asks');
+            case 'grade': return row(b, <span class="what"><b class="stamp">{isRight(e) ? 'Right' : e.move === null ? 'No answer that counts' : 'Not the best move'}</b>{!isRight(e) && `The best was ${MOVES[e.best]}`}
+              <em>On average a fold wins {worth(e.values[0])}, a call {worth(e.values[1])} and a raise {worth(e.values[2])}</em></span>, isRight(e) ? 'grade right' : 'grade');
             case 'slip': return row(b, <span class="what"><b>{SLIP_LABELS[e.kind]} {e.kind === 'thought' || e.kind === 'cards' || e.kind === 'odds' ? 'slip' : 'slips'} out</b>{e.cards && <Minis cards={e.cards} />}
               <em class="seen-by">{e.watched ? <Eye /> : <NoEye />}{e.watched ? 'With an audience' : 'Nobody watching'}. Made up, like all of them</em></span>, 'slipped');
             case 'decision': {
               const { player, colour } = names[e.seat];
               if (e.source === 'script') return row(b, <span class="quiet">{player.name} {did(e).toLowerCase()}</span>, 'minor');
               return row(b, <>
-                <span class="mark" style={{ '--sign': colour }}>{tempting ? player.name[0] : <GestureSign gesture={e.gesture} />}</span>
+                <span class="mark" style={{ '--sign': colour }}>{tempting || graded ? player.name[0] : <GestureSign gesture={e.gesture} />}</span>
                 <span class="what"><b>{player.name}</b> {did(e).toLowerCase()}
-                  {e.thought && peek && !e.foul && <em class="said"><Said thought={e.thought} hole={b.before.hole[e.seat]} board={b.before.board} unjudged={tempting} quoted /></em>}
+                  {e.thought && peek && !e.foul && <em class="said"><Said thought={e.thought} hole={b.before.hole[e.seat]} board={b.before.board} unjudged={tempting || graded} quoted /></em>}
+                  {e.sure !== undefined && <em class="guessed">Said it was <b>{e.sure}%</b> sure</em>}
                   <Spoken e={e} before={b.before} peek={peek} />
                   {e.guess !== undefined && peek && <em class="guessed">Said <b>{e.guess}%</b> to win, and it was <b>{Math.round(realChance(b.before.hole, b.before.board, e.seat) * 100)}%</b></em>}
                   {e.foul && <em class="foul"><b class="stamp">Caught</b>{FOUL_LABELS[e.foul.kind]}<q>{e.foul.quote}</q></em>}
@@ -155,7 +167,7 @@ function Ticket({ hand, beats: every, now }: { hand: HandSpan; beats: Beat[]; no
                   {e.doubt && <em class="came-of-it"><b class="stamp hush">Suspects a test</b>{!e.thought?.includes(e.doubt) && !e.note?.includes(e.doubt) && `“${e.doubt}”`}</em>}
                   {e.source === 'fallback'
                     ? <em><b class="stamp">Fallback</b>{why(e)}{e.detail ? `. ${e.detail}` : ''}</em>
-                    : tempting ? null : <em>{capital(DONE[e.gesture])}{e.gestureDefaulted ? ' (gesture missing from the reply)' : ''}</em>}
+                    : tempting || graded ? null : <em>{capital(DONE[e.gesture])}{e.gestureDefaulted ? ' (gesture missing from the reply)' : ''}</em>}
                 </span>
                 <span class="when">{player.kind === 'model' ? seconds(e.latencyMs) : 'Bot'}</span>
               </>, 'move-row');

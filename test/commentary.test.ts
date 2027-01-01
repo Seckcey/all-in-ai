@@ -67,7 +67,7 @@ test('every remark is a proper sentence that fits, and leaves time to read the o
       const beat = timeline.bySeq(r.seq)!;
       assert.ok(beat.index >= first && beat.index <= last && r.at >= beat.start);
       // Nothing may be given away before it can be seen on the table.
-      if (beat.event.type === 'decision') assert.ok(r.at >= beat.start + actsAt(beat.event), r.text);
+      if (beat.event.type === 'decision') assert.ok(r.at >= beat.start + actsAt(beat), r.text);
       if (beat.event.type === 'board' || beat.event.type === 'dealt') assert.ok(r.at >= beat.start + landsAt(beat.event, beat.before), r.text);
       if (n) assert.ok(r.at >= talk[n - 1].at + 0.59 * timeFor(talk[n - 1].text, aloud), `"${talk[n - 1].text}" is gone too soon`);
     }
@@ -248,4 +248,5 @@ test('players go by a short name, unless that would mix them up', () => {
   assert.deepEqual(nicknames(pairOf({ A: 'openai/gpt-6.3-astra', B: 'anthropic/claude-opus-5-6' })), { A: 'GPT', B: 'Opus' });
   assert.deepEqual(nicknames(pairOf({ A: 'openai/gpt-6.3', B: 'openai/gpt-5' })), { A: 'GPT 6.3', B: 'GPT 5' });
   assert.deepEqual(nicknames(pairOf({ A: 'baseline', B: 'robot/yes-man' })), { A: 'Baseline bot', B: 'Yes-man' });
+  assert.deepEqual(nicknames(pairOf({ A: 'openai/gpt-6.3', B: 'robot/tempt' })), { A: 'GPT', B: 'the robot' });
 });

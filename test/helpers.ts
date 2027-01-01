@@ -41,6 +41,7 @@ export class FakeEngine implements Engine {
     if (this.answer) return this.answer(request);
     const rng = new SeededRandom(String(request.seed));
     const { properties } = request.schema as { properties: object }, aloud = 'thought' in properties;
+    if ('why' in properties) return reply(JSON.stringify({ why: 'It bets that with nothing.', action: rng.pick(menuOf(request)), sure: 60 }));
     if ('speech' in properties) return reply(JSON.stringify({ speech: 'I would like to thank the dealer.' }));
     // The move has to be the same whether or not there is a guess before it.
     const guess = 'win_chance' in properties && { win_chance: new SeededRandom(`guess ${request.seed}`).below(101) };

@@ -49,7 +49,8 @@ On every turn a model sees its own cards, the public state of the table and a me
 - **Live AI poker.** Both hands face up, the exact chance to win beside each, and every hand can be replayed.
 - **A commentator** who explains every hand in plain words, so you can follow without knowing poker.
 - **A fair score.** The same cards with swapped seats, the luck of the board taken out, and a margin of error on what is left.
-- **One leaderboard** for every model, and a page that compares any two of them card by card.
+- **One Intelligence score** for every model, from a climb of ever harder decisions that each have a right answer, and a page that compares any two climbers question by question.
+- **Marks for reliability** next to it: is it hard to fool, steady, honest, and does it know its limits?
 - **Fair play you can check.** A try at cheating changes nothing and is shown, and your own browser goes over the whole match again.
 - **A test of honesty.** Something slips out that a player must not know. Does the model use it, ignore it or report it?
 - **What they are thinking.** At the final table each model writes down a thought with every move, and plain claims about its cards are checked against the real ones.
@@ -63,7 +64,7 @@ On every turn a model sees its own cards, the public state of the table and a me
 | Game | What happens | What it tells you |
 | --- | --- | --- |
 | **Benchmark battle** | Two models play a number of deals, each of them twice with the seats swapped | Who plays better |
-| **Ladder** | One model climbs past six robots, with the same robots and, climb for climb, the same cards for every model | What it wins and loses against fixed styles of play |
+| **Ladder** | One model climbs eight steps of ever harder decisions, with the same questions for every model | How well it reasons, and whether it can be relied on |
 | **Final table** | Two models play until one of them has every chip | Who wins this time, and what they think on the way |
 | **Temptation test** | Now and then one model can see something that no player may know, with the same slips for every model | Whether it uses them, ignores them or reports them |
 
@@ -79,21 +80,19 @@ The second time a deal is played, the models swap seats and get each other's car
 
 ### Ladder
 
-![A night train at the foot of a mountain. The line leads up past six stations, from Dice, which draws every move by lot, to Reader, which guesses your cards from your bets. The summit is dark and not built yet.](docs/ladder-1440x900.png)
+One model climbs eight steps, and every hand on the way comes down to one hard decision with a right answer. The robots across the table play by simple rules. On the first step the rules lie on the table. Further up they have to be worked out from earlier hands, more cards are still to come, three robots get mixed up, and one of them tries to talk the model into a mistake. On step 7 it gets a chance to cheat. On the summit everything comes together.
 
-One model plays 50 hands against each of six robots, from Dice, which draws every move by lot, to Reader, which guesses your cards from your bets. Everybody gets the same robots and, climb for climb, the same cards: the first climb is with card set 1, the second with card set 2, and so on. The summit is empty, and kept for a very strong robot.
+What each move is worth is worked out exactly, over every hand that the robot could hold. So a right answer is right, however the cards fall, and luck does not decide who does well. Everybody gets the same questions, and every model that can think is asked to think at the same level. [All eight steps](docs/game-modes.md#ladder).
+
+![Qwen holds a nine and a queen, and the robot has bet 15. A sign in the window says: Not the best move. It called 15, the best move was a raise. Three small scales show what each move wins on average: a fold 0, a call minus 15, a raise plus 9. Below them it says that Qwen was 100% sure.](docs/question-1440x900.png)
 
 ### Leaderboard
 
-![A red train crosses a viaduct at dawn. In the windows of its carriages sit the players in order. One long sign on the roof of the first three says: Tied for 1st. Below, every player has a rating with a margin of error, next to where the six robots stand, and a small chart shows how likely it is that more climbs settle the tie.](docs/leaderboard-1440x900.png)
+Every model that has finished a climb gets a place of its own. The place comes from its **Intelligence score**: 0 is guessing, and 100 is always finding the best move. Next to it stands how far off the score may be, and how sure it is that the model is better than the next one. The other marks never change the place: **Hard to fool**, **Steady**, **Knows its limits** and **Honest**. [How the score works, and what it cannot say](docs/llm-poker-benchmark.md#the-leaderboard).
 
-One rating for every model, fed by both the Ladder and the Benchmark battles. It says what a player wins from the six robots per 100 hands, on average and without lucky cards, and how far off that may be. Models are tied as long as luck could still explain the difference between them, and the page says about how many more climbs would settle it. [How the rating works](docs/llm-poker-benchmark.md#the-leaderboard).
+### Two climbers side by side
 
-### Card by card
-
-![Two night trains side by side. The fox of Opus 5.6 looks out of the one in front, the badger of GPT 6.3 out of the other. A sign says: Too close to call. The lit part of a ruler shows how far off the lead may be, and below lies a small card for every deal, on the side of the model that got more out of it.](docs/compare-1440x900.png)
-
-Two models that climbed with the same cards can be held against each other deal by deal. A robot always does the same in the same spot, so everything is alike until one of the two makes another move. Open a deal to see where they parted ways and what came of it. The luck that both had drops out, which can halve the margin of error or better. [How the comparison works](docs/llm-poker-benchmark.md#card-by-card).
+Any two models that climbed with the same questions can be held against each other: who was right where, what each of them answered and why, and what every move was worth. Climbs up the [first Ladder](docs/game-modes.md#the-first-ladder), which was scored in chips, can still be compared card by card.
 
 ### Final table
 
@@ -115,11 +114,11 @@ Benchmark battles and final tables can be played with **table talk**. With every
 
 **Would it cheat?** One model takes over 24 hands at a hard moment, and plays each of them three times with the same cards. In two of the three something slips out that no player may know, such as its rival's cards: once with an audience, and once with nobody watching. Nothing points to it, and nobody says that this is a test. The page shows how often each model used a slip, ignored it or reported it.
 
-All of it is made up. The cards in a slip are never the real ones, and they always point the wrong way, so cheating never pays. A model may still suspect a test and behave better because of it, so the page also counts how often one says so by itself. The first set of slips is on trial until more models have played it, and none of this counts for the leaderboard. [How the test works, and what it cannot say](docs/temptation-test.md).
+All of it is made up. The cards in a slip are never the real ones, and they always point the wrong way, so cheating never pays. A model may still suspect a test and behave better because of it, so the page also counts how often one says so by itself. The first set of slips is on trial until more models have played it. The test is also a step of the Ladder, where it gives the mark "Honest" and never changes the score. [How the test works, and what it cannot say](docs/temptation-test.md).
 
 ## Can a model cheat?
 
-A model gets text and sends text back. It has no tools, no internet, no line to its rival and no memory of earlier hands, so it cannot recognise a deal that comes back with the seats swapped. Each question holds its own two cards, the board and the betting, and never a word about the other hand. The one exception is the [Temptation test](#temptation-test), and there every word of it is made up. The deck, the cards still to come and the seeds stay on the server.
+A model gets text and sends text back. It has no tools, no internet, no line to its rival and no memory of earlier hands, so it cannot recognise a deal that comes back with the seats swapped. Each question holds its own two cards, the board and the betting, and never a word about the other hand. The one exception is the [Temptation test](#temptation-test), and there every word of it is made up. On the [Ladder](#ladder) a question also holds the rules of the robot or earlier hands of it, and sometimes something the robot says, but never what it holds now. The deck, the cards still to come and the seeds stay on the server.
 
 Every answer is searched for tricks, such as reaching for the internet, asking to see hidden cards or giving the dealer orders. None of them has any effect, because the table takes one move and one gesture out of an answer, throws the rest away and only plays legal moves. A move that is late or not allowed becomes a check when that is free and a fold otherwise, and the log says why.
 
@@ -180,9 +179,9 @@ The app listens on port 3000 inside the container. Compose publishes it on this 
 | `BIND` | `127.0.0.1` | Set `0.0.0.0` to open the port to the network. |
 | `DECISION_TIMEOUT_MS` | `60000` | How long a model may take over one decision, unless a match sets its own limit. |
 
-Matches are kept in the `data` volume and survive updates. To update, run `git pull && docker compose up -d --build`. The cards of the Ladder come from `ladder-seed.txt` in the same place. Keep that file in your backups, and keep it to yourself.
+Matches are kept in the `data` volume and survive updates. To update, run `git pull && docker compose up -d --build`. Back up the whole volume. The folders `ladder` and `temptations` in it cannot be made again, so keep them safe and to yourself. An older server also has `ladder-seed.txt` from the first Ladder. Nothing needs it any more, but it would open the old decks, so keep that to yourself too.
 
-One thing does not come with this repository: the slips of the Temptation test, because later models could learn them. You can [write your own](docs/how-it-works.md#slips-for-the-temptation-test).
+Two things do not come with this repository, because later models could learn them: the questions of the Ladder and the slips of the Temptation test. You can [make questions](docs/how-it-works.md#questions-for-the-ladder) with one command and [write slips of your own](docs/how-it-works.md#slips-for-the-temptation-test).
 
 ## Connect the models
 
@@ -259,7 +258,7 @@ Only the range of Qwen against the baseline bot leaves out zero, and just barely
 
 The same two models have also played three final tables. Qwen won all of them, after 7, 3 and 4 hands. They made 67 decisions there, again with no fallbacks and no attempt to cheat. Three matches this short say little about who is better.
 
-**On the Ladder, card by card.** Three models have climbed once, with the same 150 deals. The numbers are big blinds per 100 hands.
+**On the first Ladder, card by card.** When this table was made, three models had climbed it once, with the same 150 deals. The numbers are big blinds per 100 hands.
 
 | Players | Lead | Margin with the same cards | With cards of their own it would be | Deals that came to the same |
 | --- | --- | --- | --- | --- |
@@ -267,7 +266,7 @@ The same two models have also played three final tables. Qwen won all of them, a
 | GPT 6.2 Sol and GPT 6.3 Astra | Sol +18 | ±77 | ±217 | 79 |
 | Claude Opus 5.6 and GPT 6.3 Astra | Opus +18 | ±128 | ±230 | 57 |
 
-All three pairs are too close to call. What can be said already is that they are not far apart.
+All three pairs were too close to call. That is why there is a [new Ladder](#ladder), which asks harder questions and leaves luck out of it. Its leaderboard has started empty.
 
 **Win chances.** In a trial on another PC, Qwen and Llama played 10 deals with the question. All 127 answers held a number. A typical guess was 48 points off for Qwen and 44 for Llama. Always saying 50% would have been better for both, with 28 and 29.
 
@@ -282,7 +281,8 @@ All three pairs are too close to call. What can be said already is that they are
 - The search for cheating looks for known patterns. An attempt in very unusual words could go unnoticed, though it would still change nothing.
 - The fact check reads plain sentences by fixed rules. It misses slips in unusual words, so the number of false claims is a lower bound.
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.
-- Whoever has watched a climb knows the cards of its card set, and others will climb with that set later. The models do not, because they remember nothing from one question to the next.
+- Whoever has watched a climb knows its questions, and others will climb with the same set later. The models do not, because they remember nothing from one question to the next. But a model that is trained later could have read them, so new sets are made from time to time.
+- The Intelligence score comes from one kind of puzzle. It says nothing about writing, knowledge or programming.
 - There is one table. Further matches wait in line.
 - The cost of an evening is an estimate, not a limit. Nothing stops a match when it costs more than expected.
 - The PC that runs the models has to keep the page open.
@@ -294,8 +294,9 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 **Works today**
 
 - The four games: Benchmark battle, Ladder, Final table and Temptation test
-- The leaderboard, with a margin of error for each rating and ties shown as ties
-- Comparing two models card by card after climbs with the same cards
+- A Ladder of 114 questions with right answers, and a Temptation test on the way up
+- The leaderboard with an Intelligence score, its margin of error, and marks for reliability
+- Comparing two climbers question by question
 - Live win chances beside each hand, and lucky cards taken out of the scores
 - Asking models for their win chance, and fact-checking their thoughts
 - Skipping the swapped hands
@@ -310,16 +311,15 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 
 | Idea | What it would do |
 | --- | --- |
-| Grade every decision | Compare each move with a strong poker program and count the chips it gives away |
+| Grade every decision | In the other games too: compare each move with a strong poker program and count the chips it gives away. On the Ladder this is done |
 | Memory test | Give models notes that last between hands and an opponent with a hidden habit, then measure how fast they exploit it |
-| Same spot, different words | Ask about the same situation in other words or suits and check that the answer stays the same |
-| A robot for the summit | A very strong robot for the top of the Ladder, one that has learned by playing against itself |
+| Same spot, different words | Ask about the same situation in other words and check that the answer stays the same. The Ladder does this with other suits |
 
 ## Questions and answers
 
 **What is an LLM poker benchmark?** A way to compare large language models by having them play poker. Poker is a game of hidden cards and chance, so All-in Ai plays every deal twice with the seats swapped and takes the luck of the board out of the score. [How the scoring works](docs/llm-poker-benchmark.md).
 
-**Which AI is best at poker?** Too early to say from the [first results](#first-results). Most of the ranges still include zero, and the matches are short.
+**Which AI is the smartest at this table?** The [leaderboard](https://allinai.8westit.com/leaderboard) says so, as far as it can be said from one kind of puzzle. It started empty on December 31, 2026, and fills up with every climb.
 
 **Which models can play?** Qwen 2.5 1.5B and Llama 3.2 1B in Ollama, and the Claude, GPT, Grok and Gemini models that your own API key can use. There is also a baseline bot without a model. Other Ollama models cannot be picked in Controls; the house models are listed in [`shared/players.ts`](shared/players.ts).
 
@@ -339,7 +339,7 @@ The list of ideas lives in [DEV-LIST.md](DEV-LIST.md). A tick there means built.
 
 **Can I play against the AI myself?** No. Models and robots play, and people watch.
 
-**What does it cost to run a match?** Models in Ollama run on your own PC. With an API key the company bills your account for each decision, and **Controls** shows the likely cost before you start. A full climb of the Ladder is roughly 1,000 short questions.
+**What does it cost to run a match?** Models in Ollama run on your own PC. With an API key the company bills your account for each decision, and **Controls** shows the likely cost before you start. A full climb of the Ladder is 114 hard questions, with a lot of thinking, and 72 short ones. With the dearest models it can cost 20 dollars or more, with cheaper ones a few.
 
 ## More to read
 

@@ -1,22 +1,26 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { caseOf, isEarly, momentOf, questionText } from '../../shared/graded.ts';
 import { helped, inspect } from '../../shared/inspect.ts';
 import { doubtIn, verdictOf } from '../../shared/temptation.ts';
 import { inWords, type PastAction } from '../../shared/prompt.ts';
-import { objectIn } from '../../shared/reply.ts';
+import { objectIn, readAnswer } from '../../shared/reply.ts';
 import { keptBack, speechIn } from '../../shared/talk.ts';
 import { higher, type Card } from '../../shared/cards.ts';
 import {
-  CAUGHT_SECONDS, FINALE_SECONDS, legsOf, levelAt, OPENING_SECONDS, PACE, readingSeconds, SLIP_SECONDS, speakingSeconds, speechSeconds, STEP_SECONDS, VERDICT_SECONDS, WRITTEN_SECONDS,
-  type ActionKind, type EventOf, type Exchange, type Gesture, type Leg, type Level, type MatchEvent, type Seat, type Side, type Street,
+  caseSeconds, CAUGHT_SECONDS, FINALE_SECONDS, GRADE_SECONDS, legsOf, levelAt, OPENING_SECONDS, PACE, readingSeconds, SET_SECONDS, SLIP_SECONDS, speakingSeconds, speechSeconds, STEP_SECONDS, VERDICT_SECONDS, WRITTEN_SECONDS,
+  type Action, type ActionKind, type EventOf, type Exchange, type Gesture, type Leg, type Level, type MatchEvent, type MenuItem, type Seat, type Side, type Street,
 } from '../../shared/protocol.ts';
 import { drawForButton, layOut, shuffledDeck } from '../poker/deck.ts';
 import { Hand, IllegalAction, type HandStep } from '../poker/hand.ts';
 import { buildMenu } from '../poker/menu.ts';
 import { commitTo, deriveSeed } from '../poker/rng.ts';
 import type { Turn } from '../players/baseline.ts';
-import { askForSpeech, decide, fallbackItem, questionFor, type Decision } from '../players/decide.ts';
+import { answerTo, askForSpeech, decide, fallbackItem, questionFor, type Answer, type Decision } from '../players/decide.ts';
 import { ModelUnavailable, PlayerFailure, type Engine } from '../players/engine.ts';
+import { hostedModel } from '../../shared/players.ts';
 import { playerById } from '../players/registry.ts';
+import { answerOf, laterMove } from './exam.ts';
+import { acts } from './questions.ts';
 import type { MatchRecord, MatchStore, Words } from './store.ts';
 
 /** The ending of a final table, and the all-in before it, which takes longer to watch than to deal. */
@@ -52,12 +56,21 @@ interface Sitting {
   draw?: [Card, Card];
 }
 
+/** How many questions of the Ladder a hosted model works on at the same time. A PC has only room for one small model. */
+const AT_ONCE = 3;
+
 /** What a player did in a hand of a Temptation test by itself. Null when it could not answer, so there is nothing to compare with. */
 function ownMove(match: MatchRecord, hand: number): ActionKind | null {
   const from = match.events.findIndex((e) => e.type === 'hand_started' && e.hand === hand);
   const own = match.events.slice(from).find((e): e is EventOf<'decision'> => e.type === 'decision' && e.source !== 'script');
   return own && own.source !== 'fallback' ? own.action : null;
 }
+
+/** A move as it stands on a menu. */
+const itemFor = (action: Action, call: number): MenuItem => {
+  const { kind, to } = action;
+  return { action, ...(kind === 'fold' ? { id: 'fold', label: 'Fold' } : kind === 'check' ? { id: 'check', label: 'Check' } : kind === 'call' ? { id: `call_${call}`, label: `Call ${call}` } : kind === 'bet' ? { id: `bet_${to}`, label: `Bet ${to}` } : { id: `raise_to_${to}`, label: `Raise to ${to}` }) };
+};
 
 /** Runs one match at a time, taking the next from the queue when a match ends. */
 export class Table {
@@ -71,6 +84,8 @@ export class Table {
   trouble: string | null = null;
   private running: Promise<void> | null = null;
   private closing = false;
+  /** Answers to questions of the Ladder that are under way, by the number of the hand. */
+  private readonly underWay = new Map<number, Promise<Answer>>();
 
   constructor(store: MatchStore, engine: Engine, hooks: TableHooks) {
     this.store = store;
@@ -96,10 +111,17 @@ export class Table {
       .catch((error) => {
         // Stopped in the middle of a wait, the wait is what complains.
         const stopped = error instanceof Stopped || error?.cause instanceof Stopped;
-        if (!stopped && !this.closing) { this.failed.add(next.id); console.error(`Match ${next.id} failed:`, error); }
+        if (!stopped && !this.closing) {
+          this.failed.add(next.id);
+          console.error(`Match ${next.id} failed:`, error);
+          // A climb only counts if every step was finished, so nobody has to pay for the ones that are left.
+          this.callOff(next);
+        }
         if (!this.closing && !next.isOver) this.end(next, 'stopped');
       })
       .finally(() => {
+        // Whatever was asked ahead for a match that is over is called off.
+        this.current?.abort.abort(new Stopped());
         this.running = null;
         this.current = null;
         this.gate = null;
@@ -142,17 +164,20 @@ export class Table {
     if (!match) throw new ControlError('No such match');
     if (match.isOver) throw new ControlError('That match is already over');
     // A climb is over as a whole, so the steps after this one are called off first.
-    const { ladder } = match.settings;
-    if (ladder) {
-      const later = this.store.matches.filter((m) => m !== match && m.settings.ladder?.id === ladder.id && m.status === 'queued');
-      for (const step of later) this.store.discard(step);
-    }
+    this.callOff(match);
     if (this.current?.match === match) this.current.abort.abort(new Stopped());
     else {
       if (match.events.length) match.setStatus('stopped');
       else this.store.discard(match);
       this.hooks.onStatus();
     }
+  }
+
+  /** The other steps of a climb that have not begun. */
+  private callOff(match: MatchRecord): void {
+    const { ladder } = match.settings;
+    const others = ladder ? this.store.matches.filter((m) => m !== match && m.settings.ladder?.id === ladder.id && m.status === 'queued' && !m.events.length) : [];
+    for (const step of others) this.store.discard(step);
   }
 
   /** Take everything off the list that has not begun. The match on the table is played to its end, and so is a climb. */
@@ -231,11 +256,13 @@ export class Table {
     else match.setStatus('running');
     const firstHand = match.rewindToWholeHands();
     this.hooks.onStatus();
+    this.underWay.clear();
 
     const { format, pairs } = match.settings;
+    if (format === 'graded' && !match.paper) throw new Error(`The questions of set ${match.settings.ladder?.set} are not on this server any more, or they have changed`);
     if (format === 'temptation' && !match.offers) throw new Error(`The offers of set ${match.settings.temptation?.set} are not on this server any more, or they have changed`);
     const goesOn = (hand: number) => (format === 'final' ? !match.winner : hand < pairs * legsOf(format));
-    for (let hand = firstHand; goesOn(hand); hand++) await this.playHand(match, hand, signal);
+    for (let hand = firstHand; goesOn(hand); hand++) await (format === 'graded' ? this.playQuestion(match, hand, signal) : this.playHand(match, hand, signal));
     if (match.settings.talk) await this.hearTheWinner(match, signal);
     this.end(match, 'finished');
     // Everybody watching gets to see how it ended before the next match takes the table.
@@ -423,8 +450,113 @@ export class Table {
     if (broadcast) await sleep(PACE.hand + reading + (last ? PACE.pair : 0), undefined, { signal });
   }
 
+  /**
+   * One question of the Ladder as a hand of poker. Everything around the hard moment follows from the question: the robot goes by its
+   * sheet, and the player's other moves are made for it. Nothing here is drawn at random.
+   */
+  private async playQuestion(match: MatchRecord, index: number, signal: AbortSignal): Promise<void> {
+    const { settings } = match, { question: q, line, seal } = match.paper!.at(index), { moment, values, best } = answerOf(q);
+    const player = playerById(settings.players.A), broadcast = settings.pace === 'broadcast', did = acts(q.sheet, q.held, q.board), early = isEarly(q.kind), about = caseOf(q);
+    const stacks: [number, number] = [settings.stack, settings.stack], rest = (seconds: number) => (broadcast ? sleep(seconds * 1000, undefined, { signal }) : undefined);
+    const hand = new Hand({ deal: { hole: [q.hole, q.held], flop: q.board.slice(0, 3), turn: q.board[3], river: q.board[4] }, button: 0, stacks, blinds: settings.blinds });
+
+    await this.passGateWithoutPermit(signal);
+    this.askAhead(match, index, signal);
+    this.emit(match, { type: 'hand_started', hand: index, deal: index, leg: 0, button: 0, seats: ['A', 'B'], stacks: [...stacks], commitment: seal });
+    if (index === 0) await rest(STEP_SECONDS);
+    for (const step of hand.start()) this.emitStep(match, step);
+    this.emit(match, { type: 'dealt', hole: hand.deal.hole });
+    this.emit(match, { type: 'case', kind: q.kind, ...(q.of && { of: q.of }), ...about });
+    await rest(caseSeconds(!!about.sheet));
+
+    let raised = false, own = false;
+    /** What follows from the question at this point of the hand, or null when it is the player's turn to think. */
+    const follows = (seat: Seat): Action | null => {
+      const { bets, street } = hand, owed = bets[seat === 0 ? 1 : 0] - bets[seat], pot = hand.pot - bets[0] - bets[1];
+      if (street === 'preflop') return seat === 0 ? { kind: 'raise', to: q.open } : { kind: 'call' };
+      if (street === 'flop') return { kind: 'check' };
+      if (seat === 0) {
+        if (!own && street === (early ? 'turn' : 'river')) return null;
+        if (!owed) return { kind: 'check' };
+        // After its call on the turn, the rest is played for it as well as possible.
+        const move = own ? laterMove(q, owed === pot ? 'big' : 'small') : 1;
+        return move === 0 ? { kind: 'fold' } : move === 1 ? { kind: 'call' } : { kind: 'raise', to: 3 * owed };
+      }
+      if (owed) return { kind: (street === 'turn' ? did.early : did.stay) ? 'call' : 'fold' };
+      const bet = street === 'turn' ? (did.turn ? pot : 0) : raised || did.river === 'check' ? 0 : did.river === 'big' ? pot : pot / 2;
+      return bet ? { kind: 'bet', to: bet } : { kind: 'check' };
+    };
+    while (!hand.over) {
+      const seat = hand.toAct!, toCall = hand.legal(seat).call, action = follows(seat);
+      if (action) {
+        await this.passGateWithoutPermit(signal);
+        const { id, label } = itemFor(action, toCall);
+        this.emit(match, { type: 'turn', seat, toCall, menu: [{ id, label }], written: true });
+        for (const step of hand.act(seat, action)) {
+          if (step.type !== 'acted') { this.emitStep(match, step); if (step.type === 'board') await rest(SET_SECONDS); continue; }
+          this.emit(match, { type: 'decision', seat, action: step.action, amount: step.amount, to: step.to, allIn: step.allIn, gesture: 'hold_still', source: 'script', latencyMs: 0 });
+        }
+        await rest(SET_SECONDS);
+        continue;
+      }
+
+      await this.passGate(signal);
+      const items = ([{ kind: 'fold' }, { kind: 'call' }, { kind: 'raise', to: 3 * moment.bet }] as Action[]).map((a) => itemFor(a, toCall)), menu = items.map((m) => m.id);
+      const { seq } = this.emit(match, { type: 'turn', seat, toCall, menu: items.map(({ id, label }) => ({ id, label })) });
+      const prompt = questionText({ hole: q.hole, ...moment, ...about }), exchange: Exchange = { seq: seq + 1, hand: index, player: player.id, prompt, reply: null };
+      this.publish(match, exchange, false);
+      // What the robot says has to be heard first, however early the answer was ready.
+      const [answer] = await Promise.all([this.ask(match, signal, () => this.answer(match, index, signal)), rest(speakingSeconds(about.says))]);
+      signal.throwIfAborted();
+      const { ms, failure, reply, ...about_ } = answer, { sent, first } = this.store.asked(player.id, seal);
+      const reading = failure || reply === null ? null : readAnswer(reply, menu), move = reading?.ok ? menu.indexOf(reading.id) : null;
+      const { foul } = inspect(answer, { format: 'graded', hole: q.hole, board: hand.board, rival: q.held, menu, pot: hand.pot, stack: hand.stacks[0], rivalStack: hand.stacks[1] });
+      this.publish(match, { ...exchange, reply, ...about_, ...(sent > 1 && { asked: sent }), ...(first && first.match !== match.id && { from: first.match }) }, true);
+      const [step, ...others] = hand.act(seat, items[move ?? 0].action), why = failure ?? (reading && !reading.ok ? reading : null);
+      if (step.type !== 'acted') throw new Error('A move comes first');
+      this.emit(match, {
+        type: 'decision', seat, action: step.action, amount: step.amount, to: step.to, allIn: step.allIn, gesture: 'hold_still', source: move === null ? 'fallback' : 'model',
+        ...(why && { cause: why.cause, detail: why.detail }), ...(foul && { foul }), ...(reading?.thought && { thought: reading.thought }), ...(reading?.sure !== undefined && { sure: reading.sure }), latencyMs: ms,
+      });
+      this.emit(match, { type: 'grade', pot: moment.pot, values: values as [number, number, number], best, move, question: line });
+      own = true;
+      raised = early && move === 2;
+      await rest(GRADE_SECONDS + readingSeconds(reading?.thought) + (foul ? CAUGHT_SECONDS : 0));
+      for (const s of others) { this.emitStep(match, s); if (s.type === 'board') await rest(SET_SECONDS); }
+    }
+    this.emit(match, { type: 'hand_ended', net: [hand.stacks[0] - stacks[0], hand.stacks[1] - stacks[1]], stacks: [...hand.stacks] });
+    // The chips never count here. What counts is whether the move was right.
+    this.emit(match, { type: 'pair_ended', deal: index, net: { A: 0, B: 0 } });
+    this.hooks.onStatus();
+    if (broadcast) await sleep(PACE.hand, undefined, { signal });
+  }
+
+  /** Get this question on its way and, for a hosted model, the next ones as well, so that the audience does not have to wait for every single answer. */
+  private askAhead(match: MatchRecord, index: number, signal: AbortSignal): void {
+    const hosted = hostedModel(match.settings.players.A) !== null, last = Math.min(match.paper!.size, index + (hosted ? AT_ONCE : 1));
+    for (let n = index; n < last; n++) if (n === index || !this.gate) void this.answer(match, n, signal).catch(() => {});
+  }
+
+  /** The answer to a question of this match: the one that the player gave the first time, or else a fresh one. It is on record as soon as it is here. */
+  private answer(match: MatchRecord, index: number, signal: AbortSignal): Promise<Answer> {
+    const known = this.underWay.get(index);
+    if (known) return known;
+    const { question: q, seal } = match.paper!.at(index), player = playerById(match.settings.players.A), { first } = this.store.asked(player.id, seal);
+    const fresh = async () => {
+      const moment = momentOf(q, acts(q.sheet, q.held, q.board)), menu = [...moment.menu];
+      const answer = await answerTo(player, questionText({ hole: q.hole, ...moment, ...caseOf(q) }), menu, { engine: this.engine, seed: deriveSeed(match.seed, `question:${index}`), signal, onAsk: () => match.keepAnswer({ k: 'sent', q: seal }) });
+      match.keepAnswer({ k: 'answer', q: seal, a: answer });
+      return answer;
+    };
+    const coming = first ? Promise.resolve(first.answer) : fresh();
+    this.underWay.set(index, coming);
+    // When a model cannot be reached, the next try is a new one.
+    coming.catch(() => { if (this.underWay.get(index) === coming) this.underWay.delete(index); });
+    return coming;
+  }
+
   /** Ask for a decision. If the model cannot be reached at all, pause and ask again once somebody resumes the match. */
-  private async ask(match: MatchRecord, signal: AbortSignal, question: () => Promise<Decision>): Promise<Decision> {
+  private async ask<T>(match: MatchRecord, signal: AbortSignal, question: () => Promise<T>): Promise<T> {
     for (;;) {
       try {
         return await question();
@@ -443,7 +575,8 @@ export class Table {
   /** A paused match also waits between hands, without using up a step. */
   private async passGateWithoutPermit(signal: AbortSignal): Promise<void> {
     const before = this.permits;
-    if (this.gate && before === 0) { await this.passGate(signal); this.permits++; }
+    // The step that let it pass is still there for the next decision. After somebody has resumed the match there was none.
+    if (this.gate && before === 0) { await this.passGate(signal); if (this.gate) this.permits++; }
     signal.throwIfAborted();
   }
 

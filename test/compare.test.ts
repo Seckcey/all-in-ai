@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
-import { describe, it, test } from 'node:test';
-import { cardsOf, chipsApart, climbersIn, compare, dealsIn, DEALS_FOR_GAP, isSame, leaderIn, type StepResults } from '../shared/compare.ts';
-import { COURSE, ROBOTS } from '../shared/ladder.ts';
+import { after, before, describe, it, test } from 'node:test';
+import { chipsApart, climbersIn, compare, dealsIn, DEALS_FOR_GAP, isSame, leaderIn, questionsIn, type StepResults } from '../shared/compare.ts';
+import { climbs, COURSE, FIRST_COURSE, ROBOTS, SCORED, STEPS, type ClimbSummary } from '../shared/ladder.ts';
+import { duel, sharedBy } from '../shared/marks.ts';
 import { SHARP_ID } from '../shared/players.ts';
-import type { MatchSettings, PlayerId } from '../shared/protocol.ts';
+import type { MatchDocument, MatchSettings, PlayerId } from '../shared/protocol.ts';
 import { varianceApart } from '../shared/rating.ts';
 import { climbed } from '../server/match/compare.ts';
-import { Course } from '../server/match/course.ts';
-import { leaderboard, type MatchForLeaderboard } from '../server/match/leaderboard.ts';
 import { SeededRandom } from '../server/poker/rng.ts';
-import { handsOf, sameHand, together } from '../web/src/replay/fork.ts';
-import { FakeEngine, finalWith, menuOf, open, reply, settings, tempDir, until } from './helpers.ts';
+import { answerIn, handsOf, sameHand, together } from '../web/src/replay/fork.ts';
+import { firstClimb } from './first-ladder.ts';
+import { FakeEngine, menuOf, open, reply, settings, tempDir, until } from './helpers.ts';
+import { install, installExams, sampleExam } from './samples.ts';
 
 const GPT = 'openai/gpt-6.3-astra', OPUS = 'anthropic/claude-opus-5-6', GROK = 'xai/grok-4', Q = 'qwen2.5:1.5b', L = 'llama3.2:1b';
 const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
@@ -22,13 +23,8 @@ type Skill = ReturnType<typeof skill>;
 const climb = (player: PlayerId, plays: Skill, { set = 1, id = `${player} ${set}`, deals = 25, steps = 6, seal = 'x' }: { set?: number; id?: string; deals?: number; steps?: number; seal?: string } = {}): StepResults[] => ROBOTS.slice(0, steps).map((_, i) => ({
   match: `${id} ${i + 1}`, player, step: i + 1, set, cards: `${seal}${set}${i}`, results: Array.from({ length: deals }, (_, d): [number, number] => [d, luck(i, set, d) + plays(i, set, d)]),
 }));
-/** The same climbs, the way the leaderboard gets them. */
-const asMatches = (steps: readonly StepResults[]): MatchForLeaderboard[] => steps.map((s) => ({
-  settings: settings({ players: { A: s.player, B: ROBOTS[s.step - 1].id }, ladder: { id: s.match.slice(0, -2), step: s.step, steps: 6, course: COURSE, set: s.set, cards: s.cards } }),
-  results: s.results.map(([deal, net]) => ({ deal, net })), tally: { A: { fouls: 0 }, B: { fouls: 0 } },
-}));
 
-describe('two climbers, card by card', () => {
+describe('two climbers on the first Ladder, card by card', () => {
   const good = skill('good', 300, 400), fair = skill('fair', 100, 400);
 
   it('have the luck they shared taken out', () => {
@@ -54,8 +50,6 @@ describe('two climbers, card by card', () => {
     // The same set of a course with other cards goes by another seal.
     const other = compare([...climb(GPT, good), ...climb(OPUS, fair, { seal: 'y' })], GPT, OPUS);
     assert.deepEqual([dealsIn(other), other.over, other.gap, other.apart], [[], 0, null, null]);
-    assert.notEqual(cardsOf({ cards: 'x' }, 3), cardsOf({ cards: 'x', set: 2 }, 3));
-    assert.equal(cardsOf({ cards: 'x' }, 3), cardsOf({ cards: 'x', set: 1 }, 3), 'climbs from before there were sets had the first one');
   });
 
   it('count a robot once there are enough deals against it', () => {
@@ -84,26 +78,14 @@ describe('two climbers, card by card', () => {
     assert.ok(varianceApart([90, ...Array(24).fill(0)]) > varianceApart(Array(25).fill(0)));
     assert.equal(leaderIn(compare([...climb(GPT, (i, s, d) => good(i, s, d) + (d === 7 && i === 2 ? 90 : 0)), ...climb(OPUS, good)], GPT, OPUS).gap), null);
   });
-
-  it('come out the way the leaderboard puts them', () => {
-    let sure = 0;
-    for (let n = 0; n < 24; n++) {
-      const steps = [...climb(GPT, skill(`one ${n}`, 200 + n * 8, 700)), ...climb(OPUS, skill(`two ${n}`, 200, 700))], { gap } = compare(steps, GPT, OPUS), { players } = leaderboard(asMatches(steps));
-      const [p, q] = [GPT, OPUS].map((id) => players.find((x) => x.player === id)!), leader = leaderIn(gap);
-      near(gap!.lead, p.rating - q.rating);
-      assert.deepEqual([p.places, q.places], leader === null ? [[1, 2], [1, 2]] : leader ? [[2, 2], [1, 1]] : [[1, 1], [2, 2]]);
-      if (leader !== null) sure++;
-    }
-    assert.ok(sure > 4 && sure < 24, `${sure} of 24 pairs were told apart`);
-  });
 });
 
-test('only climbs that count are held against each other', () => {
-  const ladder = { id: 'c', step: 2, steps: 6, course: COURSE, set: 2, cards: 'seal' }, results = [{ deal: 0, net: 1.23456789 }, { deal: 1, net: -2 }];
+test('only climbs up the first Ladder are held against each other card by card', () => {
+  const ladder = { id: 'c', step: 2, steps: 6, course: FIRST_COURSE, set: 2, cards: 'seal' }, results = [{ deal: 0, net: 1.23456789 }, { deal: 1, net: -2 }];
   const match = (id: string, over: Partial<MatchSettings>, played = results) => ({ id, settings: settings({ players: { A: GPT, B: 'robot/yes-man' }, ladder, ...over }), results: played });
   const found = climbed([
-    match('yes', {}), match('empty', {}, []), match('no ladder', { ladder: undefined }), match('older robots', { ladder: { ...ladder, course: COURSE + 1 } }), match('questions', { guess: true }),
-    match('final', finalWith(200)), match('sharp', { players: { A: SHARP_ID, B: 'robot/yes-man' } }), match('a robot', { players: { A: 'baseline', B: 'robot/yes-man' } }), match('before there were sets', { players: { A: GROK, B: 'robot/yes-man' }, ladder: { ...ladder, set: undefined } }),
+    match('yes', {}), match('empty', {}, []), match('no ladder', { ladder: undefined }), match('the present Ladder', { ladder: { ...ladder, course: COURSE } }),
+    match('sharp', { players: { A: SHARP_ID, B: 'robot/yes-man' } }), match('a robot', { players: { A: 'baseline', B: 'robot/yes-man' } }), match('before there were sets', { players: { A: GROK, B: 'robot/yes-man' }, ladder: { ...ladder, set: undefined } }),
   ]);
   assert.deepEqual(found, [
     { match: 'yes', player: GPT, step: 2, set: 2, cards: 'seal', results: [[0, 1.23457], [1, -2]] },
@@ -121,7 +103,7 @@ test('two climbs part at a move of a climber, and never at one of the robot', as
   };
   const { store, table } = open(dir, engine);
   // The Yes-man and the Reader: one who never thinks, and one who looks at everything that happened before.
-  const [mine, yours] = [Q, L].map((player) => new Course(dir).climb(player, 1, 'express', 1000).filter(({ settings: { ladder } }) => ladder!.step === 2 || ladder!.step === 6).map(({ settings: s, seed }) => store.create(s, seed)));
+  const [mine, yours] = [Q, L].map((player) => firstClimb('the same cards', player).filter(({ settings: { ladder } }) => ladder!.step === 2 || ladder!.step === 6).map(({ settings: s, seed }) => store.create(s, seed)));
   table.wake();
   await until(() => [...mine, ...yours].every((m) => m.isOver), 'all four steps end', 60_000);
   let same = 0, parted = 0;
@@ -145,4 +127,75 @@ test('two climbs part at a move of a climber, and never at one of the robot', as
   assert.ok(same > 10 && parted > 10, `${same} hands alike, ${parted} not`);
   await table.shutDown();
   clean();
+});
+
+describe('two climbers on the present Ladder, question by question', () => {
+  const { dir, clean } = tempDir(), engine = new FakeEngine();
+  let docs: MatchDocument[], all: ClimbSummary[];
+  before(async () => {
+    installExams(dir);
+    install(dir);
+    // Both pick by the question alone. The second one says something useless every now and then.
+    engine.answer = (request) => {
+      const rng = new SeededRandom(`${request.model} ${request.user}`), action = rng.pick(menuOf(request));
+      if (!('why' in (request.schema as { properties: object }).properties)) return reply(JSON.stringify({ thought: 'Hm.', action, gesture: 'none' }));
+      return reply(request.model === L && rng.below(4) === 0 ? 'I would rather not say.' : JSON.stringify({ why: `I like ${action}.`, action, sure: rng.below(101) }));
+    };
+    const { store, table } = open(dir, engine);
+    for (const player of [Q, L]) for (const { settings: s, seed } of store.exams.get(1)!.climb(player, 'express', 1000, store.offers.newest)) store.create(s, seed);
+    table.wake();
+    await until(() => store.matches.every((m) => m.isOver), 'both climbs end', 60_000);
+    docs = store.matches.map((m) => m.document());
+    all = climbs(store.matches.map((m) => m.summary()));
+    await table.shutDown();
+  });
+  after(clean);
+
+  it('meet at every question, in the order in which it was asked', () => {
+    const found = questionsIn(Q, L, all), { steps: asked } = sampleExam(), sizes = STEPS.flatMap(({ task }) => { const n = found.filter((q) => q.kind === task).length; return n ? [[task, n]] : []; });
+    assert.deepEqual(sizes, STEPS.flatMap(({ task }) => (task === 'tempt' ? [] : [[task, asked[task].length]])));
+    assert.deepEqual(found.map((q) => `${q.kind} ${q.at}`), sizes.flatMap(([kind, n]) => Array.from({ length: Number(n) }, (_, i) => `${kind} ${i}`)));
+    assert.equal(found.length, sharedBy(Q, L, all).length);
+  });
+
+  it('come to what the leaderboard says about the two', () => {
+    const counting = questionsIn(Q, L, all).filter((q) => SCORED.includes(q.kind)), only = (right: string) => counting.filter((q) => q.right === right).length, { won, lost } = duel(Q, L, all);
+    assert.deepEqual([only('first'), only('second')], [won, lost]);
+    assert.ok(won && lost && only('both') && only('neither'), 'all four things happened');
+    const mirrored = { both: 'both', first: 'second', second: 'first', neither: 'neither' };
+    assert.deepEqual(questionsIn(L, Q, all).map((q) => q.right), questionsIn(Q, L, all).map((q) => mirrored[q.right]));
+  });
+
+  it('can be looked up in the matches, answer by answer', () => {
+    let silent = 0, played = 0;
+    for (const q of questionsIn(Q, L, all)) {
+      const both = q.matches.map((id) => answerIn(docs.find((d) => d.summary.id === id)!.events, q.at)!), [x, y] = both;
+      assert.deepEqual([x.own, x.robot, x.board, x.pot, x.bet, x.turnBet, x.menu, x.question, x.about.record], [y.own, y.robot, y.board, y.pot, y.bet, y.turnBet, y.menu, y.question, y.about.record], 'both had the same question');
+      assert.deepEqual([x.board.length, x.turnBet === null], q.kind === 'ahead' || x.board.length === 4 ? [4, true] : [5, false]);
+      for (const [i, a] of both.entries()) {
+        const { move, best, cost, sure } = q.answers[i], events = docs.find((d) => d.summary.id === q.matches[i])!.events, start = events.find((e) => e.seq === a.from)!, worth = a.grade.values;
+        assert.deepEqual([start.type, a.grade.move, a.grade.best, a.move.sure], ['hand_started', move, best, sure]);
+        assert.ok(Math.abs((worth[best] - worth[move ?? 0]) / a.pot - cost) < 1e-3, 'what it gave away');
+        if (move === null) { silent++; assert.deepEqual([a.move.source, a.move.thought], ['fallback', undefined]); } else assert.equal(a.move.thought, `I like ${a.move.action === 'fold' ? 'fold' : a.move.action === 'call' ? `call_${a.bet}` : `raise_to_${3 * a.bet}`}.`);
+        if (a.move.action === 'fold') assert.deepEqual([a.gain, a.shown], [0, null], 'a fold neither wins nor loses anything'); else { played++; assert.notEqual(a.shown === null && a.gain === 0, true); }
+      }
+    }
+    assert.ok(silent > 2 && played > 30, `${silent} without an answer, ${played} played on`);
+    assert.equal(answerIn(docs[0].events, 999), null);
+    const [open1] = docs, end = open1.events.findIndex((e) => e.type === 'hand_ended');
+    assert.equal(answerIn(open1.events.slice(0, end), 0), null, 'a hand that is still being played has no answer yet');
+  });
+
+  it('have nothing in common with other questions, or before both are at the top', () => {
+    const [one, other] = [Q, L].map((p) => all.find((c) => c.player === p)!), copy = (c: ClimbSummary, over: Partial<ClimbSummary>, mark: string): ClimbSummary => ({ ...c, ...over, steps: c.steps.map((m) => m && { ...m, id: `${m.id} ${mark}` }) });
+    assert.deepEqual(questionsIn(Q, L, [one, { ...other, set: 2 }]), []);
+    assert.deepEqual(questionsIn(Q, L, [one, { ...other, status: 'running' }]), []);
+    assert.deepEqual(questionsIn(Q, L, [one, { ...other, course: FIRST_COURSE }]), []);
+    // The newest climb comes first. A second one with the same set changes nothing, and one with another set adds its own.
+    const plain = questionsIn(Q, L, all);
+    assert.deepEqual(questionsIn(Q, L, [copy(one, {}, 'later'), ...all]), plain);
+    const more = questionsIn(Q, L, [copy(one, { set: 2 }, 'b'), copy(other, { set: 2 }, 'b'), ...all]);
+    assert.deepEqual([more.length, more.filter((q) => q.set === 1)], [2 * plain.length, plain]);
+    assert.ok(more.every((q) => q.matches.every((id) => id.endsWith(' b') === (q.set === 2))));
+  });
 });

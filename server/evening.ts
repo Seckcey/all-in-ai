@@ -24,6 +24,9 @@ const span = (ms: number): string => {
   return [h && `${h} h`, m && `${m} min`].filter(Boolean).join(' ');
 };
 
+/** Where there is more about it: the last match, or the leaderboard for a whole climb. */
+const pageOf = ({ climb, state, matches }: Entry): string => (climb && state === 'done' ? '/leaderboard' : `/match/${matches.at(-1)!.id}`);
+
 /**
  * Keeps an eye on the table while nobody else does. An evening is whatever has been dealt since the table was last
  * empty: this remembers what was on, says when it is over, and calls for help when the table is stuck.
@@ -85,15 +88,17 @@ export class Evening {
       const last = ended.at(-1);
       if (last?.state === 'done' || last?.matches.some((m) => this.table.failed.has(m.id))) this.tell(this.closing(entries, now), 'all');
     } else for (const entry of ended) {
-      if (entry.state === 'done') this.tell({ title: outcome(entry), body: `${played} of ${entries.length} played.${next ? ` Next: ${billing(next)}.` : ''}`, url: `/match/${entry.matches.at(-1)!.id}`, tag: 'result' }, 'every');
+      if (entry.state === 'done') this.tell({ title: this.outcome(entry), body: `${played} of ${entries.length} played.${next ? ` Next: ${billing(next)}.` : ''}`, url: pageOf(entry), tag: 'result' }, 'every');
     }
     if (JSON.stringify(evening) !== before) saveJson(this.file, evening);
   }
 
+  private outcome(entry: Entry): string { return outcome(entry, this.store.matches.map((m) => m.summary())); }
+
   private closing(entries: Entry[], now: number): Note {
     const last = entries.at(-1)!, took = span(now - Date.parse(this.now!.since));
-    if (entries.length === 1) return { title: outcome(last), body: `The match is over. It took ${took}.`, url: `/match/${last.matches.at(-1)!.id}`, tag: 'result' };
-    const played = entries.filter((e) => e.state === 'done'), few = played.slice(-4).map(outcome);
+    if (entries.length === 1) return { title: this.outcome(last), body: `The ${last.climb ? 'climb' : 'match'} is over. It took ${took}.`, url: pageOf(last), tag: 'result' };
+    const played = entries.filter((e) => e.state === 'done'), few = played.slice(-4).map((e) => this.outcome(e));
     return {
       title: 'The evening is over', url: '/tonight', tag: 'result',
       body: `${played.length === entries.length ? `All ${entries.length}` : `${played.length} of ${entries.length}`} matches were played in ${took}. ${few.join('. ')}.${played.length > few.length ? ` And ${played.length - few.length} more.` : ''}`,

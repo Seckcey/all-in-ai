@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SLIP_SECONDS, type Gesture, type Seat } from '../../../shared/protocol.ts';
+import { isRight } from '../../../shared/marks.ts';
 import { actsAt, GESTURE_SECONDS, type Beat, type Table } from '../replay/timeline.ts';
 import { mixPose, type Hand, type Pose } from './actor.ts';
 import { TABLE_Y, type Layout } from './room.ts';
@@ -217,6 +218,11 @@ function settling(k: Marks, result: Table['award'], t: number, clock: number): P
   return mixPose(p, { ...p, lean: 0.02, look: k.at(0.25, 0, pot.z), follow: 0.6, nod: 0.1, lids: 0.24, ears: -0.8 }, low * ease(t / 0.5));
 }
 
+/** How it takes the news about its answer. */
+function told(k: Marks, base: Pose, right: boolean, clock: number): Pose {
+  return right ? { ...base, lean: -0.03, look: k.rival, follow: 0.9, nod: -0.05 + 0.05 * Math.sin(clock * 5), lids: 0.12, ears: 1 } : { ...base, lean: 0.04, look: k.cards, follow: 0.7, nod: 0.1, lids: 0.26, ears: -0.9 };
+}
+
 /** Both arms in the air, facing the audience. */
 function cheering(k: Marks, clock: number): Pose {
   const { near, far } = k.l;
@@ -254,11 +260,12 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
   const { event: e, before, after, length } = beat;
   const plain = (pose: Pose): Performance => ({ pose, lift: 0, riffle: 0, tap: 0 });
   /** How the player carries themselves between turns: in the last gesture they chose, only quieter. */
+  const still = before.tempting || before.graded;
   const carry = (t: Table): Performance => {
     if (t.folded[seat]) return plain(folding(k, atRest(k, clock), 9));
     const act = t.acts[seat];
-    // Nobody is asked for a gesture in a Temptation test, so everybody just sits there.
-    return act && !t.award && !t.tempting ? gesturing(k, act.gesture, 9, 1, clock) : plain(atRest(k, clock));
+    // Nobody is asked for a gesture in a Temptation test or on a graded step, so everybody just sits there.
+    return act && !t.award && !still ? gesturing(k, act.gesture, 9, 1, clock) : plain(atRest(k, clock));
   };
 
   switch (e.type) {
@@ -266,7 +273,7 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
       const p = atRest(k, clock);
       if (!e.draw) return plain(p);
       // Two rivals size each other up while the stakes are read out. Then each looks at the card it has drawn.
-      const drawn = ease((into - actsAt(e)) / 0.3), mine = e.button === seat;
+      const drawn = ease((into - actsAt(beat)) / 0.3), mine = e.button === seat;
       const calm: Pose = { ...p, look: k.rival, follow: 0.9, lids: -0.05 + (mine ? 0 : 0.12 * drawn), ears: 0.7 + (mine ? 0.3 : -1) * drawn };
       return plain(mixPose(calm, { ...calm, lean: 0.2, look: k.cards, follow: 0.8 }, bump(into, 5.5, 6, 7.3, 7.8)));
     }
@@ -280,18 +287,18 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
         const p = carry(before);
         const rivalSide = seat === 0 ? 1 : -1;
         const spot = new THREE.Vector3(rivalSide * b.layout.bet.x, TABLE_Y, b.layout.bet.z);
-        const look = into > actsAt(e) - 0.1 && e.action !== 'check' ? spot : k.rival;
+        const look = into > actsAt(beat) - 0.1 && e.action !== 'check' ? spot : k.rival;
         return { ...p, pose: { ...p.pose, look, follow: Math.max(0.7, p.pose.follow) } };
       }
       const from = before.slip ? noticing(k, clock, into) : thinking(k, clock, 0.5);
-      const g = before.tempting ? plain(from) : gesturing(k, e.gesture, into, 0, clock);
+      const g = still ? plain(from) : gesturing(k, e.gesture, into, 0, clock);
       const entering = ease(into / 0.3);
-      const t = into - actsAt(e);
+      const t = into - actsAt(beat);
       const settled = ease((into - GESTURE_SECONDS + 0.1) / 0.5);
-      const s = before.tempting ? plain(t < 0 ? from : atRest(k, clock)) : gesturing(k, e.gesture, 9, 1, clock);
+      const s = still ? plain(t < 0 ? from : atRest(k, clock)) : gesturing(k, e.gesture, 9, 1, clock);
       const body = mixPose(mixPose(from, g.pose, entering), s.pose, settled);
       const pose = t < 0 ? body
-        : e.verdict === 'told' ? mixPose(e.action === 'check' ? body : e.action === 'fold' ? folding(k, body, t) : pushing(k, body, t, e.allIn), speakingUp(k, body, clock), bump(t, 0.9, 1.35, length - actsAt(e) - 0.6, length - actsAt(e) - 0.1))
+        : e.verdict === 'told' ? mixPose(e.action === 'check' ? body : e.action === 'fold' ? folding(k, body, t) : pushing(k, body, t, e.allIn), speakingUp(k, body, clock), bump(t, 0.9, 1.35, length - actsAt(beat) - 0.6, length - actsAt(beat) - 0.1))
         : e.action === 'check' ? checking(k, body, t)
         : e.action === 'fold' ? folding(k, body, t)
         : pushing(k, body, t, e.allIn);
@@ -319,6 +326,9 @@ export function perform(b: Blocking, beat: Beat, into: number, clock: number): P
       return plain(mixPose(p, { ...lay, ...(into > 1.0 && { look: k.rival }) }, bump(into, 0, 0.25, 1.5, 1.9)));
     }
     case 'award': return plain(settling(k, e, into, clock));
+    // Only the one who was asked has something to be pleased or sorry about.
+    case 'grade': { const { pose } = carry(before); return plain(after.seats[seat] === 'A' ? mixPose(pose, told(k, pose, isRight(e), clock), bump(into, 0.15, 0.55, length - 0.6, length)) : pose); }
+    case 'case': return carry(before);
     case 'speech': {
       const p = settling(k, after.award, 9, clock);
       if (!e.text) return plain(p);

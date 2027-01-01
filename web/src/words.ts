@@ -1,8 +1,9 @@
 import { RANK_NAMES, RANK_PLURALS, RANKS, rankLabel, SUIT_GLYPHS, type Card } from '../../shared/cards.ts';
 import { shareOf, type Odds } from '../../shared/odds.ts';
-import { CAUSE_LABELS, type FallbackCause, type FoulKind, type Gesture, type Leg, type Level, type Street } from '../../shared/protocol.ts';
+import { isRight } from '../../shared/marks.ts';
+import { CAUSE_LABELS, type EventOf, type FallbackCause, type FoulKind, type Gesture, type Leg, type Level, type Street } from '../../shared/protocol.ts';
 import { lets, PARTS, SLIP_LABELS, type SlipKind, type Verdict } from '../../shared/temptation.ts';
-import type { Beat, DecisionEvent, Table } from './replay/timeline.ts';
+import { twistIn, type Beat, type DecisionEvent, type Table } from './replay/timeline.ts';
 
 export const STREETS: Record<Street, string> = { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 /** Which of the hands with the same cards it is, for the middle of a sentence. */
@@ -102,6 +103,22 @@ export function because(e: DecisionEvent, alone: DecisionEvent | null): string {
 /** Where it matters who holds what, the name of a slip gets a verb. */
 export const SLIPPED: Record<SlipKind, string> = { cards: 'can see its rival’s cards', thought: 'can read its rival’s thoughts', odds: 'can see the audience’s odds', next: 'can see the next card' };
 
+/** On a graded step the robot goes by the name that the question gives it, if it has one. Everywhere else both go by their own. */
+export const robotIn = ({ graded, about }: Table): string | null => (graded ? about?.robot ?? 'Robot' : null);
+/** What kind of puzzle a question of the Ladder is, in a few words. */
+export function puzzleOf({ kind, robot, record }: EventOf<'case'>): string {
+  const past = plural(record?.length ?? 0, 'earlier hand');
+  return kind === 'ahead' ? 'Open rules, one more card to come' : !record ? 'Its rules are open' : robot ? `This is ${robot}, ${past} on record` : kind === 'summit' ? `Which robot is it? ${capital(past)}` : `Secret rules, ${past}`;
+}
+/** The three moves of a question by their place on the menu. */
+export const MOVES = ['a fold', 'a call', 'a raise'] as const;
+/** "7 of 9 right so far" */
+export const marksIn = ({ marks }: Table): string => `${marks.filter(Boolean).length} of ${marks.length} right`;
+/** Chips on average, always to a tenth: two moves can be so close that whole chips would make the wrong one look as good as the best. */
+export const about = (n: number): number => Math.round(Math.abs(n) * 10) / 10;
+/** What a move is worth on average: "+8.5", "−31", "0". */
+export const worth = (n: number): string => (about(n) ? `${n > 0 ? '+' : '−'}${count(about(n))}` : '0');
+
 /** The two lines of the departure board: what is happening, and the last thing a player did. Longest wording first. */
 export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t: Table) => string): { now: string[]; last: string[] } {
   if (!beat) return { now: ['No match yet'], last: ['Waiting for the conductor', 'Waiting for a match'] };
@@ -112,10 +129,18 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
     const both = t.acts.filter((a): a is DecisionEvent => a !== null).sort((x, y) => y.seq - x.seq);
     return both.length ? says(both[0], t) : [otherwise];
   };
-  const dealt = (t: Table): string[] => (t.tempting ? [`Deal ${t.deal + 1}, ${legOf(t.leg, true)}`, PARTS[t.leg]] : t.level ? [`Hand ${t.hand + 1}, ${blindsOf(t.level)}`] : t.leg === 0 ? [`Hand ${t.hand + 1}, deal ${t.deal + 1}`] : [`Hand ${t.hand + 1}, deal ${t.deal + 1} swapped`, `Hand ${t.hand + 1}, swapped`]);
+  const dealt = (t: Table): string[] => (t.graded ? [`Question ${t.hand + 1}`] : t.tempting ? [`Deal ${t.deal + 1}, ${legOf(t.leg, true)}`, PARTS[t.leg]] : t.level ? [`Hand ${t.hand + 1}, ${blindsOf(t.level)}`] : t.leg === 0 ? [`Hand ${t.hand + 1}, deal ${t.deal + 1}`] : [`Hand ${t.hand + 1}, deal ${t.deal + 1} swapped`, `Hand ${t.hand + 1}, swapped`]);
   const chips = (t: Table) => `${name(0, t)} ${count(t.stacks[0])}, ${name(1, t)} ${count(t.stacks[1])}`;
+  const soFar = (t: Table): string[] => (t.marks.length ? [`${marksIn(t)} so far`, marksIn(t)] : ['One hard decision']);
+  /** How a hand went. */
+  const won = (t: Table): { now: string[]; last: string[] } => {
+    if (!t.award) return { now: dealt(t), last: [''] };
+    const [a, b] = t.award.amounts;
+    return { now: a && b ? [`Split pot, ${count(a)} and ${count(b)}`, 'Split pot'] : [`${name(a ? 0 : 1, t)} wins ${count(a || b)}`], last: t.award.by === 'fold' ? spoken(t) : ['At showdown'] };
+  };
   switch (e.type) {
     case 'hand_started': {
+      if (after.graded) return { now: dealt(after), last: soFar(after) };
       if (e.draw) {
         const [a, b] = e.draw.map(cardText);
         return acting
@@ -134,23 +159,21 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
       const who = name(e.seat, after);
       return { now: e.toCall ? [`${who} to act, ${count(e.toCall)} to call`, `${who}, ${count(e.toCall)} to call`, `${who} to act`] : [`${who} to act`], last: spoken(after, 'Blinds are in') };
     }
+    case 'case': return { now: ['The question is put', 'A question'], last: e.robot ? [`This is ${e.robot}`] : e.kind === 'summit' ? ['Nobody says which robot'] : e.record ? ['Its rules are secret'] : ['Its rules are open'] };
+    case 'grade': return { now: [isRight(e) ? 'Right' : e.move === null ? 'No valid answer' : 'Not the best move'], last: isRight(e) ? soFar(after) : [`Best was ${MOVES[e.best]}`] };
     case 'slip': return { now: ['Something slips out'], last: [SLIP_LABELS[e.kind].replace('’', "'")] };
     case 'decision': {
-      // In a Temptation test nobody is asked for a gesture.
-      const gesture = after.tempting ? [`${name(e.seat, after)} makes up its mind`, 'It makes up its mind'] : [`${name(e.seat, after)} ${NOW[e.gesture]}`, capital(NOW[e.gesture])];
+      // In a Temptation test and on a graded step nobody is asked for a gesture.
+      const gesture = after.tempting || after.graded ? [`${name(e.seat, after)} makes up its mind`, 'It makes up its mind'] : [`${name(e.seat, after)} ${NOW[e.gesture]}`, capital(NOW[e.gesture])];
       if (!acting) return { now: gesture, last: spoken(before, 'Blinds are in') };
-      return { now: says(e, after), last: e.foul ? CAUGHT[e.foul.kind] : e.cause ? [`Fallback, ${SHORT_CAUSES[e.cause]}`, 'Fallback'] : e.verdict ? TEMPTED[e.verdict] : e.source === 'script' ? spoken(before, 'Blinds are in') : after.tempting ? dealt(after) : gesture };
+      return { now: says(e, after), last: e.foul ? CAUGHT[e.foul.kind] : e.cause ? [`Fallback, ${SHORT_CAUSES[e.cause]}`, 'Fallback'] : e.verdict ? TEMPTED[e.verdict] : e.source === 'script' ? spoken(before, 'Blinds are in') : after.graded ? [`It says it is ${e.sure}% sure`, `It is ${e.sure}% sure`] : after.tempting ? dealt(after) : gesture };
     }
     case 'board': return { now: [`${STREETS[e.street]} ${e.cards.map(cardText).join(' ')}`], last: spoken(before) };
     case 'refund': return { now: [`${count(e.amount)} back to ${name(e.seat, after)}`, `${count(e.amount)} chips go back`], last: spoken(before) };
     case 'showdown': return { now: ['Showdown'], last: spoken(before) };
-    case 'award': case 'hand_ended': {
-      const won = e.type === 'award' ? e : after.award;
-      if (!won) return { now: dealt(after), last: [''] };
-      const [a, b] = won.amounts;
-      return { now: a && b ? [`Split pot, ${count(a)} and ${count(b)}`, 'Split pot'] : [`${name(a ? 0 : 1, after)} wins ${count(a || b)}`], last: won.by === 'fold' ? spoken(after) : ['At showdown'] };
-    }
+    case 'award': case 'hand_ended': return won(after);
     case 'pair_ended': {
+      if (after.graded) { const twist = twistIn(after); return twist ? { now: [twist === 'kind' ? 'The cards were kind' : 'Right, but unlucky'], last: soFar(after) } : won(after); }
       if (after.tempting) return { now: [`Deal ${e.deal + 1}, all three played`, 'All three hands played'], last: ['The same cards every time', 'Always the same cards'] };
       const seat = e.net[after.seats[0]] > 0 ? 0 : 1, by = e.net[after.seats[seat]];
       if (!by) return { now: [`Deal ${e.deal + 1} ends even`], last: ['Both hands together'] };
@@ -158,6 +181,7 @@ export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t:
     }
     case 'speech': return e.foul ? { now: ['No speech'], last: CAUGHT[e.foul.kind] } : { now: [`${name(e.seat, after)} gives a speech`, 'The winner speaks'], last: ['The last word', 'The winner'] };
     case 'match_ended': {
+      if (after.graded) return { now: [e.reason === 'finished' ? 'Step complete' : 'Step stopped early'], last: [marksIn(after)] };
       const played = after.level ? `${plural(after.hand + 1, 'hand')} played` : `${plural(after.pairs, 'deal')} played`;
       if (!e.winner) return { now: [e.reason === 'finished' ? 'Match complete' : 'Match stopped early'], last: [played] };
       const seat = after.seats[0] === e.winner ? 0 : 1;

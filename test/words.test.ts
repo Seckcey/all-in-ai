@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Timeline, type DecisionEvent } from '../web/src/replay/timeline.ts';
 import { FEW, pilePlaces, stackPlaces } from '../web/src/stage/chips.ts';
-import { board, count, did, doing, listed, nth } from '../web/src/words.ts';
+import { board, count, did, doing, listed, nth, worth } from '../web/src/words.ts';
 import { finalWith, open, settings, tempDir, until } from './helpers.ts';
 
 test('chips are written the way people write them', () => {
@@ -10,6 +10,10 @@ test('chips are written the way people write them', () => {
   assert.deepEqual([0, 188, 1000, 12_500].map(count), ['0', '188', '1,000', '12,500']);
   assert.deepEqual([doing(move({})), did(move({ action: 'bet', to: 40 })), did(move({ action: 'call' }))], ['raises to 12,500', 'Bet 40', 'Called 1,200']);
   assert.deepEqual([doing(move({ allIn: true, to: 9999 })), did(move({ allIn: true, action: 'call' }))], ['all-in, 9,999', 'Called all-in, 1,200']);
+});
+
+test('two moves that are nearly as good never look the same', () => {
+  assert.deepEqual([30.47, 30.04, 0.16, 0.04, -34.6, 28].map(worth), ['+30.5', '+30', '+0.2', '0', '−34.6', '+28']);
 });
 
 test('the departure board has room for any number of chips, on phones too', async () => {

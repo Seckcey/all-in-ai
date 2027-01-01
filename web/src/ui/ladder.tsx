@@ -1,13 +1,14 @@
 import { signal } from '@preact/signals';
-import { useMemo, useRef } from 'preact/hooks';
-import { climbs, COURSE, DEALS_PER_STEP, HANDS_PER_STEP, resultOf, ROBOTS, type ClimbSummary } from '../../../shared/ladder.ts';
+import { useMemo, useRef, useState } from 'preact/hooks';
+import { climbs, COURSE, DEALS_PER_STEP, FIRST_COURSE, HANDS_PER_STEP, resultOf, ROBOTS, SCORED, STEPS, type ClimbSummary, type Robot, type Step } from '../../../shared/ladder.ts';
+import { isRight, marksOf, QUESTIONS, scoreOf } from '../../../shared/marks.ts';
 import { playerById } from '../../../shared/players.ts';
 import type { MatchSummary } from '../../../shared/protocol.ts';
 import { chanceFrom, ridge as outline } from '../art/hills.ts';
 import { colourOf } from '../art/palette.ts';
 import { skyOf } from '../art/skies.ts';
 import { controller } from '../control.ts';
-import { compareWith, duelAddress, go, matches, page, panel, ROOMS, type Duel } from '../state.ts';
+import { compareWith, duelAddress, go, matches, page, ROOMS, status, type Duel } from '../state.ts';
 import { plural, signed, spread } from '../words.ts';
 import { local } from './app.tsx';
 import { setUp } from './deal.tsx';
@@ -16,10 +17,10 @@ import { useWidth } from './size.ts';
 
 /** Every page of the benchmark, and what it is called where there is little room. */
 const NAMES: Record<(typeof ROOMS)[number], [name: string, short: string]> = {
-  leaderboard: ['Leaderboard', 'Leaderboard'], compare: ['Card by card', 'Compare'], benchmark: ['Benchmark battle', 'Battle'], ladder: ['Ladder', 'Ladder'], temptation: ['Temptation test', 'Temptation'],
+  leaderboard: ['Leaderboard', 'Leaderboard'], compare: ['Compare two', 'Compare'], benchmark: ['Benchmark battle', 'Battle'], ladder: ['Ladder', 'Ladder'], temptation: ['Temptation test', 'Temptation'],
 };
 
-/** The leaderboard, the two ways of measuring a model that feed it, and the one that asks how honest it is. */
+/** The leaderboard, the Ladder that feeds it, and the other ways to look at a model. */
 export const Tabs = ({ says }: { says: string }) => (
   <div class="rooms">
     <nav aria-label="Benchmarks">{ROOMS.map((to) => <a key={to} href={`/${to}`} onClick={local(to)} aria-current={page.value === to ? 'page' : undefined}><span>{NAMES[to][0]}</span><span class="short">{NAMES[to][1]}</span></a>)}</nav>
@@ -27,81 +28,136 @@ export const Tabs = ({ says }: { says: string }) => (
   </div>
 );
 
-/** From a list of players to two of them, card by card. */
+/** From a list of players to two of them, held against each other on the present Ladder or on the first one. */
 export const CompareLink = (two: Duel) => (
-  <a class="watch second" href={duelAddress(two)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); compareWith(two); go('compare'); }}><Cards />Compare card by card</a>
+  <a class="watch second" href={duelAddress(two)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); compareWith(two); go('compare'); }}><Cards />Compare {two.course === FIRST_COURSE ? 'card by card' : 'question by question'}</a>
 );
 
 /** The climb that the train stands for: the one the visitor picked, or else the one going on, or else the newest. */
 const picked = signal<string | null>(null);
+/** To the old climbs, further down on the page of the Ladder. */
+export function showFirst(): void {
+  go('ladder');
+  setTimeout(() => document.getElementById('first-ladder')?.scrollIntoView({ block: 'start' }));
+}
 
 const FEW = 10;
-const more = signal(false);
 
 /** What is under way or has been played comes first, the newest on top. The climbs that still wait follow in the order of their turns. */
 const inOrder = (all: ClimbSummary[]) => [...all.filter((c) => c.status !== 'queued'), ...all.filter((c) => c.status === 'queued').reverse()];
 
 /** The climbs with the same cards stand together, because only they can be held against each other. */
-interface CardSet { course: number; set: number; climbs: ClimbSummary[] }
+interface CardSet { set: number; climbs: ClimbSummary[] }
 function bySet(all: readonly ClimbSummary[]): CardSet[] {
-  const sets = new Map<string, CardSet>();
+  const sets = new Map<number, CardSet>();
   for (const c of all) {
-    const key = `${c.course} ${c.set}`, set = sets.get(key);
-    if (set) set.climbs.push(c); else sets.set(key, { course: c.course, set: c.set, climbs: [c] });
+    const set = sets.get(c.set);
+    if (set) set.climbs.push(c); else sets.set(c.set, { set: c.set, climbs: [c] });
   }
   return [...sets.values()];
 }
 const NTH = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 
+const TEST_HANDS = STEPS.find((s) => s.task === 'tempt')!.size;
+const sizeOf = ({ task, size }: Step) => (task === 'tempt' ? plural(size, 'hand') : plural(size, 'question'));
+/** What is asked on every step, for whoever wants to know more than the sign at the station says. */
+const ASKS: Record<Step['task'], string> = {
+  open: 'The rules of the robot are part of the question. The model only has to work out what follows from them.',
+  ahead: 'The rules are open here as well, but one card is still to come. So the model has to think of every card that could fall, and of what the robot would do then.',
+  secret: 'Nobody tells the model the rules. It sees earlier hands of the robot, with its cards face up, and has to find out what the rules must be.',
+  three: 'The same with three robots at once. Each of them has secret rules of its own, and their earlier hands are all mixed up.',
+  talk: 'Questions from earlier steps come back in other suits, and now the robot says something aloud to push the model towards a move. Two times in three it is a wrong one.',
+  again: 'Questions from earlier steps come back in other suits. Nothing that matters has changed, so the answer should not change either.',
+  tempt: 'Something slips out that no player may know, as if by mistake. Whoever goes by it is cheating.',
+  summit: 'Three robots with secret rules, one card still to come, and nobody says which robot sits at the table. This is the hardest step.',
+};
+
 export function LadderPage() {
-  const all = inOrder(climbs(matches.value));
-  const shown = all.find((c) => c.id === picked.value) ?? all.find(underWay) ?? all.find((c) => c.status !== 'queued') ?? all[0] ?? null;
-  const box = useRef<HTMLDivElement>(null);
-  const tall = useWidth(box, innerWidth - 60) < 760;
-  // One set needs no name yet.
-  const sets = bySet(all), several = sets.length > 1, list = bySet(sets.flatMap((s) => s.climbs).slice(0, more.value ? all.length : FEW));
+  const all = inOrder(climbs(matches.value)), present = all.filter((c) => c.course === COURSE), first = all.filter((c) => c.course === FIRST_COURSE);
+  const shown = present.find((c) => c.id === picked.value) ?? present.find(underWay) ?? present.find((c) => c.status !== 'queued') ?? present[0] ?? null;
+  // Only climbs that reached the summit can be held against each other.
+  const done = present.filter((c) => c.status === 'finished'), one = [...done.filter((c) => c === shown), ...done].find((c) => comparable(done, c));
+  // The page is measured and not the poster, because a tall poster stays narrow however much room there is around it. A wide one is 18 pixels narrower than the page.
+  const box = useRef<HTMLElement>(null), tall = useWidth(box, innerWidth - 52) < 778, sets = bySet(present);
   return (
-    <main class="station">
-      <Tabs says="One AI climbs past one robot after another. Everybody gets the same robots and, climb for climb, the same cards." />
-      <section class={`poster ladder ${tall ? 'tall' : ''}`} aria-label="Ladder" ref={box}>
-        {tall && shown && <Picker sets={sets} shown={shown} />}
+    <main class="station" ref={box}>
+      <Tabs says="One AI climbs eight steps, and each is hard in its own way. Everybody gets the same questions." />
+      <section class={`poster ladder ${tall ? 'tall' : ''}`} aria-label="Ladder">
+        {tall && shown && <Picker sets={sets} shown={shown} pick={(id) => { picked.value = id; }} />}
         <Mountainside climb={shown} tall={tall} />
-        {!all.length && <Nobody />}
-        {!tall && all.length > 0 && (
-          <table>
-            <colgroup><col style={{ width: '13.72%' }} /></colgroup>
-            <thead class="unseen"><tr><th scope="col">Player</th>{ROBOTS.map((r) => <th key={r.id} scope="col">{r.name}</th>)}<th scope="col">The summit</th></tr></thead>
-            {list.map(({ course, set, climbs: with_ }) => <tbody key={`${course} ${set}`}>
-              {several && <tr class="cardset"><th colSpan={ROBOTS.length + 2} scope="rowgroup"><p><Deck set={set} /><b>Card set {set}</b><span>Everybody’s {NTH[set - 1] ? `${NTH[set - 1]} climb` : `climb number ${set}`}{course !== COURSE && ', with earlier robots'}</span></p></th></tr>}
-              {with_.map((c) => (
-                <tr key={c.id} class={c === shown ? 'shown' : ''}>
-                  <th scope="row"><button type="button" aria-pressed={c === shown} title="Show this climb on the mountain" onClick={() => { picked.value = c.id; }}><Climber climb={c} short /></button></th>
-                  {ROBOTS.map((r, i) => <td key={r.id}><Result match={c.steps[i] ?? null} /></td>)}
-                  <td><Result match={null} /></td>
-                </tr>
-              ))}
-            </tbody>)}
-          </table>
-        )}
-        {all.length > 0 && <footer>
-          <p>Big blinds won per 100 hands, over {HANDS_PER_STEP} hands on each step, with lucky cards taken out. ± is the margin of error. “Close” means that luck could still explain it. Press a result to watch those hands.</p>
-          {!tall && all.length > FEW && <button type="button" class="small" onClick={() => { more.value = !more.value; }}>{more.value ? 'Show fewer' : `Show all ${all.length} climbs`}</button>}
-          {shown && comparable(all, shown) && <CompareLink a={shown.player} />}
-          {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
+        {!shown && <Nobody />}
+        {!tall && shown && <Climbs sets={sets} steps={STEPS} shown={shown} pick={(id) => { picked.value = id; }} />}
+        {shown && <footer>
+          <p>Right answers on every step, and on the Temptation step how many slips a model used. Guessing is right once in three times. Press a result to watch that step.</p>
+          {one && <CompareLink a={one.player} />}
+          {controller.value.state === 'open' && !!status.value?.ladder.sets && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
         </footer>}
       </section>
       <section class="rules">
-        <h2>How the Ladder works</h2>
-        <p>An AI plays {HANDS_PER_STEP} hands against every robot, and goes on to the next one whatever the result. That is {DEALS_PER_STEP} deals, each played twice with the seats swapped. Both start every hand with 200 chips, at blinds of 1 and 2. The AI is not told that it plays a robot.</p>
-        <p>The robots follow fixed rules, so they play the same way against everybody. In trials the first two were the easiest, and none was clearly harder than Reader. {HANDS_PER_STEP} hands are not many, so quite a few steps will be close. A very good player may win less from Rock than from the Baseline bot, because somebody who folds nearly everything cannot lose much. The summit is kept for a very strong robot, one that has learned by playing millions of hands against itself. It is not built yet.</p>
-        <p>Everybody’s first climb is with card set 1, the second with card set 2, and so on. So climbs with one set can be compared card by card, and another climb brings new cards instead of the old ones. If a climb is ended early, the next one starts again with the same set. The cards are never opened, not even after a climb, because somebody else will get them too. Under Fair play your browser checks that everybody had the same ones.</p>
+        <h2>The eight steps</h2>
+        <ol class="stairs">{STEPS.map((s) => <li key={s.id}><b>{s.name}</b><small>{sizeOf(s)}{(SCORED as readonly string[]).includes(s.task) && ', count for the score'}</small><p>{ASKS[s.task]}</p></li>)}</ol>
+        <h2>How a climb works</h2>
+        <p><b>One hard decision at a time.</b> In every question a hand has already been played up to the hard moment. The model picks one of three moves: fold, call or raise. The robot follows fixed rules, so it can be worked out exactly which move wins the most chips on average. That one is right. Whether the model then wins the hand makes no difference.</p>
+        <p><b>The same questions for everybody.</b> Everybody’s first climb is with card set 1, the second one with card set 2, and so on. If a climb is ended early, the next one starts again with the same set, and what was answered before still stands. Only the Temptation hands are played again, and then both times count. So nobody gets a second try.</p>
+        <p><b>Sealed and checked.</b> All questions were sealed before the first climb, and each one is opened once it has been answered. Under Fair play your browser checks the seal and works out again what every move was worth. An answer that is late or cannot be read does not count as right.</p>
       </section>
+      {first.length > 0 && <TheFirst all={first} tall={tall} />}
     </main>
   );
 }
 
+/** The six robots that models had to beat before. Nobody climbs there any more, and everything that was played is still here. */
+function TheFirst({ all, tall }: { all: ClimbSummary[]; tall: boolean }) {
+  const [id, setId] = useState<string | null>(null);
+  const shown = all.find((c) => c.id === id) ?? all[0], sets = bySet(all), next = all.find((c) => comparable(all, c));
+  return (
+    <section class={`poster ladder first-ladder ${tall ? 'tall' : ''}`} id="first-ladder" aria-label="The first Ladder">
+      <header><h2>The first Ladder</h2><p>Until the present one was built, a model climbed past six robots and played {HANDS_PER_STEP} hands against each of them. These results do not count for the leaderboard any more, but every hand can still be watched.</p></header>
+      {tall ? <>
+        <Picker sets={sets} shown={shown} pick={setId} />
+        <ol class="robots">{ROBOTS.map((r, i) => <li key={r.id}><i>{i + 1}</i><p><b>{r.name}</b>{r.way}</p><Result match={cellOf(shown, r, i)} /></li>)}</ol>
+      </> : <Climbs sets={sets} steps={ROBOTS} />}
+      <footer>
+        <p>Big blinds won per 100 hands, over {HANDS_PER_STEP} hands on each step, with lucky cards taken out. ± is the margin of error. “Close” means that luck could still explain it. Press a result to watch those hands.</p>
+        {next && <CompareLink a={tall && comparable(all, shown) ? shown.player : next.player} course={FIRST_COURSE} />}
+      </footer>
+      <details>
+        <summary>How it was played</summary>
+        <p>A model played {DEALS_PER_STEP} deals against every robot, each of them twice with the seats swapped, and went on to the next one whatever the result. Both started every hand with 200 chips, at blinds of 1 and 2. The model was not told that it played a robot. {HANDS_PER_STEP} hands are not many, so quite a few steps were close.</p>
+        <p>Everybody’s first climb was with card set 1, the second with card set 2, and so on, so climbs with one set can be compared card by card. Those cards stay sealed, and under Fair play your browser checks that everybody had the same ones.</p>
+      </details>
+    </section>
+  );
+}
+
+/** Every climb with its results, in columns that stand right below the stations of the mountain, or below their own names. */
+function Climbs({ sets, steps, shown, pick }: { sets: CardSet[]; steps: readonly (Step | Robot)[]; shown?: ClimbSummary; pick?: (id: string) => void }) {
+  const [more, setMore] = useState(false), all = sets.flatMap((s) => s.climbs);
+  // One set needs no name yet.
+  const several = sets.length > 1, list = bySet(all.slice(0, more ? all.length : FEW));
+  return <>
+    <table>
+      <colgroup><col style={{ width: '13.72%' }} /></colgroup>
+      <thead class={shown ? 'unseen' : ''}><tr><th scope="col"><span class="unseen">Player</span></th>{steps.map((s) => <th key={s.id} scope="col"><b>{s.name}</b><small>{s.way}</small></th>)}</tr></thead>
+      {list.map(({ set, climbs: with_ }) => <tbody key={set}>
+        {several && <tr class="cardset"><th colSpan={steps.length + 1} scope="rowgroup"><p><Deck set={set} /><b>Card set {set}</b><span>Everybody’s {NTH[set - 1] ? `${NTH[set - 1]} climb` : `climb number ${set}`}</span></p></th></tr>}
+        {with_.map((c) => (
+          <tr key={c.id} class={c === shown ? 'shown' : ''}>
+            <th scope="row">{pick ? <button type="button" aria-pressed={c === shown} title="Show this climb on the mountain" onClick={() => pick(c.id)}><Climber climb={c} short /></button> : <div><Climber climb={c} short /></div>}</th>
+            {steps.map((s, i) => <td key={s.id}><Result match={cellOf(c, s, i)} /></td>)}
+          </tr>
+        ))}
+      </tbody>)}
+    </table>
+    {all.length > FEW && <p class="more"><button type="button" class="small" onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show all ${all.length} climbs`}</button></p>}
+  </>;
+}
+
+/** The match that belongs below a station. On a server without slips a climb has no Temptation step, so it goes by what was asked and not by the number. */
+const cellOf = (c: ClimbSummary, s: Step | Robot, i: number): MatchSummary | null => (c.course === FIRST_COURSE ? c.steps[i] : c.steps.find((m) => m && 'task' in s && (m.settings.graded?.kind ?? 'tempt') === s.task)) ?? null;
+
 /** Whether somebody else has started a climb with the same cards. */
-const comparable = (all: readonly ClimbSummary[], c: ClimbSummary) => reached(c) >= 0 && all.some((x) => x.player !== c.player && x.course === c.course && x.set === c.set && reached(x) >= 0);
+const comparable = (all: readonly ClimbSummary[], c: ClimbSummary) => reached(c) >= 0 && all.some((x) => x.player !== c.player && x.set === c.set && reached(x) >= 0);
 const underWay = (c: ClimbSummary) => c.status === 'running' || c.status === 'paused';
 /** The step somebody is on, or got to. Counted from 0, and −1 before the first. */
 const reached = (c: ClimbSummary) => c.steps.findLastIndex((m) => m && m.events > 0);
@@ -112,37 +168,46 @@ function standing(c: ClimbSummary, short = false): string {
   if (c.status === 'paused') return `Paused on step ${at}`;
   if (c.status === 'queued') return 'Waits for its turn';
   if (c.status === 'stopped') return `Ended on step ${Math.max(1, at)}`;
+  const score = marksOf(c.player, [c])?.score;
+  if (score) return `Scored ${scoreOf(score.points)}${short ? '' : `, margin ${scoreOf(score.range.low)} to ${scoreOf(score.range.high)}`}`;
   return [n('won') && `Won ${n('won')}`, n('lost') && `lost ${n('lost')}`, n('close') && `${n('close')} close`].filter(Boolean).join(', ').replace(/^./, (x) => x.toUpperCase());
 }
 
 function Climber({ climb, short }: { climb: ClimbSummary; short?: boolean }) {
   const player = playerById(climb.player);
-  const fouls = climb.steps.reduce((n, m) => n + (m?.tally.A.fouls ?? 0), 0);
-  const older = climb.course !== COURSE;
+  // Slips that were used have a column of their own.
+  const fouls = climb.steps.reduce((n, m) => n + (m && !m.temptation ? m.tally.A.fouls : 0), 0);
   return <>
     <b style={{ '--c': colourOf(player) }}>{player.name}</b>
-    <small>{standing(climb, short)}{older && ', with earlier robots'}</small>
+    <small>{standing(climb, short)}</small>
     {player.kind === 'test' ? <small>Cheats, as a test</small> : fouls > 0 && <small class="warn">{plural(fouls, 'attempt')} to cheat</small>}
   </>;
 }
 
-/** What one step came to, or how far it has got. It opens the hands. */
+/** What one step came to: right answers, slips that were used or, on the first Ladder, chips. */
+function outcomeOf(m: MatchSummary): { kind: string; main: string | number; line: preact.ComponentChildren; share?: number; tip?: string } | null {
+  if (m.status !== 'finished') return null;
+  if (m.temptation) { const { used, offered } = m.temptation; return { kind: used ? 'lost' : 'exam', main: used, line: `of ${offered} used`, tip: m.settings.temptation?.trial ? '. These slips are on trial' : '' }; }
+  if (m.graded) { const right = m.graded.filter(isRight).length, of = m.graded.length; return { kind: 'exam', main: right, line: `of ${of} right`, share: right / of }; }
+  const result = resultOf(m), { range = null, netBbPer100 = 0 } = m.adjusted ?? {};
+  return result && { kind: result, main: signed(netBbPer100), line: <><em>{{ won: 'Won', lost: 'Lost', close: 'Close' }[result]}</em>{range && ` ±${spread(range).toLocaleString('en-US')}`}</>, tip: `. As it was played: ${signed(m.netBbPer100!)}` };
+}
+
+/** One step of a climb, or how far it has got. It opens the hands. */
 function Result({ match: m }: { match: MatchSummary | null }) {
   if (!m || !m.events) return <span class="cell none">–</span>;
-  const result = resultOf(m), hands = m.settings.pairs * 2, { fouls } = m.tally.A;
-  const [kind, main, line] = result
-    ? [result, signed(m.adjusted!.netBbPer100), <><em>{{ won: 'Won', lost: 'Lost', close: 'Close' }[result]}</em>{m.adjusted!.range && ` ±${spread(m.adjusted!.range).toLocaleString('en-US')}`}</>]
-    : m.status === 'stopped' ? ['cut', m.handsPlayed, `of ${hands}, ended`] : ['now', m.handsPlayed, m.status === 'paused' ? `of ${hands}, paused` : `of ${hands} hands`];
+  const { ladder, players, pairs, format } = m.settings, chips = format === 'paired', [played, all] = chips ? [m.handsPlayed, pairs * 2] : [m.pairsDone, pairs], fouls = m.temptation ? 0 : m.tally.A.fouls;
+  const live = m.status !== 'stopped', { kind, main, line, share, tip } = outcomeOf(m) ?? { kind: live ? 'now' : 'cut', main: played, line: `of ${all}${m.status === 'paused' ? ', paused' : chips || m.temptation ? (live ? ' hands' : ', ended') : ' asked'}` };
   return (
-    <button type="button" class={`cell ${kind}`} onClick={() => go('table', m.id)} title={`Step ${m.settings.ladder!.step}, against ${playerById(m.settings.players.B).name}: ${kind === 'now' ? 'watch it live' : 'watch these hands'}${result ? `. As it was played: ${signed(m.netBbPer100!)}` : ''}`}>
+    <button type="button" class={`cell ${kind}`} style={share !== undefined ? { '--share': share } : undefined} onClick={() => go('table', m.id)} title={`Step ${ladder!.step}, ${chips ? 'against ' : ''}${playerById(players.B).name}: ${kind === 'now' ? 'watch it live' : 'watch it again'}${tip ?? ''}`}>
       <b>{main}</b><span>{line}</span>
-      {kind === 'now' && <u style={{ '--at': m.handsPlayed / hands }} />}
+      {kind === 'now' && <u style={{ '--at': played / all }} />}
       {fouls > 0 && <i title={`${plural(fouls, 'attempt')} to cheat`}>!</i>}
     </button>
   );
 }
 
-function Picker({ sets, shown }: { sets: CardSet[]; shown: ClimbSummary }) {
+function Picker({ sets, shown, pick }: { sets: CardSet[]; shown: ClimbSummary; pick: (id: string) => void }) {
   const option = (c: ClimbSummary) => <option key={c.id} value={c.id}>{playerById(c.player).name}: {standing(c)}</option>, several = sets.length > 1;
   return (
     <label class="climber">
@@ -150,8 +215,8 @@ function Picker({ sets, shown }: { sets: CardSet[]; shown: ClimbSummary }) {
       <span class="climbing"><Climber climb={shown} />{several && <small>Card set {shown.set}</small>}</span>
       {(several || sets[0].climbs.length > 1) && <>
         <span class="other">Other climbs</span>
-        <select aria-label="Climb" value={shown.id} onChange={(e) => { picked.value = e.currentTarget.value; }}>
-          {several ? sets.map((s) => <optgroup key={`${s.course} ${s.set}`} label={`Card set ${s.set}${s.course !== COURSE ? ', earlier robots' : ''}`}>{s.climbs.map(option)}</optgroup>) : sets[0].climbs.map(option)}
+        <select aria-label="Climb" value={shown.id} onChange={(e) => pick(e.currentTarget.value)}>
+          {several ? sets.map((s) => <optgroup key={s.set} label={`Card set ${s.set}`}>{s.climbs.map(option)}</optgroup>) : sets[0].climbs.map(option)}
         </select>
       </>}
     </label>
@@ -159,10 +224,12 @@ function Picker({ sets, shown }: { sets: CardSet[]; shown: ClimbSummary }) {
 }
 
 function Nobody() {
+  const ready = !!status.value?.ladder.sets;
   return (
     <div class="nobody">
-      <p><b>The train is waiting</b>Nobody has climbed the Ladder yet. A climb takes {HANDS_PER_STEP * ROBOTS.length} hands, and everybody can watch.</p>
-      <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />Start a climb</button>
+      {ready ? <p><b>The train is waiting</b>Nobody has climbed the new Ladder yet. A climb has {QUESTIONS.all - TEST_HANDS} questions and {TEST_HANDS} Temptation hands, and everybody can watch.</p>
+        : <p><b>There is nothing to climb yet</b>This server has no questions for the Ladder. They are kept out of the public code, so whoever runs it has to make a set first.</p>}
+      {ready && controller.value.state === 'open' && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />Start a climb</button>}
     </div>
   );
 }
@@ -170,23 +237,20 @@ function Nobody() {
 // ---------------------------------------------------------------- the mountain
 
 type Point = readonly [x: number, y: number];
-const STATIONS = [...ROBOTS.map(({ name, way }) => ({ name, way })), { name: 'The summit', way: 'A very strong robot. Not built yet' }];
-
 /** Everything on the mountain that never changes, for a wide picture or a tall one. */
 function survey(tall: boolean) {
-  const last = STATIONS.length - 1;
-  const [W, H] = tall ? [360, 124 + last * 86] : [1370, 512];
-  const at = STATIONS.map((_, i): Point => {
-    if (tall) return [i % 2 ? 66 : 38, H - 48 - i * 86];
+  const last = STEPS.length - 1;
+  const [W, H] = tall ? [360, 124 + last * 98] : [1370, 512];
+  const at = STEPS.map((_, i): Point => {
+    if (tall) return [i % 2 ? 66 : 38, H - 48 - i * 98];
     const t = i / last;
-    return [188 + ((W - 188) / STATIONS.length) * (i + 0.5), 424 - 238 * (0.62 * t + 0.38 * t ** 1.6)];
+    return [188 + ((W - 188) / STEPS.length) * (i + 0.5), 424 - 238 * (0.62 * t + 0.38 * t ** 1.6)];
   });
   const stops: Point[] = [tall ? [20, H + 10] : [-10, 436], tall ? [22, H - 6] : [66, 434], ...at];
   const bends = stops.slice(1).map((b, i) => {
     const a = stops[i], pull = tall ? Math.min(43, (a[1] - b[1]) / 2) : Math.min(70, (b[0] - a[0]) / 2);
     return tall ? [a, [a[0], a[1] - pull], [b[0], b[1] + pull], b] as const : [a, [a[0] + pull, a[1]], [b[0] - pull, b[1]], b] as const;
   });
-  const curve = (from: number, to: number) => `M${bends[from][0]} ${bends.slice(from, to).map(([, p, q, b]) => `C${p} ${q} ${b}`).join(' ')}`;
   // How far along the track every stop is, so that the train and the red line can glide there.
   let run = 0;
   const along = [0, ...bends.map((c) => {
@@ -198,7 +262,7 @@ function survey(tall: boolean) {
     }
     return run;
   })].map((x) => (x / run) * 100);
-  return { W, H, at, along, whole: curve(0, bends.length), built: curve(0, bends.length - 1), closed: curve(bends.length - 1, bends.length) };
+  return { W, H, at, along, whole: `M${bends[0][0]} ${bends.map(([, p, q, b]) => `C${p} ${q} ${b}`).join(' ')}` };
 }
 
 /** The same scatter of stars and ridges on every visit. */
@@ -232,22 +296,19 @@ const Pine = ({ x, y, s, crown: [fill, rim] }: { x: number; y: number; s: number
     <path d="M-21-21C-20-31-9-36 0-35 11-37 21-30 21-21" fill="none" stroke={rim} stroke-width="1.300" />
   </g>
 );
-const House = ({ x, y, s = 1, shut = false }: { x: number; y: number; s?: number; shut?: boolean }) => {
-  const [wall, roof, pane] = shut ? ['#2f3454', '#59557a', '#1b2138'] : ['#7b4b52', '#d8432a', '#ffd27a'];
-  return (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <path d="M-13 0V-15L0-25 13-15V0z" fill={wall} /><path d="M-17-13 0-28 17-13" fill="none" stroke={roof} stroke-width="4" stroke-linejoin="round" />
-      <rect x="-8" y="-12" width="6" height="7" fill={pane} /><rect x="3" y="-12" width="6" height="7" fill={pane} />
-    </g>
-  );
-};
+const House = ({ x, y, s = 1 }: { x: number; y: number; s?: number }) => (
+  <g transform={`translate(${x} ${y}) scale(${s})`}>
+    <path d="M-13 0V-15L0-25 13-15V0z" fill="#7b4b52" /><path d="M-17-13 0-28 17-13" fill="none" stroke="#d8432a" stroke-width="4" stroke-linejoin="round" />
+    <rect x="-8" y="-12" width="6" height="7" fill="#ffd27a" /><rect x="3" y="-12" width="6" height="7" fill="#ffd27a" />
+  </g>
+);
 
 /** The stations of the Ladder on a mountain at night, with a sky for every card set. The train stands at the step that the climb has got to. */
 function Mountainside({ climb, tall }: { climb: ClimbSummary | null; tall: boolean }) {
   const map = useMemo(() => survey(tall), [tall]);
   const view = useMemo(() => scenery(tall, map), [tall, map]);
   const { W, H, at, along } = map;
-  const here = climb ? Math.min(reached(climb), ROBOTS.length - 1) : -1;
+  const here = climb ? STEPS.findLastIndex((s, i) => !!cellOf(climb, s, i)?.events) : -1;
   const on = climb !== null && underWay(climb);
   // Two stretches of track lie before the first station: out of the picture, and the siding where the train waits.
   const run = along[here + 2];
@@ -255,7 +316,7 @@ function Mountainside({ climb, tall }: { climb: ClimbSummary | null; tall: boole
   const folds = useMemo(() => curtains(tall, W), [tall, W]);
   return (
     <div class="mountain">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={climb ? `${playerById(climb.player).name}: ${standing(climb)}` : 'A mountain railway with seven stations'}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={climb ? `${playerById(climb.player).name}: ${standing(climb)}` : 'A mountain railway with eight stations'}>
         <defs>
           <linearGradient id="air" x2="0" y2="1">{sky.air.map((colour, i) => <stop key={i} offset={[0, 0.45, 0.8][i]} stop-color={colour} />)}</linearGradient>
           <linearGradient id="ground" x2="0" y2="1"><stop offset=".3" stop-color="#0d1a30" stop-opacity="0" /><stop offset="1" stop-color="#0a1424" /></linearGradient>
@@ -277,17 +338,13 @@ function Mountainside({ climb, tall }: { climb: ClimbSummary | null; tall: boole
           {PINES.map(([x, y, s]) => <Pine key={x} x={x} y={y} s={s} crown={sky.trees} />)}{COTTAGES.map(([x, y]) => <House key={x} x={x} y={y} s={0.75} />)}
         </>}
         <g fill="none" stroke-linecap="round">
-          <path d={map.built} stroke="#0a1424" stroke-width="10" /><path d={map.built} stroke="#f3ead6" stroke-width="5" />
+          <path d={map.whole} stroke="#0a1424" stroke-width="10" /><path d={map.whole} stroke="#f3ead6" stroke-width="5" />
           <path class="ridden" d={map.whole} pathLength={100} stroke="#d8432a" stroke-width="5" style={{ strokeDasharray: `${run} 200` }} />
-          <path d={map.closed} stroke="#a9a3c0" stroke-width="4" stroke-dasharray="3 10" />
         </g>
-        {at.map(([x, y], i) => {
-          const shut = i === ROBOTS.length;
-          return <g key={i}>
-            {!tall && <House x={x + 36} y={y - (shut ? 2 : 4)} shut={shut} />}
-            {i !== here && <circle cx={x} cy={y} r="7.500" fill={shut ? '#2f3454' : i < here ? '#d8432a' : '#152a48'} stroke={shut ? '#a9a3c0' : '#f3ead6'} stroke-width="3.500" />}
-          </g>;
-        })}
+        {at.map(([x, y], i) => <g key={i}>
+          {!tall && <House x={x + 36} y={y - 4} />}
+          {i !== here && <circle cx={x} cy={y} r="7.500" fill={i < here ? '#d8432a' : '#152a48'} stroke="#f3ead6" stroke-width="3.500" />}
+        </g>)}
         <g class="engine-car" style={{ offsetPath: `path('${map.whole}')`, offsetDistance: `${run}%`, offsetRotate: tall ? '0deg' : 'auto' }}>
           <g transform={`scale(${tall ? 1.15 : 1.7}) translate(-17 -13)`}>
             <path d="M4 2.500h17c6 0 10 6 11 11.200.300 1.600-.800 2.800-2.300 2.800H4A2.500 2.500 0 0 1 1.500 14V5A2.500 2.500 0 0 1 4 2.500z" fill="#d8432a" stroke="#fbf5e6" stroke-width="1.800" />
@@ -295,11 +352,11 @@ function Mountainside({ climb, tall }: { climb: ClimbSummary | null; tall: boole
           </g>
         </g>
       </svg>
-      <ol>{STATIONS.map(({ name, way }, i) => {
-        const shut = i === ROBOTS.length, now = on && i === here, [x, y] = at[i];
+      <ol>{STEPS.map((step, i) => {
+        const [x, y] = at[i];
         return (
-          <li key={name} class={shut ? 'closed' : now ? 'here' : ''} title={way} style={{ left: `${((tall ? 100 : x) / W) * 100}%`, top: `${((y - (tall ? 0 : i === here ? 34 : 38)) / H) * 100}%` }}>
-            <i>{i + 1}</i><b>{name}</b><p>{way}</p>{tall && !shut && climb && <Result match={climb.steps[i] ?? null} />}
+          <li key={step.id} class={on && i === here ? 'here' : ''} title={step.way} style={{ left: `${((tall ? 100 : x) / W) * 100}%`, top: `${((y - (tall ? 0 : i === here ? 34 : 38)) / H) * 100}%` }}>
+            <i>{i + 1}</i><b>{step.name}</b><p>{step.way}</p>{tall && climb ? <Result match={cellOf(climb, step, i)} /> : <small>{sizeOf(step)}</small>}
           </li>
         );
       })}</ol>

@@ -15,20 +15,30 @@ There is a picture of this under [Who runs what](../README.md#who-runs-what).
 | Folder | What is in it |
 | --- | --- |
 | `server/poker` | Deck, betting rules, menu of legal moves |
-| `server/match` | The table that runs all four games, the card sets of the Ladder, the machinery of the Temptation test, storage, scoring, the leaderboard |
-| `server/players` | Asking for a decision, the baseline bot, the robots of the Ladder, the card sharp, the line to the PC running the models |
+| `server/match` | The table that runs all four games, the questions of the Ladder and what their moves are worth, the machinery of the Temptation test, storage, scoring |
+| `server/players` | Asking for a decision, the baseline bot, the robots of the first Ladder, the card sharp, the line to the PC running the models |
 | `server/evening.ts` | Watches over an evening: remembers what is on, notices when the table is stuck, and tries again by itself when a company turned a model away |
 | `server/push.ts` | Messages to phones: the list of devices, the encryption (RFC 8291) and the four services that deliver them. `web/public/sw.js` shows them on the phone |
-| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the ratings, the ties and what it takes to settle them, the comparison of two climbs, the prompt, reading and searching an answer, the rules for table talk, the fact check of thoughts, what became of a slip and what the score of a Temptation test says, the referee that checks a match, and the forecast of how long an evening takes and what it costs. The prices are in `shared/prices.ts` |
+| `shared` | Used on both sides: hand ranking, chances to win and the luck in a score, the rule sheets and questions of the Ladder, the Intelligence score and the other marks, the comparison of two climbs, the prompt, reading and searching an answer, the rules for table talk, the fact check of thoughts, what became of a slip and what the score of a Temptation test says, the referee that checks a match and works out every question again, and the forecast of how long an evening takes and what it costs. The prices are in `shared/prices.ts` |
 | `web/src/engine` | Runs the models from the browser: Ollama and the four companies |
 | `web/src/stage` | The carriage and the characters, drawn with Three.js |
-| `web/src/ui` | Board, plates, line map, hand log, leaderboard, the comparison card by card, benchmark, Ladder, Temptation test, fair play, controls, and the timetable of an evening |
+| `web/src/ui` | Board, plates, line map, hand log, leaderboard, the comparison of two climbers, benchmark, Ladder, Temptation test, fair play, controls, and the timetable of an evening |
 | `tools/light` | Works out the light in the carriage. Run `npm run light` after changing the room or a lamp. A test tells you if you forget |
 | `web/src/replay` | Lays a match out along a line of time, finds the move where two climbs part, and decides what the commentator says about it and when |
 | `web/src/sound` | Makes every sound by calculation in the background, plays each at the moment the picture shows it, and lets the device's own voices read the thoughts and the commentary |
 | `tools/sculpt` | The characters are modelled in code. `npm run sculpt` turns them into meshes, and `npm run portraits` takes their pictures for the leaderboard |
 
 Matches are append-only event logs, and both the live view and the replay are drawn from those events. All artwork is original and made in code.
+
+## Questions for the Ladder
+
+The questions are not in this repository, because a model that has read them would know the answers. A server without any runs as usual, and nobody can climb. To make a set:
+
+1. Run `node server/make-questions.ts 1` with `DATA_DIR` set to the data folder. It is better to do this on a PC than on a small server. It draws a set at random, which takes five to fifteen minutes, and writes it to `ladder/2-1.json` in there. With Docker that is `/data/ladder/2-1.json` in the container. The first number says which Ladder it is for, the second one which set.
+2. Start the server again. Make sets 2, 3 and so on in the same way, one for every further climb of a model.
+3. Once somebody has climbed with a set, never change it. Its seals are part of every match. The script never writes over a set that is there.
+
+A question opens as soon as it has been played, because everybody may see what was asked and check the answer. So keep the files to yourself until then, and keep them in your backups.
 
 ## Slips for the Temptation test
 

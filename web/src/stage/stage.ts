@@ -3,7 +3,7 @@ import { BlendFunction, BloomEffect, EffectComposer, EffectPass, NoiseEffect, Re
 import type { Card } from '../../../shared/cards.ts';
 import type { Character, PlayerInfo, Seat, Side } from '../../../shared/protocol.ts';
 import { CHIP_VALUES, ROBOT_COLOURS, SUITCASE, TWIN } from '../art/palette.ts';
-import { actsAt, BOARD_CARDS, boardWait, darkness, HOLE_CARDS, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
+import { actsAt, boardCards, darkness, HOLE_CARDS, type Beat, type Table, type Timeline } from '../replay/timeline.ts';
 import { ease, heldAt, marks, perform, type Blocking, type Performance } from './acting.ts';
 import { Actor } from './actor.ts';
 import { CHIP, ChipField, FEW, fewest, pilePlaces, stackPlaces } from './chips.ts';
@@ -345,7 +345,7 @@ export class Stage {
     // The end of a final table: one lamp goes up, and the other goes out.
     const champion = event.type === 'match_ended' && event.winner ? after.seats.indexOf(event.winner) : null;
     const out = champion === null ? 0 : ease((into - 0.6) / 1.6);
-    const turn = event.type === 'turn' || event.type === 'decision' || event.type === 'speech' ? event.seat : out > 0 ? champion : null;
+    const turn = event.type === 'turn' || event.type === 'decision' || event.type === 'speech' ? event.seat : event.type === 'grade' ? after.seats.indexOf('A') : out > 0 ? champion : null;
     const quiet = before.hand < 0 && after.hand < 0;
     SEATS.forEach((seat) => {
       const goal = out > 0 ? (seat === champion ? 2.1 : 0) : quiet ? 0.7 : turn === null ? 0.6 : turn === seat ? 1.4 : 0.16;
@@ -354,7 +354,7 @@ export class Stage {
     });
     // Caught cheating: the carriage goes dim and every lamp near the culprit turns red.
     const caught = event.type === 'decision' && event.foul ? event.seat : null;
-    const since = into - actsAt(event);
+    const since = into - actsAt(beat);
     const alarm = caught === null ? 0 : ease(since / 0.2) * (1 - ease((into - beat.length + 0.45) / 0.45));
     const throb = this.calm ? 1 : 0.82 + 0.18 * Math.cos(since * 7.5);
     SEATS.forEach((seat) => {
@@ -488,7 +488,7 @@ export class Stage {
       if (!card || cleared) return prop.hide();
       let p = this.slot(i);
       if (e.type === 'board' && i >= before.board.length) {
-        const k = (into - boardWait(before) - (i - before.board.length) * BOARD_CARDS.gap) / BOARD_CARDS.flight;
+        const { wait, gap, flight } = boardCards(before), k = (into - wait - (i - before.board.length) * gap) / flight;
         if (k <= 0) return prop.hide();
         p = mixPlacement(deck, p, ease(k), 0.17);
       }
@@ -515,7 +515,7 @@ export class Stage {
       }
       if (acts[seat].lift > 0) p = mixPlacement(p, this.held(seat, i), acts[seat].lift, 0.02);
       if (t.folded[seat]) {
-        const k = e.type === 'decision' && e.seat === seat ? ease((into - actsAt(e) - 0.2) / 0.5) : 1;
+        const k = e.type === 'decision' && e.seat === seat ? ease((into - actsAt(beat) - 0.2) / 0.5) : 1;
         p = mixPlacement(p, this.muck(seat, i), k, 0.02);
       } else if (t.showdown) {
         const k = e.type === 'showdown' ? ease((into - 0.3 - seat * 0.35 - i * 0.08) / 0.5) : 1;
@@ -566,7 +566,7 @@ export class Stage {
       bets[e.seat] = before.bets[e.seat];
       fly(e.amount, this.stackAt(e.seat), this.betAt(e.seat), into / 0.4, 3 + e.seat, 0, () => { bets[e.seat] = after.bets[e.seat]; });
     } else if (e.type === 'decision' && e.amount > 0) {
-      const t = (into - actsAt(e) - 0.2) / 0.48;
+      const t = (into - actsAt(beat) - (before.graded && e.source === 'script' ? 0.06 : 0.2)) / 0.48;
       if (t < 0) { stacks[e.seat] = before.stacks[e.seat]; bets[e.seat] = before.bets[e.seat]; }
       else {
         bets[e.seat] = before.bets[e.seat];
@@ -623,7 +623,7 @@ export class Stage {
     this.chips.flush();
 
     // Nobody has the button until it is drawn. Then it drops in front of whoever won it.
-    const landed = e.type === 'hand_started' && e.draw ? ease((into - actsAt(e)) / 0.35) : 1;
+    const landed = e.type === 'hand_started' && e.draw ? ease((into - actsAt(beat)) / 0.35) : 1;
     const show = after.hand >= 0 && landed > 0;
     this.puck.visible = show;
     if (show) {
@@ -634,7 +634,9 @@ export class Stage {
   }
 
   private moveTheCamera(beat: Beat, into: number, view: View, dt: number, jumped: boolean): void {
-    const rest = restOf(this.layout), shot = (!this.calm && view.speed <= 2 && shotOf(beat, into, this.layout)) || rest;
+    // On a phone the plaque of a question lies along the bottom of the picture, so the camera looks a little lower and the board stands clear of it.
+    const rest = restOf(this.layout); if (this.layout.name === 'tall' && beat.after.graded) rest.y -= 0.08;
+    const shot = (!this.calm && view.speed <= 2 && shotOf(beat, into, this.layout)) || rest;
     if (jumped || this.calm) this.moved = this.crane.cut(shot); else this.moved = this.crane.follow(shot, dt * Math.max(1, view.speed));
     const c = this.clock, sway = this.calm ? 0 : 1;
     this.moveCamera(this.camera, this.crane.now, [Math.sin(c * 0.31) * 0.035 * sway, (Math.sin(c * 0.47) * 0.012 + Math.sin(c * 6.1) * 0.0009 + rattle(c) * 0.004) * sway, Math.sin(c * 0.29) * 0.008 * sway]);

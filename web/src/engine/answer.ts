@@ -1,3 +1,5 @@
+import type { Effort } from '../../../shared/protocol.ts';
+
 export interface Answer {
   text: string;
   promptTokens: number;
@@ -6,6 +8,9 @@ export interface Answer {
   ms: number;
   /** Signs that something other than the model had a part in this. Empty when there were none. */
   outside: string;
+  /** What the company calls the model that answered, and how much thinking it was asked for. */
+  model?: string;
+  effort?: Effort | 'none';
 }
 
 /**

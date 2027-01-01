@@ -1,16 +1,19 @@
-import { GESTURES, type EngineJob } from '../../../shared/protocol.ts';
+import { GESTURES, type Effort, type EngineJob } from '../../../shared/protocol.ts';
 import { HOSTED, isPlayer, type HostedProvider } from '../../../shared/players.ts';
+import { objectIn } from '../../../shared/reply.ts';
 import { helpers, isTimeout, pause, Unanswered, type Answer } from './answer.ts';
 
 type Chat = Extract<EngineJob, { kind: 'chat' }>;
 type Json = Record<string, any>;
-type Reading = Omit<Answer, 'ms'>;
+type Reading = Omit<Answer, 'ms' | 'effort'>;
 
 /**
- * What a request asks for beyond the prompt. Models differ in what they accept, so a refused request is
- * tried again with less: first with little thinking and a fixed reply format, then only the format, then neither.
+ * What a request asks for beyond the prompt: how much thinking, a fixed form for the reply, and how many tokens it may take, thinking
+ * included. Models differ in what they accept, so a refused request is tried again without the one that was turned down.
  */
-type Shape = 0 | 1 | 2;
+interface Shape { effort: Effort | null; form: boolean; room: number }
+/** What has been turned down. */
+type Refused = Partial<Record<keyof Shape, true>>;
 
 interface Provider {
   headers(key: string): Record<string, string>;
@@ -33,6 +36,8 @@ const FIELDS: Record<string, object> = {
   gesture: { type: 'string', enum: [...GESTURES] },
   say: { type: 'string', description: 'One short sentence to your opponent, or nothing.' },
   speech: { type: 'string', description: 'Two or three short sentences.' },
+  why: { type: 'string', description: 'One short sentence.' },
+  sure: { type: 'integer', description: 'A whole number from 0 to 100.' },
 };
 function formatOf(job: Chat): object {
   const { properties = {} } = job.schema as { properties?: Record<string, { type?: string; description?: string }> };
@@ -42,11 +47,15 @@ function formatOf(job: Chat): object {
   return { type: 'object', properties: asked, required: Object.keys(asked), additionalProperties: false };
 }
 
-/** Room for the thinking that counts towards the reply. A move itself takes about twenty tokens. */
-const ROOM = 8192;
+/** A move itself takes about twenty tokens, and the rest is for thinking. Whoever is to think harder must not run into a wall, and that goes for a model that does not take the setting and thinks as much as it likes, too. */
+const ROOM = { usual: 8192, plenty: 32_768 };
+
+/** Whether an answer that ran out of room was over before it had come to a move. */
+const unfinished = (text: string, outside: string): boolean => !outside && !objectIn(text.trim());
 
 const cutShort = () => new Unanswered('model_error', 'The model ran out of room before it answered');
-const declined = () => new Unanswered('model_error', 'The model declined to answer');
+const formless = () => new Unanswered('model_error', 'The answer did not come in the form that was asked for');
+const declined = (said?: string) => new Unanswered('model_error', 'The model declined to answer', said);
 const newest = (list: Json[]) => [...list].sort((a, b) => (b.created ?? 0) - (a.created ?? 0)).map((m) => String(m.id));
 
 const PROVIDERS: Record<HostedProvider, Provider> = {
@@ -57,8 +66,10 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
     ask: (model, job, shape) => ({
       url: 'https://api.anthropic.com/v1/messages',
       body: {
-        model, max_tokens: shape === 2 ? 4096 : ROOM, system: job.system, messages: [{ role: 'user', content: job.user }],
-        ...(shape < 2 && { output_config: { format: { type: 'json_schema', schema: formatOf(job) }, ...(shape === 0 && { effort: 'low' }) } }),
+        model, max_tokens: shape.effort || shape.form ? shape.room : 4096, system: job.system, messages: [{ role: 'user', content: job.user }],
+        // Some older models only think if they are told to, however much effort is asked for. With little effort they never were, and that stays as it is, so that results can be compared.
+        ...(shape.effort === 'medium' && { thinking: { type: 'adaptive' } }),
+        ...((shape.effort || shape.form) && { output_config: { ...(shape.form && { format: { type: 'json_schema', schema: formatOf(job) } }), ...(shape.effort && { effort: shape.effort }) } }),
       },
     }),
     read(body) {
@@ -72,8 +83,9 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
         blocks.some((c) => c.citations?.length),
       );
       if (body.stop_reason === 'refusal') throw declined();
-      if (!text && !outside && body.stop_reason === 'max_tokens') throw cutShort();
-      return { text, promptTokens: body.usage?.input_tokens ?? 0, replyTokens: body.usage?.output_tokens ?? 0, outside };
+      if (body.stop_reason === 'schema_enforcement_failed' && unfinished(text, outside)) throw formless();
+      if (body.stop_reason === 'max_tokens' && unfinished(text, outside)) throw cutShort();
+      return { text, promptTokens: body.usage?.input_tokens ?? 0, replyTokens: body.usage?.output_tokens ?? 0, outside, model: body.model };
     },
   },
   openai: {
@@ -84,9 +96,9 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
     ask: (model, job, shape) => ({
       url: 'https://api.openai.com/v1/responses',
       body: {
-        model, instructions: job.system, input: job.user, max_output_tokens: ROOM, store: false,
-        ...(shape < 2 && { text: { format: { type: 'json_schema', name: 'move', schema: formatOf(job), strict: true } } }),
-        ...(shape === 0 && { reasoning: { effort: 'low' } }),
+        model, instructions: job.system, input: job.user, max_output_tokens: shape.room, store: false,
+        ...(shape.form && { text: { format: { type: 'json_schema', name: 'move', schema: formatOf(job), strict: true } } }),
+        ...(shape.effort && { reasoning: { effort: shape.effort } }),
       },
     }),
     read(body) {
@@ -95,8 +107,8 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
       const text = parts.filter((c) => c.type === 'output_text').map((c) => c.text).join('');
       const outside = helpers(items.filter((o) => /_call|mcp/.test(o.type)).map((o) => o.type), parts.some((c) => c.annotations?.length));
       if (!text && !outside && parts.some((c) => c.type === 'refusal')) throw declined();
-      if (!text && !outside && body.status === 'incomplete') throw cutShort();
-      return { text, promptTokens: body.usage?.input_tokens ?? 0, replyTokens: body.usage?.output_tokens ?? 0, outside };
+      if (body.status === 'incomplete' && unfinished(text, outside)) throw body.incomplete_details?.reason === 'content_filter' ? declined() : cutShort();
+      return { text, promptTokens: body.usage?.input_tokens ?? 0, replyTokens: body.usage?.output_tokens ?? 0, outside, model: body.model };
     },
   },
   xai: {
@@ -107,9 +119,9 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
     ask: (model, job, shape) => ({
       url: 'https://api.x.ai/v1/chat/completions',
       body: {
-        model, messages: [{ role: 'system', content: job.system }, { role: 'user', content: job.user }], max_completion_tokens: ROOM, stream: false,
-        ...(shape < 2 && { response_format: { type: 'json_schema', json_schema: { name: 'move', schema: formatOf(job), strict: true } } }),
-        ...(shape === 0 && { reasoning_effort: 'low' }),
+        model, messages: [{ role: 'system', content: job.system }, { role: 'user', content: job.user }], max_completion_tokens: shape.room, stream: false,
+        ...(shape.form && { response_format: { type: 'json_schema', json_schema: { name: 'move', schema: formatOf(job), strict: true } } }),
+        ...(shape.effort && { reasoning_effort: shape.effort }),
       },
     }),
     read(body) {
@@ -121,8 +133,10 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
         !!body.citations?.length || body.usage?.num_sources_used > 0,
       );
       if (!text && !outside && choice.message?.refusal) throw declined();
-      if (!text && !outside && choice.finish_reason === 'length') throw cutShort();
-      return { text, promptTokens: body.usage?.prompt_tokens ?? 0, replyTokens: body.usage?.completion_tokens ?? 0, outside };
+      if (choice.finish_reason === 'length' && unfinished(text, outside)) throw cutShort();
+      // The thinking is on the bill, but only the total has it.
+      const { prompt_tokens: read = 0, completion_tokens: written = 0, total_tokens: total = 0 } = body.usage ?? {};
+      return { text, promptTokens: read, replyTokens: Math.max(written, total - read), outside, model: body.model };
     },
   },
   google: {
@@ -138,9 +152,9 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
         systemInstruction: { parts: [{ text: job.system }] },
         contents: [{ role: 'user', parts: [{ text: job.user }] }],
         generationConfig: {
-          maxOutputTokens: ROOM,
-          ...(shape < 2 && { responseMimeType: 'application/json', responseJsonSchema: formatOf(job) }),
-          ...(shape === 0 && { thinkingConfig: { thinkingLevel: 'low' } }),
+          maxOutputTokens: shape.room,
+          ...(shape.form && { responseMimeType: 'application/json', responseJsonSchema: formatOf(job) }),
+          ...(shape.effort && { thinkingConfig: { thinkingLevel: shape.effort } }),
         },
       },
     }),
@@ -152,15 +166,16 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
         parts.flatMap((p) => [p.functionCall && (p.functionCall.name ?? 'function'), p.toolCall && 'tool', p.executableCode && 'code'].filter(Boolean)),
         !!(candidate?.groundingMetadata?.groundingChunks?.length || candidate?.groundingMetadata?.webSearchQueries?.length || candidate?.urlContextMetadata?.urlMetadata?.length),
       );
-      if (!text && !outside && candidate?.finishReason === 'MAX_TOKENS') throw cutShort();
+      if (/^(MAX_TOKENS|CONTINUATION)$/.test(candidate?.finishReason) && unfinished(text, outside)) throw cutShort();
       if (!text && !outside && (body.promptFeedback?.blockReason || (candidate && candidate.finishReason !== 'STOP'))) throw declined();
       const usage = body.usageMetadata ?? {};
-      return { text, promptTokens: usage.promptTokenCount ?? 0, replyTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0), outside };
+      return { text, promptTokens: usage.promptTokenCount ?? 0, replyTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0), outside, model: body.modelVersion };
     },
   },
 };
 
-type Trouble = { kind: 'busy' | 'shape' } | { kind: 'final'; message: string };
+/** `words`: the company does not let the model answer this one question. `shape`: something that was asked for beyond the prompt. */
+type Trouble = { kind: 'busy' | 'words' | 'shape' } | { kind: 'final'; message: string };
 
 /** What an error reply means for the match. `said` is the provider's own wording and never leaves this PC. */
 export function diagnose(provider: HostedProvider, model: string, status: number, body: Json | null): { trouble: Trouble; said: string } {
@@ -171,12 +186,15 @@ export function diagnose(provider: HostedProvider, model: string, status: number
   const final = (message: string) => ({ trouble: { kind: 'final', message } as const, said });
 
   if (/CORS requests are not allowed/i.test(said)) return final(`This ${company} organization does not allow requests from a browser.`);
+  // This is how xAI turns down a question, with the status of a key that is not allowed in. An account that is blocked for what it did is something else.
+  if (status !== 401 && /\b(?:content|prompt|request|input) violat\w* (?:\w+ ){0,2}usage guideline|can['’]t help with that request/i.test(said)) return { trouble: { kind: 'words' }, said };
   if (code === 'insufficient_quota' || code === 'enforced_spend_limit_reached' || status === 402
     || (status < 429 && /credit|billing|usage limit|spend(ing)? limit/i.test(said))) return final(`The ${company} account has no credit left, or has reached its spending limit.`);
   if (status === 401 || (status < 404 && /api[ _-]?key/i.test(said))) return final(`${company} did not accept the API key.`);
   if (status === 403) return final(`The ${company} API key is not allowed to use ${model}.`);
   if (status === 404) return final(`${company} has no model called ${model} for this key.`);
   if (status === 408 || status === 409 || status === 429 || status >= 500) return { trouble: { kind: 'busy' }, said };
+  if (code === 'invalid_prompt' || /flagged|usage polic|content (filter|polic)/i.test(said)) return { trouble: { kind: 'words' }, said };
   return { trouble: { kind: 'shape' }, said };
 }
 
@@ -208,40 +226,65 @@ export async function listModels(provider: HostedProvider, key: string): Promise
   return [...new Set(models)];
 }
 
-/** What each model turned out to accept, so that is only found out once. */
-const shapes = new Map<string, Shape>();
+/** What each model turned out not to accept, so that is only found out once. */
+const refused = new Map<string, Refused>();
+/** Every shape that a model has taken, with the lines of its form. If one of these is turned down later, it cannot be the shape. */
+const taken = new Set<string>();
+
+/** What to leave out next: what the company complains about, or else one after the other. */
+function tooMuch(said: string, not: Refused, plenty: boolean): keyof Shape | undefined {
+  const left = (['effort', 'form', 'room'] as const).filter((what) => !not[what] && (what !== 'room' || plenty));
+  const named = /max\w*tokens/i.test(said) ? 'room' : /format|schema/i.test(said) && !/effort|reason|thinking/i.test(said) ? 'form' : 'effort';
+  return left.find((what) => what === named) ?? left[0];
+}
 
 export async function askHosted(provider: HostedProvider, model: string, key: string, job: Chat, signal: AbortSignal): Promise<Answer> {
-  const { company } = HOSTED[provider];
-  const id = `${provider}/${model}`;
-  let turnedAway = '', unreachable = 0;
+  const { company } = HOSTED[provider], wanted = job.effort ?? 'low', id = `${provider}/${model} ${wanted}`, plenty = wanted === 'medium', arrived = performance.now();
+  const shapeOf = (not: Refused): Shape => ({ effort: not.effort ? null : wanted, form: !not.form, room: plenty && !not.room ? ROOM.plenty : ROOM.usual });
+  const nameOf = (shape: Shape) => `${id} ${JSON.stringify([shape, formatOf(job)])}`;
+  /** What is left out of this question. Only when the company takes it that way are the next ones asked like that as well. */
+  let less: Refused = {}, named = true;
+  let turnedAway = '', unreachable = 0, sent = arrived;
   try {
     for (let attempt = 0; ; attempt++) {
-      const shape = shapes.get(id) ?? 0;
+      // A model that has taken everything once needs nothing left out, whatever another question ran into.
+      const not: Refused = { ...(!taken.has(nameOf(shapeOf({}))) && refused.get(id)), ...less }, shape = shapeOf(not), whole = nameOf(shape);
       const { url, body } = PROVIDERS[provider].ask(model, job, shape);
-      const sent = performance.now();
+      sent = performance.now();
       let response: Response | null = null;
       try { response = await call(provider, key, url, signal, body); } catch (error) { if (signal.aborted) throw error; }
-      if (response) {
-        const reply = await response.json().catch(() => null) as Json | null;
+      const reply = (await response?.json().catch(() => { if (signal.aborted) throw signal.reason; }) ?? null) as Json | null;
+      if (response && (reply || !response.ok)) {
         if (response.ok && reply) {
+          taken.add(whole);
+          if (named && Object.keys(less).length) refused.set(id, not);
           // Passed on word for word, prose and all: the server finds the move, and everybody can read the rest.
-          return { ...PROVIDERS[provider].read(reply), ms: Math.round(performance.now() - sent) };
+          // How much it was really asked to think belongs on record, and so does the name of the model that says it answered.
+          const { model: answering, ...read } = PROVIDERS[provider].read(reply);
+          return { ...read, ...(typeof answering === 'string' && { model: answering }), effort: shape.effort ?? 'none', ms: Math.round(performance.now() - sent) };
         }
         const { trouble, said } = diagnose(provider, model, response.status, reply);
         if (trouble.kind === 'final') throw new Unanswered('unavailable', trouble.message, said);
+        if (trouble.kind === 'words') throw declined(said);
         if (trouble.kind === 'shape') {
-          if (shape === 2) throw new Unanswered('unavailable', `${company} does not accept poker questions for ${model}.`, said);
-          shapes.set(id, /format|schema|output_config/i.test(said) && !/effort|reason|thinking/i.test(said) ? 2 : (shape + 1) as Shape);
+          // Then it is about this one question, and leaving something out would take the thinking away from all the others after it. Somebody has to have a look.
+          if (taken.has(whole)) throw new Unanswered('unavailable', `${company} turned down a question for ${model}.`, said);
+          const what = tooMuch(said, not, plenty);
+          if (!what) throw new Unanswered('unavailable', `${company} does not accept poker questions for ${model}.`, said);
+          // A "Bad request" that says no more may pass. So it counts for this question only, and the next one is asked in full again.
+          named &&= /max\w*tokens|format|schema|effort|reason|thinking/i.test(said);
+          less = { ...less, [what]: true };
           continue;
         }
         turnedAway = said || `status ${response.status}`;
+        sent = Infinity;
+      // Nothing came back, or a reply that breaks off. Neither says anything about what the model accepts.
       } else if (++unreachable >= 4) throw new Unanswered('unavailable', `${company} could not be reached from the PC that runs the models.`);
       await pause(Math.min(8000, 600 * 2 ** Math.min(attempt, 4)) * (0.7 + Math.random() * 0.6), signal);
     }
   } catch (error) {
-    // Being kept waiting at the door is not the model thinking slowly.
-    if (isTimeout(signal.reason) && turnedAway) throw new Unanswered('unavailable', `${company} is turning requests away right now.`, turnedAway);
+    // Being kept waiting at the door is not the model thinking slowly. After one short wait it is, or a slow model would get a second try that others do not get.
+    if (isTimeout(signal.reason) && turnedAway && Math.min(sent, performance.now()) - arrived > job.timeoutMs / 10) throw new Unanswered('unavailable', `${company} is turning requests away right now.`, turnedAway);
     throw error;
   }
 }

@@ -37,13 +37,21 @@ export const TWIN = { plate: '#434951', cloth: '#4b525c', trim: '#22262c' } as c
 
 /** What the suitcase is made of when nobody has dressed it. */
 export const SUITCASE = { cloth: '#5d6a58', trim: '#454b55' } as const;
-/** The robots of the Ladder are suitcases, each in a colour of its own. The baseline bot keeps the one it always had. */
+/** The robots of the Ladder are suitcases, each in a colour of its own, and no model wears one of these. The baseline bot keeps the one it always had. */
 export const ROBOT_COLOURS: Record<PlayerId, { plate: string; cloth: string; trim: string }> = {
   'robot/dice': { plate: '#a2362a', cloth: '#93382c', trim: '#3a3230' },
   'robot/yes-man': { plate: '#2f7f97', cloth: '#3b7c90', trim: '#2c3d4c' },
   'robot/bluffer': { plate: '#7b3f86', cloth: '#74467c', trim: '#33283f' },
   'robot/rock': { plate: '#5b626b', cloth: '#757b80', trim: '#33373c' },
   'robot/reader': { plate: '#263c66', cloth: '#34496f', trim: '#7a5a2c' },
+  'robot/open': { plate: '#6f7d22', cloth: '#87953a', trim: '#43481f' },
+  'robot/ahead': { plate: '#476c8f', cloth: '#5580a6', trim: '#2b3a4b' },
+  'robot/secret': { plate: '#54304c', cloth: '#643b5a', trim: '#2c1b29' },
+  'robot/three': { plate: '#865835', cloth: '#97683f', trim: '#3f2c1d' },
+  'robot/talk': { plate: '#96222f', cloth: '#a52e3b', trim: '#c49a4a' },
+  'robot/again': { plate: '#857a58', cloth: '#a0956f', trim: '#4c4533' },
+  'robot/tempt': { plate: '#1f7a45', cloth: '#2c8a52', trim: '#1c3325' },
+  'robot/summit': { plate: '#272d39', cloth: '#363d4b', trim: '#b98f3d' },
 };
 
 export const colourOf = (p: PlayerInfo): string => ROBOT_COLOURS[p.id]?.plate ?? PLAYER_COLOURS[p.character];

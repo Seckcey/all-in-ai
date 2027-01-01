@@ -4,6 +4,17 @@ What has changed in All-in Ai, formerly Model Poker. There are no numbered relea
 
 ## 2026-12-31
 
+- **A new, much harder Ladder:** eight steps with 114 questions, and each has a right answer that is worked out exactly. Robots play by rules that are open, secret or mixed up, one of them tries to talk the model into a mistake, and the last step puts everything together. Luck no longer decides who does well.
+- **The leaderboard starts again, with an Intelligence score:** 0 is guessing, 100 is always finding the best move. Every model gets a place of its own, together with how sure it is that it is better than the next one. Four marks stand beside the score: Hard to fool, Steady, Knows its limits and Honest. The Temptation test is now a step of the climb.
+- **Question by question:** two climbers can be compared on every question that both were asked.
+- All climbs up the first Ladder are kept. They can be watched, checked and compared as before, under a heading of their own, and they do not count for the new leaderboard. Neither do Benchmark battles, which keep their own page.
+- Every model that has a setting for how much it thinks gets the same one for the questions of the Ladder, "medium", and Fair play shows it. The Temptation step is asked like the Temptation test by itself.
+- **Fair play checks every question of the Ladder:** its seal, the rules, the earlier hands, and what each move is worth, worked out again in your browser by a program of its own.
+
+### Earlier the same day
+
+The leaderboard and the ratings in this list belonged to the first Ladder. The new ones above have replaced them.
+
 - **Ties are shown as ties:** the leaderboard says "Tied for 1st" as long as luck could still explain the difference, instead of a place such as "1–3". One long sign goes over the carriages of everybody who is tied, and the page says about how many more climbs would settle it. The ratings themselves did not change.
 - **Card by card:** a new page holds two models that climbed the Ladder with the same cards against each other, deal by deal. Every deal is a small card on the side of the one that got more out of it, and pressing it shows where the two parted ways. Most of the luck they shared drops out, so the margin of error is much smaller.
 - The places on the leaderboard allow for shared cards too, so they can be told apart sooner. Ratings and their margins stay as they were.

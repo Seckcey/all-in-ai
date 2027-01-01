@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it, test } from 'node:test';
 import { cardName, fullDeck, isCard, rankLabel, RANK_NAMES, RANK_PLURALS, SUIT_GLYPHS, type Card } from '../shared/cards.ts';
 import { inspect, type Scene } from '../shared/inspect.ts';
+import { climbs } from '../shared/ladder.ts';
+import { leaderboard } from '../shared/marks.ts';
 import { replySchema, speechPrompt, speechSchema, systemPrompt, tableReport, type Situation } from '../shared/prompt.ts';
 import { LONGEST_LINE, LONGEST_SPEECH, type EventOf, type Exchange, type MatchDocument, type MatchEvent, type MatchSettings } from '../shared/protocol.ts';
 import { Referee, type Report } from '../shared/referee.ts';
@@ -9,7 +11,6 @@ import { objectIn, readReply } from '../shared/reply.ts';
 import { hex, sha256 } from '../shared/sha256.ts';
 import { checkTalk, keptBack, lineIn, namesCard, speechIn } from '../shared/talk.ts';
 import { benchmark } from '../server/match/benchmark.ts';
-import { counts } from '../server/match/leaderboard.ts';
 import { ModelUnavailable, PlayerFailure } from '../server/players/engine.ts';
 import { FakeEngine, FINAL, LINES, menuOf, open, reply, settings, tempDir, until } from './helpers.ts';
 
@@ -180,7 +181,7 @@ describe('a match with table talk', () => {
     const forRow = ({ summary: { settings: s }, events }: MatchDocument) => ({ ...s, events });
     const { rows } = benchmark([talk, silent].map(forRow));
     assert.deepEqual(rows.map((r) => [r.talk ?? false, r.matches]), [[false, 1], [true, 1]]);
-    assert.deepEqual([counts(silent.summary.settings), counts(talk.summary.settings)], [true, false]);
+    assert.deepEqual(leaderboard(climbs([silent.summary, talk.summary])).players, [], 'a battle never does, with or without it');
     assert.ok(of(silent.events, 'decision').every((e) => !('said' in e) && !('kept' in e)) && !silent.events.some((e) => e.type === 'speech'));
     assert.ok(!('talk' in silent.summary.tally.A));
   });

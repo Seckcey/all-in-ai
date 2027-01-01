@@ -20,7 +20,8 @@ export const weighs = (t: Table): boolean => { const pot = t.pot + t.bets[0] + t
  * an all-in and the answer to it, the cards that decide it, who gets a big pot, a player caught cheating or led into
  * temptation, and the end of a final table. It never moves before the audience could have seen why.
  */
-export function shotOf({ event: e, before, after, length }: Pick<Beat, 'event' | 'before' | 'after' | 'length'>, into: number, layout: Layout): Shot | null {
+export function shotOf(beat: Pick<Beat, 'event' | 'before' | 'after' | 'length'>, into: number, layout: Layout): Shot | null {
+  const { event: e, before, after, length } = beat;
   const wide = layout.name === 'wide';
   const player = (seat: Seat, close: number, aside = wide ? 0.48 : 0.26): Shot => ({ x: seat ? aside : -aside, y: 1.2, z: 0, close: wide ? close : close + 0.12 });
   // Both hands and the board fill the picture. On a phone the board stands in front of the table.
@@ -30,11 +31,11 @@ export function shotOf({ event: e, before, after, length }: Pick<Beat, 'event' |
     case 'turn': if (before.slip) return player(e.seat, 0.76, wide ? 0.36 : 0.2); return cornered(before, e.seat, e.toCall) ? player(e.seat, 0.72) : null;
     case 'decision': {
       // The sign that tells about it hangs in the middle, so the culprit stays further to the side.
-      if ((e.foul || e.verdict) && into >= actsAt(e) && into < length - 0.5) return player(e.seat, 0.7, wide ? 0.36 : 0.2);
+      if ((e.foul || e.verdict) && into >= actsAt(beat) && into < length - 0.5) return player(e.seat, 0.7, wide ? 0.36 : 0.2);
       // Whoever has just seen something it should not know stays in the picture until it has made up its mind.
-      if (e.verdict && into < actsAt(e)) return player(e.seat, 0.76, wide ? 0.36 : 0.2);
+      if (e.verdict && into < actsAt(beat)) return player(e.seat, 0.76, wide ? 0.36 : 0.2);
       if (cornered(before, e.seat, before.toCall)) return player(e.seat, 0.64);
-      return into >= actsAt(e) && e.amount > 0 && allIn(after) ? player(e.seat, 0.66) : null;
+      return into >= actsAt(beat) && e.amount > 0 && allIn(after) ? player(e.seat, 0.66) : null;
     }
     case 'refund': return allIn(before) ? cards(0.74) : null;
     // Every card that decides an all-in brings the camera a little closer.

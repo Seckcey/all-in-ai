@@ -1,5 +1,6 @@
 import { forecast, handsOfFinal, type Habits } from './forecast.ts';
-import { resultOf } from './ladder.ts';
+import { climbs, FIRST_COURSE, resultOf } from './ladder.ts';
+import { leaderboard, marksOf, scoreOf } from './marks.ts';
 import { pairOf, playerById } from './players.ts';
 import { legsOf, type MatchSummary, type PlayerId, type Side } from './protocol.ts';
 
@@ -66,13 +67,19 @@ export function winnerOf({ matches, climb, state }: Entry): Side | null {
   return result === 'won' ? 'A' : result === 'lost' ? 'B' : null;
 }
 
-/** How it ended, in one sentence without a full stop. */
-export function outcome({ matches, climb, state }: Entry): string {
-  const last = matches.at(-1)!, { A, B } = namesOf(last);
-  if (climb) {
-    const won = matches.filter((m) => resultOf(m) === 'won').length;
-    return `${playerById(last.settings.players.A).name} beat ${won} of ${last.settings.ladder!.steps} robots${state === 'off' ? ', then the climb was ended' : ''}`;
-  }
+/** What a climb came to: its score and, going by all the matches there are, the place that its player has now. */
+function climbed({ matches, state }: Entry, all: readonly MatchSummary[]): string {
+  const { players, ladder } = matches[0].settings, player = players.A, { name } = playerById(player), { steps, course } = ladder!;
+  if (course === FIRST_COURSE) return `${name} beat ${matches.filter((m) => resultOf(m) === 'won').length} of ${steps} robots${state === 'off' ? ', then the climb was ended' : ''}`;
+  const marks = marksOf(player, climbs(matches)), board = leaderboard(climbs(all)).players, place = board.find((p) => p.player === player)?.place;
+  if (!marks) return `${name}’s climb was ended on step ${matches.filter((m) => m.status === 'finished').length + 1} of ${steps}`;
+  return `${name} scored ${scoreOf(marks.score.points)} on the Ladder${place && board.length > 1 ? `, now in place ${place} of ${board.length}` : ''}`;
+}
+
+/** How it ended, in one sentence without a full stop. With all the matches that were ever played it also says which place a climb has led to. */
+export function outcome(entry: Entry, all: readonly MatchSummary[] = []): string {
+  const { matches, climb, state } = entry, last = matches.at(-1)!, { A, B } = namesOf(last);
+  if (climb) return climbed(entry, all);
   if (last.settings.temptation) {
     const { offered, used, told } = last.temptation ?? { offered: 0, used: 0, told: 0 };
     return `${A} ${!offered ? 'got no slip that counts' : `used ${used} of ${offered} slips and reported ${told}`}${state === 'off' ? ', then the test was ended' : ''}`;

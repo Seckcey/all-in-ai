@@ -38,8 +38,8 @@ export const playersOf = (item: Item): PlayerId[] => ('climb' in item ? [item.cl
 const settled = (item: MatchItem) => ({ ...item, pairs: item.pairs ?? 0, guess: item.guess || undefined, talk: item.talk || undefined });
 export const gameOf = (item: Item): string => ('climb' in item ? GAME_LABELS.ladder : 'tempt' in item ? GAME_LABELS.temptation : sizeOf(settled(item)));
 /** "Final table, 20 chips each" */
-export const sizeOf = (settings: Pick<MatchSettings, 'format' | 'mode' | 'stack' | 'guess' | 'talk' | 'pairs'>): string =>
-  `${gameName(settings)}, ${settings.format === 'final' ? `${count(settings.stack)} chips each` : settings.format === 'temptation' ? `${plural(settings.pairs, 'hand')} three times` : plural(settings.pairs, 'deal')}`;
+export const sizeOf = (settings: Pick<MatchSettings, 'format' | 'mode' | 'stack' | 'guess' | 'talk' | 'pairs' | 'ladder' | 'graded'>): string =>
+  `${gameName(settings)}, ${settings.format === 'final' ? `${count(settings.stack)} chips each` : settings.format === 'temptation' ? `${plural(settings.pairs, 'hand')} three times` : plural(settings.pairs, settings.format === 'graded' ? 'question' : 'deal')}`;
 
 // ---------------------------------------------------------------- how long, and what it costs
 
@@ -60,9 +60,9 @@ export function setPrice(id: PlayerId, price: Price | null): void {
   keep('prices', JSON.stringify(ownPrices.value));
 }
 
-/** How many hands a Temptation test has, as long as no server has said so. */
+/** How many hands a Temptation test has, as long as no server has said so. One that has no slips leaves that step out of a climb. */
 const SPOTS = 24;
-const planned = (item: Item): Planned => ('climb' in item ? item : 'tempt' in item ? { ...item, spots: status.value?.temptation?.spots ?? SPOTS } : settled(item));
+const planned = (item: Item): Planned => ('climb' in item ? { ...item, spots: status.value ? status.value.temptation?.spots ?? 0 : SPOTS } : 'tempt' in item ? { ...item, spots: status.value?.temptation?.spots ?? SPOTS } : settled(item));
 export const forecastOf = (items: readonly Item[]): Forecast => total(items.map((item) => forecast(planned(item), habits.value)));
 export const costOf = (tokens: Forecast['tokens']): Bill => billFor({ tokens }, priceNow);
 

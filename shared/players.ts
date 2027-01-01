@@ -1,4 +1,4 @@
-import { ROBOTS } from './ladder.ts';
+import { ROBOTS, STEPS } from './ladder.ts';
 import type { PlayerId, PlayerInfo, Provider, Side } from './protocol.ts';
 
 export const BASELINE_ID = 'baseline';
@@ -49,7 +49,7 @@ function hostedName(provider: HostedProvider, model: string): { name: string; de
 
 /** Who a player is, worked out from the id alone so old matches always read correctly. */
 export function playerById(id: PlayerId): PlayerInfo {
-  const house = PLAYERS.find((p) => p.id === id) ?? ROBOTS.find((p) => p.id === id);
+  const house = PLAYERS.find((p) => p.id === id) ?? ROBOTS.find((p) => p.id === id) ?? STEPS.find((p) => p.id === id);
   if (house) return house;
   const hosted = hostedModel(id);
   if (!hosted) throw new Error(`Unknown player ${id}`);

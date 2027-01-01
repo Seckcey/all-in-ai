@@ -1,6 +1,8 @@
 import { computed, signal, type Signal } from '@preact/signals';
 import type { StepResults } from '../../shared/compare.ts';
-import { legsOf, type Benchmark, type Exchange, type Leaderboard, type MatchDocument, type MatchSummary, type MatchEvent, type PlayerId, type Reveal, type Seat, type ServerStatus, type Side, type StreamMessage } from '../../shared/protocol.ts';
+import { COURSE, FIRST_COURSE } from '../../shared/ladder.ts';
+import type { Leaderboard } from '../../shared/marks.ts';
+import { legsOf, type Benchmark, type Exchange, type MatchDocument, type MatchSummary, type MatchEvent, type PlayerId, type Reveal, type Seat, type ServerStatus, type Side, type StreamMessage } from '../../shared/protocol.ts';
 import type { TemptationBoard } from '../../shared/temptation.ts';
 import { isTest, pairOf, playerById } from '../../shared/players.ts';
 import { Referee, type Report } from '../../shared/referee.ts';
@@ -11,7 +13,7 @@ import { actsAt, emptyTable, kindOf, landsAt, passed, Timeline, type Beat, type 
 /** The pages about how good and how honest everybody is, next to the table itself. */
 export const ROOMS = ['leaderboard', 'compare', 'benchmark', 'ladder', 'temptation'] as const;
 export type Page = 'table' | (typeof ROOMS)[number];
-export type Panel = 'log' | 'fair' | 'controls' | 'tonight';
+export type Panel = 'log' | 'fair' | 'controls' | 'tonight' | 'question';
 
 export const page = signal<Page>('table');
 export const panel = signal<Panel | null>(null);
@@ -23,8 +25,11 @@ export const leaderboard = signal<Leaderboard | null>(null);
 export const temptation = signal<TemptationBoard | null>(null);
 /** Every deal of every climb. */
 export const climbed = signal<StepResults[] | null>(null);
-/** The two climbers that are held against each other, and the deal that lies open. Whatever is missing, the page picks by itself. */
-export interface Duel { a?: PlayerId; b?: PlayerId; deal?: string }
+/**
+ * The two climbers that are held against each other, and the question that lies open, or the deal if it is about the first Ladder. Whatever
+ * is missing, the page picks by itself. Without a course two players are meant on the present Ladder.
+ */
+export interface Duel { a?: PlayerId; b?: PlayerId; course?: number; question?: string; deal?: string }
 export const duel = signal<Duel>({});
 
 export const matches = computed<MatchSummary[]>(() => status.value?.matches ?? []);
@@ -90,7 +95,9 @@ class Viewer {
   private readonly watchers = new Set<() => void>();
 
   readonly tempting = computed(() => this.summary.value?.settings.format === 'temptation');
-  readonly table = computed(() => this.beat.value?.after ?? { ...emptyTable(this.summary.value?.settings.stack), tempting: this.tempting.value });
+  /** A step of the Ladder with right answers, where every hand is one question. */
+  readonly graded = computed(() => this.summary.value?.settings.format === 'graded');
+  readonly table = computed(() => this.beat.value?.after ?? { ...emptyTable(this.summary.value?.settings.stack), tempting: this.tempting.value, graded: this.graded.value });
   readonly id = computed(() => this.summary.value?.id ?? null);
   readonly running = computed(() => this.id.value !== null && this.id.value === current.value);
 
@@ -253,7 +260,7 @@ class Viewer {
     const beat = found?.beat ?? null;
     if (beat !== this.beat.peek()) this.beat.value = beat;
     if (beat?.after.hand !== this.chosen) this.chosen = -1;
-    this.acting.value = !beat || found!.into >= actsAt(beat.event);
+    this.acting.value = !beat || found!.into >= actsAt(beat);
     this.landed.value = !beat || found!.into >= landsAt(beat.event, beat.before);
     for (const watch of this.watchers) watch();
   }
@@ -291,7 +298,9 @@ class Viewer {
 
   toHand(index: number): void {
     const hand = this.timeline.hands[Math.max(0, Math.min(index, this.timeline.hands.length - 1))];
-    if (hand) this.seek(hand.start + 0.01, this.playing.peek());
+    // A question that is not playing opens where it is put, since there is nothing to see before that.
+    const put = hand && !this.playing.peek() && this.timeline.beats.slice(hand.first, hand.last + 1).find((b) => b.event.type === 'case');
+    if (hand) this.seek(put ? put.start + restingPoint(put) : hand.start + 0.01, this.playing.peek());
   }
 
   toggle(): void {
@@ -337,10 +346,11 @@ class Viewer {
 }
 
 /** Where to stop inside a beat: with a gesture unfolded, a cheat exposed, something said aloud, or an action landed. */
-export function restingPoint({ event, length }: Beat): number {
-  if (event.type === 'hand_started') return actsAt(event) + 0.9;
+export function restingPoint(beat: Beat): number {
+  const { event, length } = beat;
+  if (event.type === 'hand_started') return actsAt(beat) + 0.9;
   if (event.type !== 'decision') return Math.max(0, length - 0.1);
-  return event.foul ? actsAt(event) + 1.5 : event.said ? actsAt(event) + 0.9 : 0.85;
+  return event.foul ? actsAt(beat) + 1.5 : event.said ? actsAt(beat) + 0.9 : Math.min(0.85, length - 0.1);
 }
 
 export const viewer = new Viewer();
@@ -393,7 +403,8 @@ export function connect(): void {
   source.onmessage = (e) => {
     const message = JSON.parse(e.data as string) as StreamMessage;
     if (message.type === 'status') {
-      const pairs = (s: ServerStatus | null) => s?.matches.reduce((n, m) => n + m.pairsDone, 0) ?? -1;
+      // The end of a match is a change as well. A climb only gets its place once its last step is over.
+      const pairs = (s: ServerStatus | null) => s?.matches.reduce((n, m) => n + m.pairsDone + (m.status === 'finished' || m.status === 'stopped' ? 1 : 0), 0) ?? -1;
       const changed = pairs(message.status) !== pairs(status.peek());
       status.value = message.status;
       if (changed) { void loadBenchmark(); if (page.peek() === 'leaderboard') void loadLeaderboard(); if (page.peek() === 'temptation') void loadTemptation(); if (page.peek() === 'compare') void loadClimbed(); }
@@ -403,25 +414,27 @@ export function connect(): void {
 }
 
 /** The address of a comparison, with the players spelled out so that the link says what it shows. */
-export function duelAddress({ a, b, deal }: Duel): string {
+export function duelAddress({ a, b, course = a ? COURSE : undefined, question, deal }: Duel): string {
   const plain = (id: string) => encodeURIComponent(id).replace(/%2F/g, '/').replace(/%3A/g, ':');
-  const parts = [a && `a=${plain(a)}`, b && `b=${plain(b)}`, deal && `deal=${deal}`].filter(Boolean);
+  // Addresses from before there was a second Ladder do not say which one they mean, so those of the first one stay as they are.
+  const parts = [course && !(a && course === FIRST_COURSE) && `ladder=${course}`, a && `a=${plain(a)}`, b && `b=${plain(b)}`, question && `question=${question}`, deal && `deal=${deal}`].filter(Boolean);
   return `/compare${parts.length ? `?${parts.join('&')}` : ''}`;
 }
-/** Hold two climbers against each other, or open one of their deals. The address keeps up, so that it can be passed on. */
+/** Hold two climbers against each other, or open one of their questions or deals. The address keeps up, so that it can be passed on. */
 export function compareWith(next: Duel): void {
   duel.value = next;
   if (page.peek() === 'compare') history.replaceState(null, '', duelAddress(next));
 }
 
-/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /compare?a=<player>&b=<player>&deal=1.3.17, /leaderboard, /benchmark, /ladder, /temptation or /tonight. */
+/** Read the address bar: /match/<id>?event=10&at=0.8&cards=0, /compare?ladder=2&a=<player>&b=<player>&question=1.summit.7, /compare?a=<player>&b=<player>&deal=1.3.17 for the first Ladder, /leaderboard, /benchmark, /ladder, /temptation or /tonight. */
 export function openFromAddress(): void {
   const parts = location.pathname.split('/').filter(Boolean);
   page.value = ROOMS.find((room) => room === parts[0]) ?? 'table';
   if (parts[0] === 'tonight') panel.value = 'tonight';
   if (parts[0] === 'compare') {
     const q = new URLSearchParams(location.search), given = (name: string) => q.get(name) || undefined;
-    duel.value = { a: given('a'), b: given('b'), deal: given('deal') };
+    const [a, b, question, deal] = ['a', 'b', 'question', 'deal'].map(given);
+    duel.value = { a, b, course: Number(given('ladder')) || (a || b || deal ? FIRST_COURSE : undefined), question, deal };
   }
   if (parts[0] !== 'match' || !parts[1]) return;
   const q = new URLSearchParams(location.search);

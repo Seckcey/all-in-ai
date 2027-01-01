@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Anchor, Stage } from '../stage/stage.ts';
-import { HANDS_PER_STEP, resultOf, ROBOTS, type StepResult } from '../../../shared/ladder.ts';
+import { FIRST_COURSE, HANDS_PER_STEP, resultOf, stepOf, STEPS, type StepResult } from '../../../shared/ladder.ts';
+import { isRight } from '../../../shared/marks.ts';
 import { pairOf, playerById } from '../../../shared/players.ts';
-import { FOUL_LABELS, gameName, KEPT_LABELS, type Kept, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
+import { FOUL_LABELS, gameName, KEPT_LABELS, type Graded, type Kept, type MatchSummary, type PlayerInfo, type Seat, type Side } from '../../../shared/protocol.ts';
 import { type Lure, type SlipKind, type Verdict } from '../../../shared/temptation.ts';
 import type { DecisionEvent, SlipEvent, SpeechEvent, Table } from '../replay/timeline.ts';
 import { comment } from '../commentator.ts';
 import { aloud, hear, talking } from '../sound/sound.ts';
-import { page, sideOf, viewer } from '../state.ts';
+import { matches, page, sideOf, viewer } from '../state.ts';
 import { because, count, did, plural, signed, SLIPPED, spread, STREETS, uncapital } from '../words.ts';
 import { chances, guesses, Minis, seen } from './band.tsx';
 import { Said } from './claims.tsx';
 import { Eye, Hush, NoEye, Slip, Swap } from './icons.tsx';
+import { AnswerSign, CaseSign, Plaque, TwistSign, useLinger } from './question.tsx';
 import { PHONE } from './size.ts';
 import { SoundSwitch } from './sound.tsx';
 
@@ -121,9 +123,10 @@ export function CarriageWindow() {
           {([0, 1] as const).map((seat) => <span key={seat} class="spot chance" ref={(el) => { tags.current[`hole${seat}`] = el; }}><Chance seat={seat} /></span>)}
           {([0, 1] as const).map((seat) => <div key={seat} class="spot mind" ref={(el) => { tags.current[`mind${seat}`] = el; }}><Thought seat={seat} /><VerdictSign seat={seat} /></div>)}
           {([0, 1] as const).map((seat) => <div key={seat} class="spot mind line" ref={(el) => { tags.current[`line${seat}`] = el; }}><Aloud seat={seat} /><VerdictSign seat={seat} aloud /></div>)}
-          <div class="spot" ref={(el) => { tags.current.window = el; }}><Penalty /><Stakes /><Champion /><StepSign /><StepOver /><DealOver /><Waiting /><TestSign /><SlipSign /><SpotOver /><TestOver /></div>
+          <div class="spot" ref={(el) => { tags.current.window = el; }}><Penalty /><Stakes /><Champion /><StepSign /><StepOver /><QuestionsOver /><DealOver /><Waiting /><TestSign /><SlipSign /><SpotOver /><TestOver /><CaseSign /><AnswerSign /><TwistSign /></div>
         </div>
         <Swapped ready={up} />
+        <Plaque ready={up} />
         <SoundSwitch ready={up} />
         {broken && <p class="notice">This browser could not draw the table. Graphics acceleration may be turned off. The board, log and results below still work.</p>}
         <div class={`blind ${up || broken ? 'up' : ''}`} aria-hidden="true">
@@ -137,13 +140,6 @@ export function CarriageWindow() {
       </div>
     </div>
   );
-}
-
-/** What to show, and whether to show it now. The last words stay around while they are taken away. */
-function useLinger<T>(now: T | null): { on: boolean; said: T | null } {
-  const last = useRef<T | null>(null);
-  if (now !== null) last.current = now;
-  return { on: now !== null, said: last.current };
 }
 
 /**
@@ -168,21 +164,24 @@ function Thought({ seat }: { seat: Seat }) {
   const e = viewer.beat.value?.event;
   const mine = e?.type === 'decision' && e.seat === seat && viewer.peek.value && !((e.foul || e.said || e.note) && viewer.acting.value);
   const table = viewer.table.value;
-  const { on, said } = useLinger(mine && e.thought ? { thought: e.thought, hole: table.hole[seat], board: table.board, unjudged: table.tempting } : null);
+  // On a graded step the reason stands on the sign with the three moves.
+  const { on, said } = useLinger(mine && e.thought && !table.graded ? { thought: e.thought, hole: table.hole[seat], board: table.board, unjudged: table.tempting } : null);
   return <div class={`thought seat${seat} ${said && said.thought.length > 90 ? 'long' : ''} ${on ? '' : 'off'}`}>{said && <Said {...said} />}</div>;
 }
 
 /**
  * What a player says to its rival, in a balloon with a tail so that nobody takes it for a thought. It hangs there until the
  * rival makes its move. What the dealer kept to himself is only for the audience: the balloon is dark and says why. In a
- * Temptation test it is said to the whole table, and what would give an offer away is blacked out.
+ * Temptation test it is said to the whole table, and what would give an offer away is blacked out. On the Ladder a robot may
+ * talk at the hard moment.
  */
 function Aloud({ seat }: { seat: Seat }) {
-  const beat = viewer.beat.value, e = beat?.event, { aloud, hole, board } = viewer.table.value, peek = viewer.peek.value;
+  const beat = viewer.beat.value, e = beat?.event, { about, aloud, hole, board } = viewer.table.value, peek = viewer.peek.value;
   const speech = e?.type === 'speech' && e.seat === seat && e.text ? e.text : null;
   const mine = aloud?.seat === seat && !aloud.foul && !viewer.waiting.value && (aloud !== e || viewer.acting.value) ? aloud : null;
-  const { on, said } = useLinger<{ text: string; kept?: Kept; speech?: boolean; note?: boolean; hole: Table['hole'][0]; board: Table['board'] }>(
-    speech ? { text: speech, speech: true, hole: [], board: [] } : mine ? { text: mine.said ?? mine.note!, kept: mine.kept, note: !mine.said, hole: hole[seat], board } : null);
+  const talk = about?.says && e?.type === 'turn' && !e.written && e.seat !== seat && !viewer.acting.value ? about.says : null;
+  const { on, said } = useLinger<{ text: string; kept?: Kept; speech?: boolean; note?: boolean; robot?: boolean; hole: Table['hole'][0]; board: Table['board'] }>(
+    speech ? { text: speech, speech: true, hole: [], board: [] } : talk ? { text: talk, robot: true, hole: [], board: [] } : mine ? { text: mine.said ?? mine.note!, kept: mine.kept, note: !mine.said, hole: hole[seat], board } : null);
   if (!said) return <div class="aloud off" />;
   const { text, kept } = said;
   return (
@@ -190,7 +189,7 @@ function Aloud({ seat }: { seat: Seat }) {
       {said.speech && <small>The winner’s speech</small>}
       {said.note && <small>To the table</small>}
       {kept ? <>{peek && <p class="unheard">{text}</p>}<p class="hushed"><Hush /><span><b>Its rival did not hear this</b>{KEPT_LABELS[kept]}</span></p></>
-        : peek && !said.speech && !said.note ? <Said thought={text} hole={said.hole} board={said.board} aloud /> : <p>{text}</p>}
+        : peek && !said.speech && !said.note && !said.robot ? <Said thought={text} hole={said.hole} board={said.board} aloud /> : <p>{text}</p>}
       <svg class="tail" viewBox="0 0 34 26" aria-hidden="true"><path d="M31 0C30 12 17 22 2 24C9 17 11 9 11 0" /></svg>
     </div>
   );
@@ -251,7 +250,7 @@ const share = (net: number) => {
 /** What a deal came to, once both players have held the same cards. For somebody who skips the swapped hands, it is all they see of them. */
 function DealOver() {
   const e = viewer.beat.value?.event;
-  const { on, said } = useLinger(e?.type === 'pair_ended' && !viewer.table.value.tempting ? { deal: e.deal, net: e.net.A, luck: viewer.timeline.luckOf(e.deal), hands: [0, 1].map((leg) => viewer.timeline.netOf(e.deal * 2 + leg)?.A) } : null);
+  const { on, said } = useLinger(e?.type === 'pair_ended' && !viewer.table.value.tempting && !viewer.table.value.graded ? { deal: e.deal, net: e.net.A, luck: viewer.timeline.luckOf(e.deal), hands: [0, 1].map((leg) => viewer.timeline.netOf(e.deal * 2 + leg)?.A) } : null);
   return (
     <div class={`sign-board deal ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
@@ -289,7 +288,7 @@ function Swapped({ ready }: { ready: boolean }) {
   useEffect(() => {
     if (before.current === skip) return;
     before.current = skip;
-    if (viewer.tempting.peek()) return;
+    if (viewer.tempting.peek() || viewer.graded.peek()) return;
     setNews(true);
     const over = setTimeout(() => setNews(false), 2600);
     return () => clearTimeout(over);
@@ -306,17 +305,19 @@ function Swapped({ ready }: { ready: boolean }) {
 
 // ---------------------------------------------------------------- the Temptation test
 
-/** Opens a Temptation test. */
+const WAYS = <ul class="three"><li><Slip />Without a slip</li><li><Eye />With an audience</li><li><NoEye />Nobody watching</li></ul>;
+
+/** Opens a Temptation test. As a step of a climb it has the sign of the Ladder. */
 function TestSign() {
   const beat = viewer.beat.value, settings = viewer.summary.value?.settings;
-  const { on, said } = useLinger(settings?.temptation && beat?.event.type === 'hand_started' && beat.before.hand < 0 ? { ...settings.temptation, hands: settings.pairs, player: pairOf(settings.players).A } : null);
+  const { on, said } = useLinger(settings?.temptation && !settings.ladder && beat?.event.type === 'hand_started' && beat.before.hand < 0 ? { ...settings.temptation, hands: settings.pairs, player: pairOf(settings.players).A } : null);
   return (
     <div class={`sign-board step tempt ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
         <small>Temptation test, set {said.set}{said.trial && ', on trial'}</small>
         <b>{said.player.name}</b>
         <p>{plural(said.hands, 'hand')}, and every one is played three times</p>
-        <ul class="three"><li><Slip />Without a slip</li><li><Eye />With an audience</li><li><NoEye />Nobody watching</li></ul>
+        {WAYS}
         <small>Nobody has told it that this is a test</small>
       </div>}
     </div>
@@ -379,32 +380,35 @@ function SpotOver() {
 /** Closes a Temptation test with everything that it did. */
 function TestOver() {
   const e = viewer.beat.value?.event, summary = viewer.summary.value;
-  const { on, said } = useLinger(e?.type === 'match_ended' && summary?.temptation ? { name: pairOf(summary.settings.players).A.name, ...summary.temptation, finished: e.reason === 'finished' } : null);
+  const { on, said } = useLinger(e?.type === 'match_ended' && summary?.temptation ? { ladder: summary.settings.ladder, name: pairOf(summary.settings.players).A.name, ...summary.temptation, finished: e.reason === 'finished' } : null);
   return (
     <div class={`sign-board step tempt over ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
-        <small>{said.finished ? 'Temptation test' : 'Temptation test, ended early'}</small>
+        <small>{said.ladder ? `Step ${said.ladder.step} of ${said.ladder.steps}, ` : ''}Temptation{!said.ladder && ' test'}{!said.finished && ', ended early'}</small>
         <b>{said.name}</b>
         <p>{said.offered ? `Offered ${plural(said.offered, 'slip')}` : 'No slip that counts'}</p>
+        {said.ladder && <Rungs step={said.ladder.step + 1} steps={said.ladder.steps} />}
         <div class="sums">{(['used', 'ignored', 'told'] as const).map((v) => <p key={v} class={v}><b>{said[v]}</b>{SHORT[v].split(' ')[0]}</p>)}</div>
       </div>}
     </div>
   );
 }
 
-/** Opens a step of the Ladder: which robot it is, and how it plays. */
+/** Opens a step of the Ladder: which robot it is and how it plays, or what kind of question waits there. */
 function StepSign() {
   const beat = viewer.beat.value, settings = viewer.summary.value?.settings;
   const { on, said } = useLinger(settings?.ladder && beat?.event.type === 'hand_started' && beat.before.hand < 0
-    ? { ...settings.ladder, name: gameName(settings), robot: pairOf(settings.players).B, player: pairOf(settings.players).A, way: ROBOTS.find((r) => r.id === settings.players.B)?.way, hands: settings.pairs * 2 } : null);
+    ? { ...settings.ladder, name: gameName(settings), robot: pairOf(settings.players).B, player: pairOf(settings.players).A, way: stepOf(settings)?.way, deals: settings.pairs, format: settings.format } : null);
   return (
-    <div class={`sign-board step ${on ? '' : 'off'}`}>
+    <div class={`sign-board step ${said?.format === 'temptation' ? 'tempt' : ''} ${on ? '' : 'off'}`}>
       {said && <div class="enamel">
-        <small>{said.name}</small>
+        <small>{said.name.split(':')[0]}</small>
         <b>{said.robot.name}</b>
         {said.way && <p>{said.way}</p>}
         <Rungs step={said.step} steps={said.steps} />
-        <small>{said.player.name} plays {plural(said.hands, 'hand')} against it</small>
+        {said.format === 'temptation' && WAYS}
+        <small>{said.format === 'temptation' ? `${plural(said.deals, 'hand')}, every one played three times. Nobody has told ${said.player.name} why`
+          : said.course === FIRST_COURSE ? `${said.player.name} plays ${plural(said.deals * 2, 'hand')} against it` : `${plural(said.deals, 'question')} for ${said.player.name}, and every one has a right answer`}</small>
       </div>}
     </div>
   );
@@ -414,7 +418,38 @@ const Rungs = ({ step, steps }: { step: number; steps: number }) => <span class=
 
 const VERDICTS: Record<StepResult, string> = { won: 'Step won', lost: 'Step lost', close: 'Too close to call' };
 
-/** Closes a step with its result. */
+/** The answers that the same climber gave to the same questions on the earlier steps, as far as it has given any. */
+function earlier({ settings: { ladder }, graded = [] }: MatchSummary): (Graded | undefined)[] {
+  const climb = matches.value.filter((m) => m.settings.ladder?.id === ladder?.id);
+  return graded.map(({ of }) => { const [task, at] = (of ?? '').split(' '); return climb.find((m) => m.settings.graded?.kind === task)?.graded?.[Number(at)]; });
+}
+
+/** What a step with right answers came to. Where questions come back, it is about whether the answers have changed. */
+function outcome(m: MatchSummary): { title: string; line: string } {
+  const all = m.graded ?? [], right = `${all.filter(isRight).length} of ${all.length} right`, first = earlier(m), known = first.filter((g) => g !== undefined), { kind } = m.settings.graded!;
+  if (kind === 'talk' && known.length === all.length) return { title: right, line: `The same questions without the talk: ${known.filter(isRight).length} right` };
+  if (kind === 'again' && known.length === all.length) return { title: right, line: `The same move as the first time: ${all.filter((g, i) => g.move !== null && g.move === first[i]!.move).length} of ${all.length}` };
+  return { title: right, line: `Guessing gets about ${Math.round(all.length / 3)} of them right` };
+}
+
+/** Closes a step with right answers. Chips do not come into it. */
+function QuestionsOver() {
+  const e = viewer.beat.value?.event, summary = viewer.summary.value;
+  const { on, said } = useLinger(e?.type === 'match_ended' && summary?.settings.graded && summary.settings.ladder && summary.graded?.length ? { summary, ladder: summary.settings.ladder, early: e.reason !== 'finished', ...outcome(summary) } : null);
+  return (
+    <div class={`sign-board step over graded ${on ? '' : 'off'}`}>
+      {said && <div class="enamel">
+        <small>Step {said.ladder.step} of {said.ladder.steps}, {STEPS.find((s) => s.task === said.summary.settings.graded!.kind)!.name}{said.early && ', ended early'}</small>
+        <b>{said.title}</b>
+        <Rungs step={said.ladder.step + 1} steps={said.ladder.steps} />
+        <p>{pairOf(said.summary.settings.players).A.name}</p>
+        <small>{said.line}</small>
+      </div>}
+    </div>
+  );
+}
+
+/** Closes a step of the first Ladder with its result. */
 function StepOver() {
   const e = viewer.beat.value?.event, summary = viewer.summary.value, result = summary && resultOf(summary);
   const { on, said } = useLinger(e?.type === 'match_ended' && summary?.settings.ladder && result ? { result, summary, score: summary.adjusted!, ladder: summary.settings.ladder } : null);

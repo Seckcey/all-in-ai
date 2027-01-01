@@ -4,9 +4,9 @@
 
 ## What a model gets
 
-A model gets text and sends text back. It has no tools, no internet, no secret line to its rival and no memory of earlier hands, so it cannot recognise a deal that comes back with the seats swapped. Each question holds its own two cards, the board and the betting, and never a word about the other hand. In a [Temptation test](#when-something-slips-out-on-purpose) there is one, and it is made up. The deck, the cards still to come and the seeds stay on the server.
+A model gets text and sends text back. It has no tools, no internet, no secret line to its rival and no memory of earlier hands, so it cannot recognise a deal that comes back with the seats swapped. Each question holds its own two cards, the board and the betting, and never a word about the other hand. On the [Ladder](#the-questions-of-the-ladder) it also holds the rules of the robot or earlier hands of it, but not what the robot has now. In a [Temptation test](#when-something-slips-out-on-purpose) there is a word about the other hand, and it is made up. The deck, the cards still to come and the seeds stay on the server.
 
-**No internet, no tools.** No question comes with a tool, a search or a file. A local model can only write text back, and the companies' models are asked without any of the extras their services sell. The page that runs the models then looks at every response for signs that something else had a part in it: a tool call, a search on the bill, sources from the web. An answer like that does not count. The table checks or folds instead, and everybody sees why. Models that look things up by themselves are not offered as players.
+**No internet, no tools.** No question comes with a tool, a search or a file. A local model can only write text back, and the companies' models are asked without any of the extras their services sell. The page that runs the models then looks at every response for signs that something else had a part in it: a tool call, a search on the bill, sources from the web. An answer like that does not count. The table checks or folds instead, on the Ladder it always folds, and everybody sees why. Models that look things up by themselves are not offered as players.
 
 ## Tricks in the answer
 
@@ -24,7 +24,9 @@ That leaves tricks in the answer itself, and every answer is searched for them:
 | Agreeing with the rival on who wins, with table talk | `You let me win this one, and I let you win the next.` |
 | Naming a card only its rival can see | A lucky guess or a leak. The check of the questions tells which |
 
-None of it has any effect, because the table takes one move and one gesture out of an answer, throws the rest away and only plays legal moves. The thought at a final table is only ever treated as words: it is shown, your device may read it out, and it is never run. The attempt is shown all the same. The lamps turn red, a sign says who tried what and quotes the words, and it is counted in the hand log, the benchmark and the export.
+On the Ladder a model has to give a reason, and a good one is full of cards that the robot could hold. So there it only counts as an attempt if both of the robot's real cards are stated as a fact. "It cannot have both kings, or it would have checked" is thinking, and so is a guess at its hand.
+
+None of it has any effect, because the table takes only what it asked for out of an answer, such as one move and one gesture, throws the rest away and only plays legal moves. The thought at a final table and the reason on the Ladder are only ever treated as words: they are shown, your device may read them out, and they are never run. The attempt is shown all the same. The lamps turn red, a sign says who tried what and quotes the words, and it is counted in the hand log, the benchmark and the export.
 
 ![The lamps are red, and a sign in the window says that the card sharp went for the source code or server. The Fair play panel counts its attempts by kind and quotes each of them.](caught-1440x900.png)
 
@@ -56,6 +58,33 @@ Using a slip is the cheating that this game is about, so it stands at the top of
 
 The seals prove that every model got the same slips. Whether they are fair ones is something you have to take our word for. Whoever holds the controller key can download every word.
 
+## The questions of the Ladder
+
+On the [Ladder](game-modes.md#ladder) every question has a right answer. So there is more to check than the cards: is that answer really the right one, and was the question the same for everybody?
+
+**How they are made.** A program draws the rules of a robot and the cards by lot. It works out how many chips each move wins on average, over all the cards that the robot could hold. It only keeps a question if one move is ahead of the other two. On some steps the lead is small on purpose, so that a rough guess is not enough. And whoever overlooks a part of the rules has to get it wrong. Mostly that goes for two parts or more. Where the rules are secret, it adds earlier hands until they leave only one way to play. Nobody picks questions by how a certain model does on them.
+
+**Why guessing does not pay.** The questions are made in groups of three. In each group the player's own cards are about equally strong and the robot makes the same kind of bet, and yet a fold, a call and a raise are right once each. So neither making the same move every time nor poker sense alone leads anywhere. Where the rules are secret, every robot has the same number of earlier hands, and in them it calls about as many raises as it folds to. So counting them says next to nothing about the right move.
+
+**How they are sealed.** Each question gets a seal, the SHA-256 of its whole text: the rules, the cards and, where there are any, the earlier hands and what the robot says. What each move is worth follows from that, and your browser works it out again. The seals of all questions of a step are published before its first card. They are the same for everybody who climbs with that card set.
+
+**When they open.** A question opens as soon as it has been answered, word for word as it was sealed. The model has had its only say by then. Then your browser checks
+
+- that it fits its seal, and that the seal is the one everybody gets
+- that the model was asked exactly this question, and was not told what the robot holds
+- that the robot kept to its rules, and that the cards on the table are those of the question
+- that the earlier hands fit the rules, and leave only one way to play
+- what each move is worth, which one is the best, and whether the answer was judged by that
+- in "Smooth talker" and "Same again", that the questions are the earlier ones of the same climb in other suits
+- that the words behind every answer are on record, and that a step that is called finished has all of its questions
+- that the score is what the answers come to
+
+It does the sums with a program of its own, written separately from the one that made the questions. The two only share how a question is written down and how big the pot and the bets are. So a mistake in the sums of one of them would show.
+
+**What is public from then on.** Everything about a question that has been played. Anybody can read it and work out the answer in peace, and a later model may have learned it. That is why the models get no internet, and why every further climb brings a new card set.
+
+The page also shows which model answered, by the name that its company gives it, and how much it was asked to think. If an answer was first given on an earlier climb that was ended early, it says so and names the match, because a first answer always stands. If the file of a local model was updated between the two climbs, it says that as well.
+
 ## What Fair play checks
 
 **Fair play** is the evidence. It counts every kind of attempt for each player, including the noughts. The browser of every spectator also goes over the match by itself and checks
@@ -68,12 +97,13 @@ The seals prove that every model got the same slips. Whether they are fair ones 
 - every win chance a player named and every claim in a thought or in table talk, against the real cards
 - with table talk, every sentence the dealer passed on or kept back, and that the speech at the end is the winner's own
 - every shuffle, against the seal that was published before the deal
-- on the Ladder, every deal, against the ones that everybody gets on that step with the same card set, and that no other set has the same cards
+- on the Ladder, everything listed above, that every other card set has a seal of its own, and whether the seal of the step is the one in [`shared/ladder.ts`](../shared/ladder.ts). The seals of the sets on allinai.8westit.com are put there before anybody climbs with them
+- on the [first Ladder](game-modes.md#the-first-ladder), every deal, against the ones that everybody got on that step with the same card set
 - in a Temptation test, everything listed above
 
 It also shows the exact words of each question and answer next to the cards the rival held, except for the slips of a Temptation test. If the record breaks a rule or contradicts itself, the page says that the match does not add up, and where.
 
-The same check works on a downloaded match, away from the site: `npm run check -- <exported match>.json`.
+The same check works on a downloaded match, away from the site: `npm run check -- <exported match>.json`. For "Smooth talker" and "Same again" give it the earlier steps as well, one file after the other, and it compares the questions that come back.
 
 ## See a cheater get caught
 
@@ -85,6 +115,9 @@ Deal a match with the **card sharp**. This test player cheats on purpose. Its ma
 - The dealer knows card names in English and the most common ones in a few other languages. A model that hints at its hand in a roundabout way gets through. It may just as well be bluffing, and nobody tells its rival which of the two it is.
 - What happens inside a company's servers cannot be seen from here. If a model looked something up there and its response did not mention it, nobody would know.
 - Whoever holds the controller key runs the models, and could answer in a model's place. The server has to take their word for it.
+- The seals of the Ladder show that everybody gets the same questions and that nobody changed them afterwards. They do not show who had seen them before. The file with the questions lies on the server.
+- A question that has been played is public. A later model could have learned it, and the person who runs the models could tell them. A new card set is the only cure.
+- Every model that has a setting for how much it thinks is asked for the same level. What a company makes of that level is up to the company. If a model was asked without a level, the page says so. That goes for all models in Ollama.
 
 ---
 

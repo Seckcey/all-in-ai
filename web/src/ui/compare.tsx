@@ -1,58 +1,77 @@
-import { signal } from '@preact/signals';
-import { useEffect, useMemo, useRef } from 'preact/hooks';
-import type { Card } from '../../../shared/cards.ts';
+import { useEffect, useMemo } from 'preact/hooks';
 import { chipsApart, climbersIn, compare, dealsIn, DEALS_FOR_GAP, isSame, leaderIn, type Comparison, type SharedDeal, type StepResults } from '../../../shared/compare.ts';
-import { ROBOTS } from '../../../shared/ladder.ts';
-import { playerById } from '../../../shared/players.ts';
-import type { MatchDocument, PlayerId } from '../../../shared/protocol.ts';
-import { mean } from '../../../shared/rating.ts';
-import { colourOf, coloursOf } from '../art/palette.ts';
-import { controller } from '../control.ts';
+import { climbs, COURSE, FIRST_COURSE, ROBOTS } from '../../../shared/ladder.ts';
+import { complete, leaderboard } from '../../../shared/marks.ts';
+import { isTest } from '../../../shared/players.ts';
+import type { PlayerId } from '../../../shared/protocol.ts';
+import { isRobot, mean } from '../../../shared/rating.ts';
+import { colourOf } from '../art/palette.ts';
 import { handsOf, sameHand, together, type Played, type Step } from '../replay/fork.ts';
-import { climbed, compareWith, duel, go, loadClimbed, matches } from '../state.ts';
-import { cardText, count, did, plural, signed, STREETS, uncapital, why } from '../words.ts';
-import { setUp } from './deal.tsx';
-import { Left, Mountain, Play, Right } from './icons.tsx';
+import { climbed, compareWith, duel, loadClimbed, matches, status } from '../state.ts';
+import { count, did, plural, signed, STREETS, uncapital, why } from '../words.ts';
+import { Answers } from './answers.tsx';
+import { Cards, choose, Everybody, Nobody, Racers, racersOf, useRecords, Watch, type Standing } from './climbers.tsx';
+import { Left, Right } from './icons.tsx';
 import { Tabs } from './ladder.tsx';
 import { Race, type Racer } from './race.tsx';
 
+/** Two climbers held against each other: question by question on the present Ladder, and deal by deal on the first one. */
 export function ComparePage() {
-  useEffect(() => { void loadClimbed(); }, []);
-  const steps = climbed.value, field = useMemo(() => (steps ? fieldOf(steps) : null), [steps]);
-  const chosen = field && choose(field, duel.value), found = chosen && field.between(...chosen);
-  const racers = chosen && racersOf(...chosen), set = found ? Math.max(1, ...dealsIn(found).map((d) => d.set)) : 1;
+  const all = matches.value, { course, a, b } = duel.value;
+  const { ladder, now, before } = useMemo(() => {
+    const ladder = climbs(all), present = ladder.filter((c) => complete(c));
+    const first = ladder.filter((c) => c.course === FIRST_COURSE && !isRobot(c.player) && c.steps.some((m) => m && m.pairsDone && !isTest(m.settings.players)));
+    return { ladder: present, now: leaderboard(present).players.map((p) => p.player), before: new Set(first.map((c) => c.player)).size };
+  }, [all]);
+  // An address that names nobody opens the present Ladder as soon as there are two to compare, and until then the first one, if there is something to see.
+  const first = status.value ? before > 0 && (course === FIRST_COURSE || (course === undefined && now.length < 2 && before > 1)) : course === FIRST_COURSE;
+  // Whoever has climbed both keeps their place when the visitor goes from one to the other.
+  const to = (next: number) => () => { compareWith({ a, b, course: next }); };
   return (
     <main class="station">
-      <Tabs says="Two AIs with the very same cards: where did they part ways, and who got more out of it?" />
-      <section class="poster duel" aria-label="Card by card" style={racers ? { '--a': racers[0].colour, '--b': racers[1].colour } : undefined}>
-        <Race racers={racers} found={found} set={set} />
-        {field && !chosen && <Nobody climbers={field.players.length} />}
-        {field && chosen && racers && found && <>
-          <Racers field={field} racers={racers} found={found} />
-          {found.gap || dealsIn(found).length ? <><Rows racers={racers} found={found} /><Open racers={racers} found={found} /></>
-            : <p class="apart">These two have no deals in common yet. As soon as both have played the same cards on one step of the Ladder, they show up here.</p>}
-          {field.players.length > 2 && <Everybody field={field} racers={racers} />}
-          <footer>
-            <p>Big blinds per 100 hands, with lucky cards taken out. ± is the margin of error: with 95% confidence the true difference is no further off than that. As long as it is wider than the lead, luck could still explain who is ahead.</p>
-            {controller.value.state === 'open' && <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />New climb</button>}
-          </footer>
-        </>}
-      </section>
-      <section class="rules">
-        <h2>How the comparison works</h2>
-        <p>Everybody climbs the Ladder with the same cards, climb for climb. And in the same spot a robot always does the same, whoever it plays. So when two AIs get one deal, everything is alike until one of the two makes another move. From there on, every difference is their own doing.</p>
-        <p>A rating has to allow for the cards: maybe one of the two just had the better evening. Here both had the same evening, so most of that luck drops out and the ± gets smaller. How much smaller depends on how alike they play. In practice games of seven made-up players with the same cards, 94% to 99% of these margins were right.</p>
-        <p>Every robot counts for the same share, from {DEALS_FOR_GAP} common deals on. After whole climbs the lead is the difference between the two ratings, and the places on the leaderboard go by this comparison as well. The Benchmark battles do not come in here, because there the two play each other. One big deal can still decide a lot, so more climbs help.</p>
-      </section>
+      <Tabs says={first ? 'Two AIs with the very same cards: where did they part ways, and who got more out of it?' : 'Two AIs, the very same questions: which ones did only one of them get right?'} />
+      {(before > 1 || first) && <div class="ladders"><div role="group" aria-label="Which Ladder">
+        <button type="button" aria-pressed={!first} onClick={to(COURSE)}>The Ladder<span>, question by question</span></button>
+        <button type="button" aria-pressed={first} onClick={to(FIRST_COURSE)}>The first Ladder<span>, card by card</span></button>
+      </div></div>}
+      {first ? <FirstLadder /> : <Answers climbs={ladder} players={now} ready={status.value !== null} />}
     </main>
   );
 }
 
-// ---------------------------------------------------------------- who against whom
+// ---------------------------------------------------------------- the first Ladder
+
+function FirstLadder() {
+  useEffect(() => { void loadClimbed(); }, []);
+  const steps = climbed.value, field = useMemo(() => (steps ? fieldOf(steps) : null), [steps]);
+  const chosen = field && choose(field.players, duel.value, (p, q) => field.between(p, q).over), found = chosen && field.between(...chosen);
+  const racers = chosen && racersOf(...chosen), set = found ? Math.max(1, ...dealsIn(found).map((d) => d.set)) : 1, pick = (a: PlayerId, b: PlayerId) => compareWith({ a, b, course: FIRST_COURSE });
+  return <>
+    <section class="poster duel" aria-label="Card by card" style={racers ? { '--a': racers[0].colour, '--b': racers[1].colour } : undefined}>
+      <Race racers={racers} found={found} set={set} />
+      {field && !chosen && <Nobody title="One train is still missing">Only one AI has climbed the first Ladder, so there is nobody to compare it with. On the present one there are new questions, with a right answer to each.</Nobody>}
+      {field && racers && found && <>
+        <Racers players={field.players} racers={racers} pick={pick}><Reaches {...found} /></Racers>
+        {found.gap || dealsIn(found).length ? <><Rows racers={racers} found={found} /><Open racers={racers} found={found} /></>
+          : <p class="apart">These two have no deals in common. They never played the same cards on a step of the first Ladder.</p>}
+        {field.players.length > 2 && <Everybody players={field.players} racers={racers} between={(p, q) => farApart(field.between(p, q))} pick={pick} says="How far the player on the left is ahead of the one at the top. Press a field to open the comparison." />}
+        <footer>
+          <p>Big blinds per 100 hands, with lucky cards taken out. ± is the margin of error: with 95% confidence the true difference is no further off than that. As long as it is wider than the lead, luck could still explain who is ahead.</p>
+        </footer>
+      </>}
+    </section>
+    <section class="rules">
+      <h2>How this comparison works</h2>
+      <p>On the first Ladder everybody played whole hands against six robots, with the same cards, climb for climb. And in the same spot a robot always does the same, whoever it plays. So when two AIs get one deal, everything is alike until one of the two makes another move. From there on, every difference is their own doing.</p>
+      <p>What somebody wins depends on the cards: maybe one of the two just had the better evening. Here both had the same evening, so most of that luck drops out and the ± gets smaller. How much smaller depends on how alike they play. In practice games of seven made-up players with the same cards, 94% to 99% of these margins were right.</p>
+      <p>Every robot counts for the same share, from {DEALS_FOR_GAP} common deals on. One big deal can still decide a lot, and strong models could hardly be told apart in this way. So nobody climbs the first Ladder any more, and it does not count for the leaderboard. Its climbs can still be watched and compared.</p>
+    </section>
+  </>;
+}
 
 interface Field { players: PlayerId[]; between: (a: PlayerId, b: PlayerId) => Comparison }
 
-/** Everybody who has climbed, the best first, and any two of them held against each other. */
+/** Everybody who climbed it, the best first, and any two of them held against each other. */
 function fieldOf(steps: readonly StepResults[]): Field {
   const known = new Map<string, Comparison>();
   const between = (a: PlayerId, b: PlayerId) => {
@@ -68,56 +87,20 @@ function fieldOf(steps: readonly StepResults[]): Field {
   return { players: [...form.keys()].sort((p, q) => form.get(q)!.over - form.get(p)!.over || form.get(q)!.worth - form.get(p)!.worth), between };
 }
 
-/** Whoever the visitor asked for. Otherwise the best two of those who can be compared over the most robots. */
-function choose({ players, between }: Field, { a, b }: { a?: PlayerId; b?: PlayerId }): [PlayerId, PlayerId] | null {
-  const there = (id?: PlayerId): id is PlayerId => id !== undefined && players.includes(id);
-  if (there(a) && there(b) && a !== b) return [a, b];
-  const pairs = players.flatMap((p, i) => players.slice(i + 1).map((q): [PlayerId, PlayerId] => [p, q])).filter((pair) => !there(a) || pair.includes(a)).map((pair): [PlayerId, PlayerId] => (pair[1] === a ? [pair[1], pair[0]] : pair));
-  return pairs.reduce<[PlayerId, PlayerId] | null>((best, pair) => (!best || between(...pair).over > between(...best).over ? pair : best), null);
-}
-
-function racersOf(a: PlayerId, b: PlayerId): [Racer, Racer] {
-  const [p, q] = [a, b].map(playerById), colours = coloursOf(p, q), alike = p.name === q.name;
-  return [p, q].map((x, i) => ({ id: x.id, name: alike ? `${x.name} ${x.detail}` : x.name, detail: alike ? '' : x.detail, portrait: `/portraits/${x.character}.webp`, colour: colours[i] })) as [Racer, Racer];
-}
-
 const chips = (n: number) => plural(Math.round(Math.abs(n)), 'chip').replace(/^\d+/, (d) => count(Number(d)));
 
-function Racers({ field, racers, found }: { field: Field; racers: [Racer, Racer]; found: Comparison }) {
-  const { gap, apart } = found;
-  return (
-    <div class="racers">
-      {racers.map((r, i) => (
-        <label key={i} class={`racer ${i ? 'b' : 'a'}`}>
-          <img src={r.portrait} alt="" width="58" height="58" />
-          <span><b>{r.name}</b><small>{r.detail}</small></span>
-          {field.players.length > 2 && <>
-            <span class="other">Change</span>
-            <select aria-label={i ? 'Second player' : 'First player'} value={r.id} onChange={(e) => {
-              const id = e.currentTarget.value, rest = racers[i ? 0 : 1].id, other = id === rest ? r.id : rest;
-              compareWith(i ? { a: other, b: id } : { a: id, b: other });
-            }}>
-              {field.players.map((id) => { const p = playerById(id); return <option key={id} value={id}>{p.name} {p.detail}</option>; })}
-            </select>
-          </>}
-        </label>
-      ))}
-      {gap && apart !== null && <dl class="reaches">
-        <div><dt><i class="lit" />Margin with the same cards</dt><dd>±{count(Math.round(gap.margin))}</dd></div>
-        <div><dt><i class="dim" />With cards of their own it would be</dt><dd>±{count(Math.round(apart))}</dd></div>
-        <p>in big blinds per 100 hands</p>
-      </dl>}
-    </div>
-  );
-}
+const Reaches = ({ gap, apart }: Comparison) => (!gap || apart === null ? null : (
+  <dl class="reaches">
+    <div><dt><i class="lit" />Margin with the same cards</dt><dd>±{count(Math.round(gap.margin))}</dd></div>
+    <div><dt><i class="dim" />With cards of their own it would be</dt><dd>±{count(Math.round(apart))}</dd></div>
+    <p>in big blinds per 100 hands</p>
+  </dl>
+));
 
-function Nobody({ climbers }: { climbers: number }) {
-  return (
-    <div class="nobody">
-      <p><b>{climbers ? 'One train is still missing' : 'Both tracks are empty'}</b>{climbers ? 'Only one AI has climbed the Ladder so far. As soon as a second one has played the same cards, the two can be compared.' : 'As soon as two AIs have climbed the Ladder with the same cards, they can be compared here, deal by deal.'}</p>
-      <button type="button" class="watch" onClick={() => setUp('ladder')}><Mountain />Start a climb</button>
-    </div>
-  );
+function farApart({ gap, over }: Comparison): Standing {
+  if (!gap) return { tone: 'none', title: '–', lines: ['Too early'] };
+  const leader = leaderIn(gap), what = leader === null ? ['close', 'Close'] as const : leader ? ['behind', 'Behind'] as const : ['ahead', 'Ahead'] as const;
+  return { tone: what[0], title: signed(gap.lead), lines: [`${what[1]} ±${count(Math.round(gap.margin))}`, ...(over < ROBOTS.length ? [`over ${plural(over, 'robot')}`] : [])] };
 }
 
 // ---------------------------------------------------------------- every deal
@@ -140,7 +123,7 @@ function Rows({ racers, found }: { racers: [Racer, Racer]; found: Comparison }) 
   const all = dealsIn(found), open = shownIn(found), sum = sorted(all), several = new Set(all.map((d) => d.set)).size > 1;
   const card = (d: SharedDeal, i: 0 | 1) => {
     const [x, y] = d.nets.map((n) => signed(n * 4)), tip = `Deal ${d.deal + 1}${several ? `, card set ${d.set}` : ''}: ${racers[0].name} ${x}, ${racers[1].name} ${y}`;
-    return <button key={keyOf(d)} type="button" class={`gain ${i ? 'b' : 'a'} d${depth(d)}`} aria-pressed={d === open} aria-label={tip} data-tip={tip} onClick={() => { compareWith({ a: racers[0].id, b: racers[1].id, deal: keyOf(d) }); }}>{Math.max(1, Math.round(Math.abs(chipsApart(d))))}</button>;
+    return <button key={keyOf(d)} type="button" class={`gain ${i ? 'b' : 'a'} d${depth(d)}`} aria-pressed={d === open} aria-label={tip} data-tip={tip} onClick={() => { compareWith({ a: racers[0].id, b: racers[1].id, course: FIRST_COURSE, deal: keyOf(d) }); }}>{Math.max(1, Math.round(Math.abs(chipsApart(d))))}</button>;
   };
   return (
     <div class="alldeals">
@@ -172,28 +155,13 @@ function Rows({ racers, found }: { racers: [Racer, Racer]; found: Comparison }) 
 
 // ---------------------------------------------------------------- one deal, laid open
 
-/** The matches that were opened to look at a deal. The record of a match only ever grows, so one with more deals takes the place of an older one. */
-const records = signal<ReadonlyMap<string, { done: number; doc: MatchDocument | null }>>(new Map());
-async function fetchRecord(id: string, done: number): Promise<void> {
-  if ((records.peek().get(id)?.done ?? -1) >= done) return;
-  const put = (doc: MatchDocument | null, at = done) => { records.value = new Map(records.peek()).set(id, { done: at, doc }); };
-  put(records.peek().get(id)?.doc ?? null);
-  try {
-    const response = await fetch(`/api/matches/${encodeURIComponent(id)}`);
-    if (!response.ok) throw new Error(String(response.status));
-    put(await response.json() as MatchDocument);
-  } catch { put(records.peek().get(id)?.doc ?? null, -1); }
-}
-
 function Open({ racers, found }: { racers: [Racer, Racer]; found: Comparison }) {
   const order = dealsIn(found).filter((d) => !isSame(d)).sort(bySize), d = shownIn(found);
-  const wanted = d?.matches.map((id) => ({ id, done: matches.value.find((m) => m.id === id)?.pairsDone ?? 0 })) ?? [];
-  useEffect(() => { for (const { id, done } of wanted) void fetchRecord(id, done); }, [wanted.map((w) => `${w.id} ${w.done}`).join()]);
-  const docs = wanted.map(({ id }) => records.value.get(id)?.doc ?? null);
-  const hands = useMemo(() => (d && docs.every((x) => x !== null) ? docs.map((x) => handsOf(x!.events, x!.summary.settings.stack, d.deal)) : null), [d && keyOf(d), ...docs]);
+  const { docs, failed } = useRecords(d?.matches ?? []);
+  const hands = useMemo(() => (d && docs ? docs.map((x) => handsOf(x.events, x.summary.settings.stack, d.deal)) : null), [d && keyOf(d), ...docs ?? [null, null]]);
   if (!d) return null;
   const at = order.findIndex((x) => keyOf(x) === keyOf(d)), more = chipsApart(d), robot = ROBOTS[d.step - 1], several = new Set(dealsIn(found).map((x) => x.set)).size > 1;
-  const turn = (by: number) => compareWith({ a: racers[0].id, b: racers[1].id, deal: keyOf(order[at + by]) });
+  const turn = (by: number) => compareWith({ a: racers[0].id, b: racers[1].id, course: FIRST_COURSE, deal: keyOf(order[at + by]) });
   return (
     <section class="opened" aria-label="One deal, laid open">
       <header>
@@ -210,12 +178,10 @@ function Open({ racers, found }: { racers: [Racer, Racer]; found: Comparison }) 
       {hands && hands[0].length === 2 && hands[1].length === 2 ? <>
         <div class="bothhands">{[0, 1].map((leg) => <Hand key={leg} racers={racers} robot={robot.name} played={[hands[0][leg], hands[1][leg]]} matches={d.matches} />)}</div>
         <Bill racers={racers} hands={hands} deal={d} />
-      </> : <p class="fetching">{wanted.some(({ id }) => records.value.get(id)?.done === -1) ? 'The cards could not be fetched. Press the deal again to try once more.' : 'Fetching the cards …'}</p>}
+      </> : <p class="fetching">{failed ? 'The cards could not be fetched. Press the deal again to try once more.' : 'Fetching the cards …'}</p>}
     </section>
   );
 }
-
-const Cards = ({ cards }: { cards: readonly Card[] }) => <span class="inhand">{cards.map((c) => <span key={c} class={/[dh]$/.test(c) ? 'red' : ''}>{cardText(c)}</span>)}</span>;
 
 /** A row of moves and cards in few words, the way somebody would tell it. */
 const Told = ({ steps, robot }: { steps: readonly Step[]; robot: string }) => <>{steps.map((s, i) => (
@@ -229,7 +195,7 @@ const endOf = ({ net, shown }: Played) => `${net > 0 ? `Won ${count(net)}` : net
 /** One of the two hands: what both did, the move where they parted, and what came of it for each. */
 function Hand({ racers, robot, played, matches: ids }: { racers: [Racer, Racer]; robot: string; played: [Played, Played]; matches: [string, string] }) {
   const [x, y] = played, same = sameHand(x, y), at = together(x, y), before = x.steps[at] ?? y.steps[at];
-  const link = (i: number) => <a class="see" href={`/match/${ids[i]}?event=${played[i].from}`} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go('table', ids[i], played[i].from); }}><Play />Watch</a>;
+  const link = (i: number) => <Watch match={ids[i]} from={played[i].from} />;
   return (
     <section class="onehand">
       <h4>{x.leg ? 'Swapped hand' : 'First hand'}</h4>
@@ -264,34 +230,5 @@ function Bill({ racers, hands, deal }: { racers: [Racer, Racer]; hands: Played[]
         return <tr key={r.id}><th scope="row"><i class={i ? 'b' : 'a'} />{r.name}{deal.looks[i] > 1 && <small>, on average over {deal.looks[i]} times</small>}</th>{[...nets, nets[0] + nets[1]].map((n, k) => <td key={k}>{signed(n)}</td>)}<td><b>{signed(deal.nets[i] * 4)}</b></td></tr>;
       })}</tbody>
     </table>
-  );
-}
-
-// ---------------------------------------------------------------- everybody against everybody
-
-/** Like the table of distances in a timetable: every pair of climbers, and how far they are apart. */
-function Everybody({ field: { players, between }, racers }: { field: Field; racers: [Racer, Racer] }) {
-  const box = useRef<HTMLDivElement>(null), name = (id: PlayerId) => { const { name: n, detail } = playerById(id); return players.some((p) => p !== id && playerById(p).name === n) ? `${n} ${detail}` : n; };
-  return (
-    <section class="distances">
-      <h3>Everybody against everybody</h3>
-      <p>How far the player on the left is ahead of the one at the top. Press a field to open the comparison.</p>
-      <div class="scroller" ref={box}>
-        <table>
-          <thead><tr><td />{players.slice(1).map((q) => <th key={q} scope="col" style={{ '--c': colourOf(playerById(q)) }}><img src={`/portraits/${playerById(q).character}.webp`} alt="" width="34" height="34" />{name(q)}</th>)}</tr></thead>
-          <tbody>{players.slice(0, -1).map((p, i) => (
-            <tr key={p}><th scope="row" style={{ '--c': colourOf(playerById(p)) }}><img src={`/portraits/${playerById(p).character}.webp`} alt="" width="34" height="34" />{name(p)}</th>
-              {players.slice(1).map((q, j) => {
-                if (j < i) return <td key={q} />;
-                const { gap, over } = between(p, q), leader = leaderIn(gap), on = racers.every((r) => r.id === p || r.id === q);
-                return <td key={q}><button type="button" class={`far ${!gap ? 'none' : leader === null ? 'close' : leader ? 'behind' : 'ahead'}`} aria-pressed={on} aria-label={`${name(p)} against ${name(q)}`} onClick={() => { compareWith({ a: p, b: q }); box.current?.closest('.station')?.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                  {gap ? <><b>{signed(gap.lead)}</b><small>{leader === null ? 'Close' : leader ? 'Behind' : 'Ahead'} ±{count(Math.round(gap.margin))}</small>{over < ROBOTS.length && <small>over {plural(over, 'robot')}</small>}</> : <><b>–</b><small>Too early</small></>}
-                </button></td>;
-              })}
-            </tr>
-          ))}</tbody>
-        </table>
-      </div>
-    </section>
   );
 }

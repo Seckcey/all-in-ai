@@ -50,7 +50,7 @@ test('the camera goes in when all chips are at stake, and stays back the rest of
       if (e.type === 'board' && !before.stacks.includes(0)) assert.equal(shotOf(beat, 0.5, layout), null, 'an ordinary card');
       if (e.type === 'match_ended') {
         const winner = beat.after.seats.indexOf(e.winner!), before = line.beats[beat.index - 1];
-        for (const shot of [shotOf(beat, 0, layout)!, shotOf(beat, actsAt(e) + 0.1, layout)!]) assert.equal(Math.sign(shot.x), winner ? 1 : -1, 'on the winner');
+        for (const shot of [shotOf(beat, 0, layout)!, shotOf(beat, actsAt(beat) + 0.1, layout)!]) assert.equal(Math.sign(shot.x), winner ? 1 : -1, 'on the winner');
         if (before.before.showdown) assert.equal(Math.sign(shotOf(before, 0.1, layout)!.x), winner ? 1 : -1, 'and already there before the celebration');
       }
     }
@@ -63,8 +63,8 @@ test('the camera does not give an all-in away before the chips move', async () =
   for (const beat of line.beats) {
     const { event: e, before, after } = beat;
     if (e.type !== 'decision' || e.foul || before.stacks.includes(0) || before.toCall >= before.stacks[e.seat]) continue;
-    assert.equal(shotOf(beat, actsAt(e) - 0.05, layout), null);
-    assert.equal(!!shotOf(beat, actsAt(e) + 0.05, layout), after.stacks.includes(0) && !after.folded.includes(true) && e.amount > 0);
+    assert.equal(shotOf(beat, actsAt(beat) - 0.05, layout), null);
+    assert.equal(!!shotOf(beat, actsAt(beat) + 0.05, layout), after.stacks.includes(0) && !after.folded.includes(true) && e.amount > 0);
   }
 });
 
@@ -72,7 +72,7 @@ test('somebody caught cheating gets a close-up, once the sign comes down', async
   const line = await played(), beat = line.beats.find((b) => b.event.type === 'decision' && !b.before.stacks.includes(0) && !b.after.stacks.includes(0))!;
   if (beat.event.type !== 'decision') return;
   const e = { ...beat.event, foul: { kind: 'peek' as const, quote: 'x' } }, caught = { ...beat, event: e, length: beat.length + 3 };
-  assert.equal(Math.sign(shotOf(caught, actsAt(e) + 0.5, LAYOUTS[0])!.x), e.seat ? 1 : -1);
+  assert.equal(Math.sign(shotOf(caught, actsAt(caught) + 0.5, LAYOUTS[0])!.x), e.seat ? 1 : -1);
   assert.equal(shotOf(caught, caught.length - 0.1, LAYOUTS[0]), null, 'and it is over in time for the next move');
 });
 

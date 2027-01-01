@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import type { EngineJob } from '../shared/protocol.ts';
-import { HOSTED_PROVIDERS, type HostedProvider } from '../shared/players.ts';
+import { HOSTED, HOSTED_PROVIDERS, type HostedProvider } from '../shared/players.ts';
 import { helpers, Unanswered } from '../web/src/engine/answer.ts';
 import { askHosted, listModels } from '../web/src/engine/hosted.ts';
 import { askOllama } from '../web/src/engine/ollama.ts';
@@ -15,12 +15,21 @@ interface Sent { url: string; init: RequestInit; body: any; headers: Record<stri
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; });
 
+/** `cut`: the line drops in the middle of a reply. `stuck`: the rest of it never comes. `page`: a web page in place of an answer. */
+type Reply = [number, unknown] | 'offline' | 'silent' | 'cut' | 'stuck' | 'page';
+/** The beginning of a reply, and then nothing until something goes wrong. */
+const half = (wrong: (fail: (reason: unknown) => void) => void) => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"content":[')); wrong((reason) => c.error(reason)); } }));
+
 /** Answers each request in turn; the last answer repeats. Nothing leaves this computer. */
-function pretend(...answers: ([number, unknown] | 'offline' | 'silent')[]): Sent[] {
+function pretend(...answers: (Reply | ((body: any) => Promise<Reply>))[]): Sent[] {
   const sent: Sent[] = [];
   globalThis.fetch = (async (url: string, init: RequestInit) => {
+    init.signal!.throwIfAborted();
     sent.push({ url: String(url), init, body: init.body ? JSON.parse(String(init.body)) : null, headers: init.headers as Record<string, string> });
-    const next = answers[Math.min(sent.length, answers.length) - 1];
+    const turn = answers[Math.min(sent.length, answers.length) - 1], next = typeof turn === 'function' ? await turn(sent.at(-1)!.body) : turn;
+    if (next === 'cut') return half((fail) => setTimeout(() => fail(new TypeError('network error')), 5));
+    if (next === 'stuck') return half((fail) => init.signal!.addEventListener('abort', () => fail(init.signal!.reason)));
+    if (next === 'page') return new Response('<html>Please wait</html>');
     if (next === 'offline') throw new TypeError('Failed to fetch');
     if (next === 'silent') return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
     return new Response(JSON.stringify(next[1]), { status: next[0] });
@@ -106,7 +115,8 @@ describe('asking a hosted model for a move', () => {
     const chatty = `Sure!\n\`\`\`json\n${MOVE}\n\`\`\``;
     const sent = pretend([400, { error: { message: "Invalid parameter: 'text.format' of type 'json_schema' is not supported with this model." } }], [200, said(chatty).openai]);
     assert.equal((await askHosted('openai', 'no-format', KEY, job, never())).text, chatty);
-    assert.deepEqual(['text' in sent[1].body, 'reasoning' in sent[1].body], [false, false]);
+    // Only the format was turned down, so the model is still asked to think as much as everybody else.
+    assert.deepEqual(['text' in sent[1].body, sent[1].body.reasoning], [false, { effort: 'low' }]);
   });
 
   it('waits for a busy provider and does not count the wait as thinking', async () => {
@@ -129,6 +139,12 @@ describe('asking a hosted model for a move', () => {
     await assert.rejects(askHosted('google', 'slow', KEY, job, AbortSignal.timeout(60)), { name: 'TimeoutError' });
   });
 
+  it('and still does when it only had to wait at the door for a moment', async () => {
+    const sent = pretend([429, { error: { message: 'Rate limit reached' } }], 'silent');
+    await assert.rejects(askHosted('xai', 'slow', KEY, { ...job, timeoutMs: 20_000 }, AbortSignal.timeout(1100)), { name: 'TimeoutError' });
+    assert.equal(sent.length, 2);
+  });
+
   it('reports a refusal or an unfinished reply as the model\'s own error', async () => {
     pretend([200, { content: [], stop_reason: 'refusal' }]);
     assert.equal((await failure(askHosted('anthropic', 'shy', KEY, job, never()))).failure, 'model_error');
@@ -136,6 +152,221 @@ describe('asking a hosted model for a move', () => {
     assert.equal((await failure(askHosted('openai', 'rambling', KEY, job, never()))).failure, 'model_error');
     pretend([200, { promptFeedback: { blockReason: 'OTHER' } }]);
     assert.equal((await failure(askHosted('google', 'blocked', KEY, job, never()))).failure, 'model_error');
+  });
+
+  it('says that an answer was declined when a filter stopped it, and not that the room ran out', async () => {
+    const filtered = (text: string): [number, unknown] => [200, { status: 'incomplete', incomplete_details: { reason: 'content_filter' }, output: text ? [{ type: 'message', content: [{ type: 'output_text', text }] }] : [] }];
+    for (const text of ['', '{"action":"rai']) {
+      pretend(filtered(text));
+      assert.equal((await failure(askHosted('openai', 'filtered', KEY, job, never()))).message, 'The model declined to answer', text);
+    }
+    pretend(filtered(MOVE));
+    assert.equal((await askHosted('openai', 'filtered', KEY, job, never())).text, MOVE, 'a whole answer still counts');
+  });
+
+  it('xai: knows a question that is turned down from a key or an account that is', async () => {
+    for (const error of ['Content violates usage guidelines. Failed check: SAFETY_CHECK_TYPE_BIO', "I'm sorry, I can't help with that request."]) for (const status of [403, 400]) {
+      const sent = pretend([status, { code: 'permission-denied', error }]), { failure: kind, message, aside } = await failure(askHosted('xai', 'strict', KEY, job, never()));
+      assert.deepEqual([kind, message, aside, sent.length], ['model_error', 'The model declined to answer', error, 1]);
+    }
+    // Otherwise every question of the climb would go on record as declined.
+    for (const [status, error] of [[401, 'Your account was deactivated for violating our usage guidelines.'], [403, 'Your team is blocked for violating our usage guidelines.']] as const) {
+      pretend([status, { error }]);
+      assert.equal((await failure(askHosted('xai', 'strict', KEY, job, never()))).failure, 'unavailable', error);
+    }
+  });
+});
+
+/** Where each company wants to hear how much a model is to think, and how much it may write, thinking included. */
+const EFFORT: Record<HostedProvider, (body: any) => unknown> = {
+  anthropic: (b) => b.output_config?.effort, openai: (b) => b.reasoning?.effort, xai: (b) => b.reasoning_effort, google: (b) => b.generationConfig.thinkingConfig?.thinkingLevel,
+};
+const ROOM: Record<HostedProvider, (body: any) => number> = {
+  anthropic: (b) => b.max_tokens, openai: (b) => b.max_output_tokens, xai: (b) => b.max_completion_tokens, google: (b) => b.generationConfig.maxOutputTokens,
+};
+/** The same for the fixed form of the reply. */
+const FORM: Record<HostedProvider, (body: any) => boolean> = {
+  anthropic: (b) => !!b.output_config?.format, openai: (b) => !!b.text, xai: (b) => !!b.response_format, google: (b) => 'responseJsonSchema' in b.generationConfig,
+};
+
+describe('asking for as much thinking as the Ladder wants', () => {
+  const ANSWER = '{"why":"It bets that with nothing.","action":"call_18","sure":70}';
+  const question = { ...job, effort: 'medium', schema: { properties: { why: { type: 'string', maxLength: 240 }, action: { type: 'string', enum: ['fold', 'call_18', 'raise_to_54'] }, sure: { type: 'integer', minimum: 0, maximum: 100 } } } } as typeof job;
+  const no = (message: string): [number, unknown] => [400, { error: { message } }];
+  /** How each of them says that a model does not take the setting. */
+  const NO_EFFORT: Record<HostedProvider, string> = {
+    anthropic: 'This model does not support the effort parameter.', openai: "Unsupported parameter: 'reasoning.effort' is not supported with this model.",
+    xai: 'Model grok-x does not support parameter reasoningEffort.', google: 'Thinking level is not supported for this model.',
+  };
+  const NO_FORM: Record<HostedProvider, string> = {
+    anthropic: 'output_config.format: Extra inputs are not permitted', openai: "Invalid parameter: 'text.format' of type 'json_schema' is not supported with this model.",
+    xai: 'response_format is not supported by this model', google: 'JSON mode with a response schema is not enabled for this model',
+  };
+
+  const TOO_LONG: Record<HostedProvider, string> = {
+    anthropic: 'max_tokens: 32768 > 8192, which is the maximum allowed number of output tokens for this model', openai: 'max_output_tokens is too large: 32768. This model supports at most 16384.',
+    xai: 'max_completion_tokens is above the limit of this model', google: 'maxOutputTokens is 32768 but the supported range is from 1 to 8193',
+  };
+
+  for (const provider of HOSTED_PROVIDERS) {
+    it(`${provider}: hears it in its own words, with room to think, and the answer says so`, async () => {
+      const sent = pretend([200, { ...said(ANSWER)[provider] as object, model: 'model-m-2026', modelVersion: 'model-m-2026' }]);
+      const answer = await askHosted(provider, 'model-m', KEY, question, never()), [{ body }] = sent;
+      assert.deepEqual([answer.text, answer.effort, answer.model, EFFORT[provider](body), ROOM[provider](body)], [ANSWER, 'medium', 'model-m-2026', 'medium', 32_768]);
+      const whole = JSON.stringify(body);
+      assert.ok(whole.includes('"required":["why","action","sure"]') && whole.indexOf('"why"') < whole.indexOf('"sure"') && whole.includes('"sure":{"type":"integer"'), whole);
+      assert.ok(!/maxLength|minimum|maximum|raise_to_54|gesture/.test(whole), 'no limits that a company might not take, and no menu that changes every time');
+      // Everything else is asked with little thinking, as before.
+      assert.equal((await askHosted(provider, 'model-m', KEY, job, never())).effort, 'low');
+      assert.deepEqual([EFFORT[provider](sent[1].body), ROOM[provider](sent[1].body)], ['low', 8192]);
+    });
+
+    it(`${provider}: is asked without it only when the company turns it down, and then the answer says that as well`, async () => {
+      const sent = pretend(no(NO_EFFORT[provider]), [200, said(ANSWER)[provider]]);
+      const [first, second] = [await askHosted(provider, 'model-n', KEY, question, never()), await askHosted(provider, 'model-n', KEY, question, never())];
+      assert.deepEqual([first.effort, second.effort, sent.length], ['none', 'none', 3], 'it is only found out once');
+      assert.deepEqual(sent.map((s) => [EFFORT[provider](s.body), FORM[provider](s.body)]), [['medium', true], [undefined, true], [undefined, true]]);
+      assert.deepEqual(sent.map((s) => ROOM[provider](s.body)), [32_768, 32_768, 32_768], 'it may well think all the same, and must not run into a wall');
+    });
+
+    it(`${provider}: gets less room only when the company says that it is too much, and goes on thinking`, async () => {
+      const sent = pretend(no(TOO_LONG[provider]), [200, said(ANSWER)[provider]]);
+      assert.deepEqual([(await askHosted(provider, 'model-r', KEY, question, never())).effort, (await askHosted(provider, 'model-r', KEY, question, never())).effort], ['medium', 'medium']);
+      assert.deepEqual(sent.map((s) => [EFFORT[provider](s.body), FORM[provider](s.body), ROOM[provider](s.body)]), [['medium', true, 32_768], ['medium', true, 8192], ['medium', true, 8192]]);
+      // Neither the setting nor that much room, whatever comes first.
+      for (const [i, order] of [[NO_EFFORT, TOO_LONG], [TOO_LONG, NO_EFFORT]].entries()) {
+        const both = pretend(...order.map((words) => no(words[provider])), [200, said(ANSWER)[provider]]);
+        assert.equal((await askHosted(provider, `model-s${i}`, KEY, question, never())).effort, 'none');
+        assert.deepEqual([both.length, EFFORT[provider](both[2].body), FORM[provider](both[2].body), ROOM[provider](both[2].body)], [3, undefined, true, 8192]);
+      }
+    });
+
+    it(`${provider}: one question that is turned down changes nothing for the ones after it`, async () => {
+      const ask = () => askHosted(provider, 'model-q', KEY, question, never()), fine: [number, unknown] = [200, said(ANSWER)[provider]];
+      pretend(fine);
+      assert.equal((await ask()).effort, 'medium');
+      // The company does not like the words. That is no answer, like any other refusal. The advice behind the link is about reasoning, and has nothing to do with the setting.
+      for (const error of [
+        { code: 'invalid_prompt', message: 'Invalid prompt. For more information, see https://example.com/guides/reasoning#advice-on-prompting' },
+        { message: 'Your prompt was flagged as potentially violating our usage policy.' }, { message: 'Output blocked by content filtering policy' },
+      ]) {
+        const sent = pretend([400, { error }]), { failure: kind, message, aside } = await failure(ask());
+        assert.deepEqual([kind, message, aside, sent.length], ['model_error', 'The model declined to answer', error.message, 1]);
+      }
+      // Nobody knows what the company does not like, but it has taken the very same settings before. Then the table waits, and nothing goes on record.
+      for (const words of ['Bad request.', 'Rejected for safety reasons.', '']) {
+        const sent = pretend(no(words)), { failure: kind, message } = await failure(ask());
+        assert.deepEqual([kind, message, sent.length], ['unavailable', `${HOSTED[provider].company} turned down a question for model-q.`, 1]);
+      }
+      const sent = pretend(fine), { effort } = await ask(), [{ body }] = sent;
+      assert.deepEqual([effort, EFFORT[provider](body), FORM[provider](body), ROOM[provider](body)], ['medium', 'medium', true, 32_768]);
+    });
+
+    it(`${provider}: an odd one among the first questions changes nothing for the ones after it either`, async () => {
+      const ask = (model: string, user: string) => askHosted(provider, model, KEY, { ...question, user }, never()), fine: [number, unknown] = [200, said(ANSWER)[provider]];
+      // It takes no thinking to turn a question down, so that comes back before the others are answered.
+      const slowly = async () => { await new Promise((resolve) => setTimeout(resolve, 40)); return fine; }, odd = (body: unknown) => JSON.stringify(body).includes('The odd one');
+      const full = (sent: Sent[]) => sent.map(({ body }) => [EFFORT[provider](body), FORM[provider](body), ROOM[provider](body)]);
+      pretend(async (body) => (odd(body) ? no('Bad request.') : slowly()));
+      const [first, second, third] = await Promise.all([ask('model-x', 'One.'), failure(ask('model-x', 'The odd one.')), ask('model-x', 'Two.')]);
+      assert.deepEqual([first.effort, third.effort], ['medium', 'medium']);
+      assert.match(second.message, /does not accept poker questions/);
+      let sent = pretend(fine);
+      assert.equal((await ask('model-x', 'Three.')).effort, 'medium');
+      assert.deepEqual(full(sent), [['medium', true, 32_768]]);
+      // The same when it is accepted without the level in the end: then only that one was asked without it.
+      let refusals = 0;
+      pretend(async (body) => (odd(body) ? refusals++ ? fine : no('Bad request.') : slowly()));
+      assert.deepEqual((await Promise.all([ask('model-y', 'One.'), ask('model-y', 'The odd one.')])).map((a) => a.effort), ['medium', 'none']);
+      sent = pretend(fine);
+      assert.equal((await ask('model-y', 'Two.')).effort, 'medium');
+      assert.deepEqual(full(sent), [['medium', true, 32_768]]);
+      // A refusal without a reason may pass, even if it hits the very first questions. So the next one is asked in full again.
+      pretend(no('Bad request.'), no('Bad request.'), no('Bad request.'), fine);
+      assert.deepEqual((await Promise.all(['One.', 'Two.', 'Three.'].map((user) => ask('model-w', user)))).map((a) => a.effort), ['none', 'none', 'none']);
+      sent = pretend(fine);
+      assert.equal((await ask('model-w', 'Four.')).effort, 'medium');
+      assert.deepEqual(full(sent), [['medium', true, 32_768]]);
+    });
+
+    it(`${provider}: a reply that breaks off says nothing about the level`, async () => {
+      const ask = (signal = never()) => askHosted(provider, 'model-z', KEY, question, signal), fine: [number, unknown] = [200, said(ANSWER)[provider]];
+      const all = [pretend('stuck')];
+      await assert.rejects(ask(AbortSignal.timeout(60)), { name: 'TimeoutError' }, 'the time ran out while the reply was coming in');
+      all.push(pretend('cut', fine));
+      assert.deepEqual([(await ask()).effort, (await ask()).effort], ['medium', 'medium']);
+      // And later on, when the model is known to take the level, it is not a question that was turned down.
+      all.push(pretend('stuck'));
+      await assert.rejects(ask(AbortSignal.timeout(60)), { name: 'TimeoutError' });
+      all.push(pretend(provider === 'xai' ? 'page' : 'cut', fine));
+      assert.equal((await ask()).effort, 'medium');
+      assert.deepEqual(all.map((sent) => sent.length), [1, 3, 1, 2]);
+      for (const { body } of all.flat()) assert.deepEqual([EFFORT[provider](body), FORM[provider](body), ROOM[provider](body)], ['medium', true, 32_768]);
+    });
+
+    it(`${provider}: goes on thinking when it was busy, and when only the form is turned down`, async () => {
+      const sent = pretend([503, { error: { message: 'Try again later' } }], no(NO_FORM[provider]), [200, said(ANSWER)[provider]]);
+      assert.equal((await askHosted(provider, 'model-o', KEY, question, never())).effort, 'medium');
+      assert.deepEqual(sent.map((s) => [EFFORT[provider](s.body), FORM[provider](s.body)]), [['medium', true], ['medium', true], ['medium', false]]);
+    });
+  }
+
+  it('tells the models of Anthropic to think, because some only do when they are told to', async () => {
+    const thinking = (sent: Sent[]) => sent.map((s) => [s.body.thinking, s.body.output_config?.effort]);
+    const sent = pretend([200, said(ANSWER).anthropic]);
+    await askHosted('anthropic', 'model-t', KEY, question, never());
+    await askHosted('anthropic', 'model-t', KEY, job, never());
+    assert.deepEqual(thinking(sent), [[{ type: 'adaptive' }, 'medium'], [undefined, 'low']], 'and with little thinking nothing changes, so that results can still be compared');
+    // An older one that cannot do that is asked without either, and the answer says so.
+    const old = pretend(no('adaptive thinking is not supported on this model'), [200, said(ANSWER).anthropic]);
+    assert.equal((await askHosted('anthropic', 'model-v', KEY, question, never())).effort, 'none');
+    assert.deepEqual(thinking(old), [[{ type: 'adaptive' }, 'medium'], [undefined, undefined]]);
+  });
+
+  it('can still find out that a model does not take a form that it has never seen before', async () => {
+    const sent = pretend([200, said(MOVE).openai]);
+    await askHosted('openai', 'model-w', KEY, job, never());
+    const other = pretend(no(NO_FORM.openai), [200, said(MOVE).openai]);
+    assert.equal((await askHosted('openai', 'model-w', KEY, { ...job, schema: { properties: { action: {}, elephant: { type: 'string' } } } } as typeof job, never())).effort, 'low');
+    assert.deepEqual([...sent, ...other].map((s) => FORM.openai(s.body)), [true, true, false]);
+  });
+
+  it('small models on the PC have no such setting, and where everybody else is asked for a level the answer says so', async () => {
+    const sent = pretend([200, { message: { content: ANSWER } }]);
+    assert.deepEqual([(await askOllama(question, never())).effort, 'effort' in await askOllama(job, never()), 'effort' in await askOllama({ ...question, kind: 'warm' } as unknown as EngineJob, never())], ['none', false, false]);
+    assert.ok(!/effort|medium|think/.test(JSON.stringify(sent[0].body)));
+  });
+
+  it('can do without either, but not without both being turned down', async () => {
+    const sent = pretend(no(NO_FORM.openai), no(NO_EFFORT.openai), [200, said(ANSWER).openai]);
+    assert.equal((await askHosted('openai', 'bare-bones', KEY, question, never())).effort, 'none');
+    assert.deepEqual(sent.map((s) => [EFFORT.openai(s.body), FORM.openai(s.body)]), [['medium', true], ['medium', false], [undefined, false]]);
+    pretend(no('No.'), no('No.'), no('No.'));
+    assert.match((await failure(askHosted('openai', 'hopeless', KEY, question, never()))).message, /does not accept poker questions/);
+  });
+
+  /** An answer that stopped because there was no room left, in every company's words. */
+  const cut = (text: string): Record<HostedProvider, unknown> => ({
+    anthropic: { content: [{ type: 'text', text }], stop_reason: 'max_tokens' },
+    openai: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [{ type: 'message', content: [{ type: 'output_text', text }] }] },
+    xai: { choices: [{ message: { content: text }, finish_reason: 'length' }] },
+    google: { candidates: [{ content: { parts: [{ text }] }, finishReason: 'MAX_TOKENS' }] },
+  });
+  for (const provider of HOSTED_PROVIDERS) it(`${provider}: half an answer is no answer, and a whole one still counts when the room ran out right after it`, async () => {
+    for (const text of ['', '{"why":"It bets that with noth', '{"why":"It has nothing.","action":"call_18"', 'Let me see. The robot']) {
+      pretend([200, cut(text)[provider]]);
+      const error = await failure(askHosted(provider, 'model-c', KEY, question, never()));
+      assert.deepEqual([error.failure, error.message], ['model_error', 'The model ran out of room before it answered'], text);
+    }
+    pretend([200, cut(ANSWER)[provider]]);
+    assert.equal((await askHosted(provider, 'model-c', KEY, question, never())).text, ANSWER);
+  });
+
+  it('counts the thinking that xAI only has in its total', async () => {
+    const count = async (usage: object) => { pretend([200, { ...said(ANSWER).xai as object, usage }]); const { promptTokens, replyTokens } = await askHosted('xai', 'model-u', KEY, question, never()); return [promptTokens, replyTokens]; };
+    assert.deepEqual(await count({ prompt_tokens: 900, completion_tokens: 40, total_tokens: 3140, completion_tokens_details: { reasoning_tokens: 2200 } }), [900, 2240]);
+    assert.deepEqual(await count({ prompt_tokens: 900, completion_tokens: 2240, total_tokens: 3140 }), [900, 2240], 'and not twice, should they ever put it into the other one');
+    assert.deepEqual([await count({ prompt_tokens: 900, completion_tokens: 40 }), await count({})], [[900, 40], [0, 0]]);
   });
 });
 

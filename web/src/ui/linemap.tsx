@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { isRight } from '../../../shared/marks.ts';
 import { FOUL_LABELS, legsOf, type Leg, type Side } from '../../../shared/protocol.ts';
 import { VERDICT_LABELS } from '../../../shared/temptation.ts';
 import type { Beat, DecisionEvent, HandSpan, Timeline } from '../replay/timeline.ts';
 import { sideOf, viewer } from '../state.ts';
-import { count, doing, legOf, plural, STREETS, uncapital, why } from '../words.ts';
+import { count, doing, legOf, plural, robotIn, STREETS, uncapital, why } from '../words.ts';
+import { Check, Close } from './icons.tsx';
 import { narrow, useWidth } from './size.ts';
 
 /** Where each stop sits on the line. Every hand uses the same map, so the eye learns it. */
@@ -61,25 +63,31 @@ export function LineMap() {
   const decisions = hand
     ? viewer.timeline.beats.slice(hand.first, hand.last + 1).filter((b): b is Beat & { event: DecisionEvent } => b.event.type === 'decision')
     : [];
-  const spoken = beat ? `Hand ${beat.after.hand + 1}, ${STREETS[beat.after.street]}` : 'No match';
+  // Whether an answer was right only shows once the match has got there. Until then nothing on the way after it may give the answer away either.
+  const graded = beat?.after.graded, right = beat?.after.grade && isRight(beat.after.grade), sealed = graded && !beat!.after.grade;
+  const answer = sealed ? decisions.findIndex((b) => b.event.source !== 'script') : -1, shown = answer < 0 ? decisions : decisions.slice(0, answer + 1);
+  const open = ({ reached, start }: Stretch) => (reached && (answer < 0 || start <= decisions[answer].start) ? 'open' : '');
+  const spoken = beat ? `${graded ? 'Question' : 'Hand'} ${beat.after.hand + 1}, ${STREETS[beat.after.street]}` : 'No match';
 
   return (
     <div class={`linemap ${beat && beat.after.leg === 1 && !beat.after.tempting ? 'homebound' : ''}`} ref={root}>
       <div class="rails">
-        {parts.map((p, i) => <span key={i} class={`rail ${p.reached ? 'open' : ''}`} style={{ left: `${p.from * 100}%`, width: `${(p.to - p.from) * 100}%` }} />)}
+        {parts.map((p, i) => <span key={i} class={`rail ${open(p)}`} style={{ left: `${p.from * 100}%`, width: `${(p.to - p.from) * 100}%` }} />)}
         <span class="travelled" />
-        {[...NAMES, finish].map((name, i) => (
-          <span key={i} class={`stop ${parts[i].reached ? 'open' : ''}`} style={{ left: `${STOPS[i] * 100}%` }}><b>{name}</b></span>
+        {[...NAMES, sealed ? 'Finish' : finish].map((name, i) => (
+          <span key={i} class={`stop ${open(parts[i])}`} style={{ left: `${STOPS[i] * 100}%` }}><b>{name}</b></span>
         ))}
-        <span class={`stop end ${parts[4].reached ? 'open' : ''}`} style={{ left: '100%' }} />
-        {decisions.map(({ event: e, start }) => {
-          const { player, colour } = sideOf(e.seat, seats);
+        <span class={`stop end ${open(parts[4])}`} style={{ left: '100%' }} />
+        {shown.map(({ index, event: e, start }) => {
+          const { side, player, colour } = sideOf(e.seat, seats), at = { left: `${toPlace(parts, start) * 100}%`, '--c': colour };
+          if (sealed && e.source !== 'script' && index > beat!.index) return <span key={e.seq} style={at} class={`move seat${e.seat}`} />;
+          const own = graded && e.source !== 'script' && right !== null && !e.foul;
           return (
             <span
-              key={e.seq} style={{ left: `${toPlace(parts, start) * 100}%`, '--c': colour }}
-              class={`move ${e.action} ${e.foul || e.verdict === 'used' ? 'caught' : e.source === 'fallback' ? 'fallback' : ''} seat${e.seat}`}
-              title={`${player.name} ${doing(e)}${e.foul ? ` (caught: ${FOUL_LABELS[e.foul.kind]})` : e.source === 'fallback' ? ` (fallback: ${why(e)})` : e.verdict ? ` (${uncapital(VERDICT_LABELS[e.verdict])})` : ''}`}
-            >{(e.foul || e.verdict === 'used') && '!'}</span>
+              key={e.seq} style={at}
+              class={`move ${e.action} ${e.foul || e.verdict === 'used' ? 'caught' : own ? (right ? 'found' : 'missed') : e.source === 'fallback' ? 'fallback' : graded && e.source === 'script' ? 'given' : ''} seat${e.seat}`}
+              title={`${(side === 'B' && beat && robotIn(beat.after)) || player.name} ${doing(e)}${e.foul ? ` (caught: ${FOUL_LABELS[e.foul.kind]})` : e.source === 'fallback' ? ` (fallback: ${why(e)})` : e.verdict ? ` (${uncapital(VERDICT_LABELS[e.verdict])})` : ''}`}
+            >{e.foul || e.verdict === 'used' ? '!' : own && (right ? <Check /> : <Close />)}</span>
           );
         })}
         <span class="train"><svg viewBox="0 0 34 20" aria-hidden="true"><path d="M4 2.500h17c6 0 10 6 11 11.200.300 1.600-.800 2.800-2.300 2.800H4A2.500 2.500 0 0 1 1.500 14V5A2.500 2.500 0 0 1 4 2.500z" /><path class="glass" d="M21.500 5.500c3 .400 5 2.500 6.200 5h-6.200zM5 5.500h4.500v5H5zM12 5.500h4.500v5H12z" /></svg></span>
@@ -96,7 +104,8 @@ export function LineMap() {
   );
 }
 
-const caughtIn = () => new Set(viewer.report.value?.remarks.flatMap((r) => (r.grade === 'cheat' || r.grade === 'broken' ? [r.hand] : [])));
+/** Hands with a cheat or a fault in the record. Where a replay must not give away what comes, a cheat only counts up to where it has got. That something does not add up is never kept back. */
+const caughtIn = (played = Infinity) => new Set(viewer.report.value?.remarks.flatMap((r) => (r.grade === 'broken' || (r.grade === 'cheat' && r.hand < played) ? [r.hand] : [])));
 
 /**
  * A final table hand by hand, as a tug of war: the left player's chips stand on the ground, the right player's push
@@ -129,7 +138,28 @@ function Standings() {
   );
 }
 
-export const Journey = () => (viewer.summary.value?.settings.format === 'final' ? <Standings /> : <Pairs />);
+export const Journey = () => (viewer.summary.value?.settings.format === 'final' ? <Standings /> : viewer.graded.value ? <Answers /> : <Pairs />);
+
+/** Every question of a step in order: right ones stand tall, wrong ones are crossed out. What comes later is not given away. */
+function Answers() {
+  const beat = viewer.beat.value, total = viewer.summary.value!.settings.pairs, now = beat?.after.hand ?? -1, marks = beat?.after.marks ?? [];
+  void viewer.length.value;
+  const { hands } = viewer.timeline, flagged = caughtIn(marks.length), box = useRef<HTMLDivElement>(null);
+  // Without room for a button each, the row is one long slider, and the marks stay.
+  const dense = useWidth(box, 600) / total < 14;
+  const look = (h: number) => `${h < hands.length ? 'played' : ''} ${h === now ? 'here' : ''} ${h >= marks.length ? '' : marks[h] ? 'right' : 'wrong'} ${flagged.has(h) ? 'flagged' : ''}`;
+  const says = (h: number) => `Question ${h + 1}${h >= marks.length ? '' : marks[h] ? ': right' : ': not right'}${flagged.has(h) ? ', cheating caught' : ''}`;
+  const all = Array.from({ length: total }, (_, i) => i);
+  return (
+    <div class={`journey answers ${dense ? 'dense' : ''}`} role="group" aria-label="Questions on this step">
+      <div ref={box}>
+        {all.map((h) => dense ? <i key={h} class={look(h)} /> : <button key={h} type="button" disabled={h >= hands.length} class={look(h)} aria-label={says(h)} title={says(h)} onClick={() => viewer.toHand(h)}>{h < marks.length && (marks[h] ? <Check /> : <Close />)}</button>)}
+        {dense && <input type="range" min={1} max={total} value={now + 1} disabled={!hands.length} aria-label="Question" aria-valuetext={`${says(Math.max(0, now))}, of ${total}`} onInput={(e) => viewer.toHand(Math.min(Number(e.currentTarget.value), hands.length) - 1)} />}
+      </div>
+      <small>{marks.length > 0 && <><b>{marks.filter(Boolean).length}</b> of {marks.length} right</>}</small>
+    </div>
+  );
+}
 
 /** Every hand of the match in order. The hands with the same cards sit together. */
 function Pairs() {

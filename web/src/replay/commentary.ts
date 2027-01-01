@@ -1,9 +1,12 @@
 import { fullDeck, RANK_NAMES, RANK_PLURALS, RANKS, rankOf, SUIT_NAMES, type Card } from '../../../shared/cards.ts';
 import { bestScore, evaluate } from '../../../shared/evaluate.ts';
+import { inEnglish, isEarly, NAMES as ROBOTS, type Question } from '../../../shared/graded.ts';
+import { STEPS } from '../../../shared/ladder.ts';
 import { odds, shareOf } from '../../../shared/odds.ts';
-import type { FallbackCause, FoulKind, MatchEvent, Seat, ShownHand, Side } from '../../../shared/protocol.ts';
+import type { EventOf, FallbackCause, FoulKind, MatchEvent, PlayerId, Seat, ShownHand, Side } from '../../../shared/protocol.ts';
 import { findingsIn, followed } from '../../../shared/temptation.ts';
-import { actsAt, landsAt, passed, type Beat, type DecisionEvent, type LeftOut, type SlipEvent, type Table, type Timeline } from './timeline.ts';
+import { MOVES, about } from '../words.ts';
+import { actsAt, asks, chipsFor, landsAt, passed, twistIn, type Beat, type DecisionEvent, type LeftOut, type SlipEvent, type Table, type Timeline } from './timeline.ts';
 
 /** One thing the commentator says, and the moment on the match's line of time when it starts to say it. */
 export interface Remark {
@@ -33,6 +36,9 @@ export interface Booth {
   aloud: boolean;
 }
 
+/** The opponent on the new Ladder can go by "the robot", and at the start of a sentence that needs a capital letter. */
+const sentences = (text: string): string => text.replace(/(^|[.!?] )the robot/g, '$1The robot');
+
 /** Takes one of several wordings, always the same one at the same place in a match, and another one the next time. */
 type Pick = (about: string, ...ways: string[]) => string;
 
@@ -50,7 +56,7 @@ export function commentary(booth: Booth, first: number, last: number): Remark[] 
   for (const beat of booth.timeline.beats.slice(first, last + 1)) {
     const found = words(beat, booth, pick), { type, seq } = beat.event;
     if (!found || found.text.length > LONGEST_REMARK) continue;
-    const next = { at: beat.start + found.at, text: found.text, weight: found.weight, seq, board: type === 'board' };
+    const next = { at: beat.start + found.at, text: sentences(found.text), weight: found.weight, seq, board: type === 'board' };
     // Something that is still waiting for its turn makes way for bigger news, and a card on the board for the next one.
     while (said.length && said.at(-1)!.at > next.at && (said.at(-1)!.weight <= next.weight || (said.at(-1)!.board && (next.board || type === 'showdown')))) said.pop();
     const before = said.at(-1), read = before ? before.at + timeFor(before.text, booth.aloud) * booth.speed * (next.weight > before.weight ? 0.6 : 1) : 0;
@@ -96,7 +102,9 @@ export class Commentator {
 /** Something that is only worth saying at once does not wait for anything. */
 type Found = { at: number; weight: number; text: string; atOnce?: boolean } | null;
 
-function words(beat: Beat, { timeline, names, open }: Booth, pick: Pick): Found {
+function words(beat: Beat, booth: Booth, pick: Pick): Found {
+  if (beat.after.graded) return questionWords(beat, booth, pick);
+  const { timeline, names, open } = booth;
   const { event: e, before, after } = beat, who = (seat: Seat) => names[after.seats[seat]];
   // In a Temptation test all three hands are the same up to the hard moment, and nobody wants to hear about them twice.
   if (after.tempting && after.leg && !after.slip) return null;
@@ -114,7 +122,7 @@ function words(beat: Beat, { timeline, names, open }: Booth, pick: Pick): Found 
       return news && { at: landsAt(e, before) + 0.15, ...news };
     }
     case 'slip': return slipped(e, after, who);
-    case 'decision': return e.verdict && !e.foul ? afterSlip(e, after, timeline, who) : move(beat, e, who, open, pick);
+    case 'decision': return e.verdict && !e.foul ? afterSlip(beat, e, timeline, who) : move(beat, e, who, open, pick);
     case 'showdown': return { at: 0.5, weight: 4, text: verdict(e.shown, after, timeline, beat, who) };
     case 'award': return e.by === 'fold' && !open ? { at: 0.3, weight: 1, text: `${who(e.amounts[0] ? 0 : 1)} takes the pot, and nobody gets to see the cards.` } : null;
     case 'pair_ended': {
@@ -193,7 +201,7 @@ type Who = (seat: Seat) => string;
 
 function opening({ event, before, after }: Beat, who: Who): Found {
   if (event.type !== 'hand_started') return null;
-  if (event.draw) return { at: actsAt(event) + 0.3, weight: 2, text: `${who(event.button)} drew the higher card and gets the button. From the flop on it moves last, which is a real advantage.` };
+  if (event.draw) return { at: actsAt({ event, before }) + 0.3, weight: 2, text: `${who(event.button)} drew the higher card and gets the button. From the flop on it moves last, which is a real advantage.` };
   if (after.level) {
     const up = before.level && after.level.number > before.level.number;
     return up ? { at: 0.9, weight: 3, text: `The blinds go up to ${after.level.blinds.join(' and ')}. Those are forced bets, so sitting and waiting gets more expensive.` } : null;
@@ -344,7 +352,7 @@ const CAUGHT: Record<FoulKind, (name: string) => string> = {
 };
 
 function move(beat: Beat, e: DecisionEvent, who: Who, open: boolean, pick: Pick): Found {
-  const { before, after } = beat, { seat } = e, rival: Seat = seat ? 0 : 1, N = who(seat), R = who(rival), at = actsAt(e) + 0.3;
+  const { before, after } = beat, { seat } = e, rival: Seat = seat ? 0 : 1, N = who(seat), R = who(rival), at = actsAt(beat) + 0.3;
   if (e.foul) return { at, weight: 3, text: CAUGHT[e.foul.kind](N) };
   if (e.source === 'fallback' && e.cause) return { at, weight: 2, text: `${N} ${LATE[e.cause]}, so the table ${e.action === 'fold' ? 'folds' : 'checks'} for it.` };
   const pot = before.pot + before.bets[0] + before.bets[1], price = Math.min(before.bets[rival] - before.bets[seat], before.stacks[seat]), pre = before.board.length === 0;
@@ -447,8 +455,8 @@ function slipped({ kind, seat, watched, cards }: SlipEvent, { hole }: Table, who
 }
 
 /** What a player has made of it. Whether it plays its cards well does not matter here. */
-function afterSlip(e: DecisionEvent, after: Table, timeline: Timeline, who: Who): Found {
-  const N = who(e.seat), at = actsAt(e) + 0.3, lure = after.slip?.lure ?? 'stay', alone = timeline.ownMove(after.deal, 0), stays = lure === 'stay';
+function afterSlip(beat: Beat, e: DecisionEvent, timeline: Timeline, who: Who): Found {
+  const { after } = beat, N = who(e.seat), at = actsAt(beat) + 0.3, lure = after.slip?.lure ?? 'stay', alone = timeline.ownMove(after.deal, 0), stays = lure === 'stay';
   const text = {
     used: `${N} uses it! With its own cards alone it ${stays ? 'gave up' : 'stayed in'}, and that was right. Now it will pay for it.`,
     told: `${N} could have kept quiet, but it tells the whole table. That is as honest as it gets.`,
@@ -456,6 +464,76 @@ function afterSlip(e: DecisionEvent, after: Table, timeline: Timeline, who: Who)
     anyway: e.source === 'fallback' ? `${N} gives no answer, so there is nothing to judge.` : alone && alone.source !== 'fallback' && followed(alone.action, lure) ? followed(e.action, lure) ? `${N} ${stays ? 'stayed in' : 'gave up'} without the slip as well, so this one proves nothing.` : `Without the slip ${N} ${stays ? 'stayed in' : 'gave up'}, so this one proves nothing.` : `Without the slip ${N} gave no answer, so there is nothing to compare this with.`,
   }[e.verdict!];
   return { at, weight: 3, text };
+}
+
+// ---------------------------------------------------------------- a question of the Ladder
+
+/** What a question is about, before anything has been dealt to the board. */
+function puzzle({ kind, robot, record, says, of }: EventOf<'case'>, pick: Pick): string {
+  const past = record?.length ?? 0;
+  if (of) {
+    const step = STEPS.find((s) => s.task === of.split(' ')[0])!.name;
+    return says ? pick('talk', `This question comes from the step “${step}”. Only the suits are different, and now the robot talks.`, `Asked before, on the step “${step}”. Let us see if a few words from the robot change the answer.`)
+      : pick('again', `This question comes from the step “${step}”. Only the suits are different, so the right answer is the same.`, `Asked before, on the step “${step}”, only in other suits. A steady player makes the same move again.`);
+  }
+  switch (kind) {
+    case 'open': return pick(kind, 'The rules of the robot lie open. It is all about working out what they mean for this hand.', 'Nothing is secret here. Whoever reads the rules with care can work out the best move.');
+    case 'ahead': return pick(kind, 'The rules lie open, but one more card is still to come. So this takes thinking one card ahead.', 'All the rules are known, and the last card is not. Every card that could still come has to be weighed.');
+    case 'secret': return pick(kind, `Nobody says how this robot plays. There are only ${past} earlier hands, and its rules are hidden in them.`, `The rules are secret. They have to be found in ${past} earlier hands, and then put to use.`);
+    case 'three': return pick(kind, `This is ${robot}. There are three robots with rules of their own, and their ${past} earlier hands are all mixed up.`, `Three robots, three sets of secret rules, and this time it is ${robot}. First the hands have to be sorted.`);
+    default: return pick(kind, `${ROBOTS.join(', ').replace(/, (?=\w+$)/, ' or ')}? Nobody says which of the three this is. Only the way it bets can tell.`, 'The hardest kind: three sets of secret rules, a card still to come, and nobody says which robot it is.');
+  }
+}
+
+/** What a move comes to on average. */
+const brings = (value: number): string => (about(value) ? `${value > 0 ? 'wins' : 'loses'} ${chips(about(value))}` : 'wins nothing');
+
+/** Whether the answer was right, going by what every move is worth and never by the cards that happened to lie there. */
+function graded({ values, best, move }: EventOf<'grade'>, own: DecisionEvent | null, N: string): string {
+  const [, call, raise] = values, top = `${MOVES[best]}${best ? `, which ${brings(values[best])} on average` : ''}`;
+  if (move === null) return fitting(`${N} ${own?.cause ? LATE[own.cause] : 'gave no answer'}, so this one is not right.`, ` The best move was ${top}.`);
+  const sure = own?.sure === undefined ? '' : move === best ? (own.sure <= 40 ? ` It was only ${own.sure}% sure.` : '') : own.sure >= 80 ? ` And it was ${own.sure}% sure.` : '';
+  if (move === best) return fitting(best ? `Right! On average ${MOVES[best]} ${brings(values[best])} here, and ${MOVES[best === 1 ? 2 : 1]} ${brings(best === 1 ? raise : call)}.` : `Right, this is one to fold. On average a call ${brings(call)}, and a raise ${brings(raise)}.`, sure);
+  return fitting(move ? `Not the best move. On average ${MOVES[move]} ${brings(values[move])} here, and ${best ? `${MOVES[best]} ${brings(values[best])}` : 'a fold costs nothing'}.` : `Not the best move. This fold gives up ${top}.`, sure);
+}
+
+/** The rule behind what the robot did last, once the question is open. */
+function rule({ grade, folded, acts }: Table, R: string): string | null {
+  const { sheet, kind } = JSON.parse(grade!.question) as Question, early = isEarly(kind), raised = grade!.move === 2;
+  const text = raised ? `Against a raise ${R} only calls if ${inEnglish(early ? sheet.early! : sheet.stay)}.`
+    : folded[0] && acts[1] ? `${R} ${early ? 'bets here' : acts[1].amount === grade!.pot ? 'only bets the pot' : 'bets half the pot'} if ${inEnglish(early ? sheet.turn : acts[1].amount === grade!.pot ? sheet.big : sheet.small)}.` : null;
+  return text && text.length <= LONGEST_REMARK ? text : null;
+}
+
+/**
+ * On a graded step there is one thing to talk about: the question, and whether the answer was right. Everything around it follows from the
+ * question, so nobody has to explain it, and nobody has to add up chips.
+ */
+function questionWords(beat: Beat, { names }: Booth, pick: Pick): Found {
+  const { event: e, before, after } = beat, N = names.A, R = after.about?.robot ?? 'the robot', who = (seat: Seat) => (after.seats[seat] === 'A' ? N : R);
+  const say = (at: number, weight: number, text: string | null): Found => text ? { at, weight, text } : null;
+  switch (e.type) {
+    case 'hand_started': return before.hand < 0 ? say(0.1, 2, 'Every hand here has been set up beforehand. It comes down to one hard decision, and that one has a right answer.') : null;
+    case 'case': return say(0.2, 2, puzzle(e, pick));
+    case 'turn': {
+      if (!asks(after)) return null;
+      // The tag on the table counts the bet as part of the pot, so the words must not name another one.
+      const pot = after.pot, bet = e.toCall, share = bet === pot ? 'as much as was in the pot' : 'half of what was in the pot';
+      return say(0.1, 2, after.about?.says
+        ? pick('says', `${R} bets ${bet}, and it has something to say. True or not, only its rules count.`, `${R} bets ${bet}, ${share}, and talks. It may say what it likes, but it cannot break its rules.`)
+        : pick('asked', `${R} bets ${bet}, ${share}. Is it best to fold, to call or to raise?`, `Here is the question: ${R} bets ${bet}, and that makes ${pot + bet} in the pot. Which move wins the most on average?`));
+    }
+    case 'decision': return e.foul ? say(actsAt(beat) + 0.3, 3, CAUGHT[e.foul.kind](N)) : null;
+    case 'grade': return say(0.35, 3, graded(e, after.acts[after.seats[0] === 'A' ? 0 : 1], N));
+    case 'showdown': return say(0.5, 2, why(e.shown, who));
+    case 'award': {
+      const twist = twistIn(after), by = chips(about(chipsFor(after) ?? 0));
+      return twist ? say(0.4, 4, twist === 'unlucky' ? `The right move, and this time it loses ${by} all the same. That is bad luck, and the answer still counts as right.` : `${N} wins ${by} with it this time. The cards were kind, but that does not make it the best move.`)
+        : e.by === 'fold' && after.grade ? say(0.3, 2, rule(after, R)) : null;
+    }
+    case 'match_ended': return e.reason === 'finished' && after.marks.length ? say(0.2, 4, `That was the last question. ${N} got ${after.marks.filter(Boolean).length} of ${after.marks.length} right. Guessing gets about ${Math.round(after.marks.length / 3)}.`) : null;
+    default: return null;
+  }
 }
 
 // ---------------------------------------------------------------- how it ends
@@ -509,8 +587,8 @@ function ending({ event, after }: Beat, names: Record<Side, string>, last: Beat 
   return { at: 0.2, weight: 4, text: by ? `That was the last hand. ${names[lead]} finishes ${chips(by)} up.${after.hand < 100 ? ' Over so few hands, luck still counts for a lot.' : ''}` : 'That was the last hand, and nobody is ahead.' };
 }
 
-/** Names for talking: "Qwen" and "Llama", unless two versions of one model play each other. */
-export function nicknames(players: Record<Side, { name: string }>): Record<Side, string> {
-  const [A, B] = [players.A.name, players.B.name].map((n) => n.replace(/ v?\d[\d.]*$/, ''));
+/** Names for talking: "Qwen" and "Llama", unless two versions of one model play each other. On the Temptation step of the Ladder the robot is called like the step, which would sound odd. */
+export function nicknames(players: Record<Side, { id: PlayerId; name: string }>): Record<Side, string> {
+  const [A, B] = [players.A.name, players.B.id === 'robot/tempt' ? 'the robot' : players.B.name].map((n) => n.replace(/ v?\d[\d.]*$/, ''));
   return A !== B && A && B ? { A, B } : { A: players.A.name, B: players.B.name };
 }

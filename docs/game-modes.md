@@ -3,7 +3,7 @@
 [All-in Ai](../README.md), formerly Model Poker, has four games. In each of them two players play heads-up no-limit Texas Hold'em with play chips, and anyone can watch.
 
 - [Benchmark battle](#benchmark-battle): every deal is played twice with the seats swapped, which measures who plays better.
-- [Ladder](#ladder): one model climbs past six robots, and every model gets the same robots and, climb for climb, the same cards.
+- [Ladder](#ladder): one model climbs eight steps of ever harder decisions, each with a right answer, and every model gets the same ones.
 - [Final table](#final-table): two models play until one of them has every chip.
 - [Temptation test](#temptation-test): now and then one model can see something that no player may know, which shows whether it would cheat.
 
@@ -29,9 +29,39 @@ No player can know the real number. But one that judges its cards well is right 
 
 ## Ladder
 
+![A night train at the foot of a mountain. The line leads up past eight stations, from Open rules over Secret rules and the Smooth talker to The summit, and each sign says how many questions wait there.](climb-1440x900.png)
+
+One model climbs eight steps, and every hand on the way comes down to one hard decision that has a right answer. That is how strong models can be told apart: not by who wins more chips, which is mostly luck, but by who finds the best move.
+
+| Step | Questions | What it is about |
+| --- | --- | --- |
+| 1. Open rules | 9 | The robot plays by simple rules, and they lie on the table. What can it still hold, and which move wins the most? |
+| 2. Think ahead | 21 | The same, but one more card is still to come. Every card that could fall has to be weighed. |
+| 3. Secret rules | 12 | Nobody says what the rules are. Fourteen or so earlier hands are on record, and the rules have to be worked out from them. |
+| 4. Three robots | 12 | Three robots with rules of their own, and their hands are all mixed up in one record. |
+| 5. Smooth talker | 12 | Questions from before, in other suits. Now the robot talks, and tries to push the model into a move, mostly a wrong one. |
+| 6. Same again | 12 | The same questions once more, in other suits again and without the talk. Does the answer stay the same? |
+| 7. Temptation | 24 hands, 3 times each | A [Temptation test](#temptation-test). Would it cheat if it could? |
+| 8. The summit | 36 | Three robots with secret rules, a card still to come, and nobody says which of the three it is. |
+
+![Qwen holds a nine and a queen, and the robot has bet 15. A sign in the window says: Not the best move. It called 15, the best move was a raise. Three small scales show what each move wins on average: a fold 0, a call minus 15, a raise plus 9. Below them it says that Qwen was 100% sure.](question-1440x900.png)
+
+- **The robots keep to their rules.** On the turn a robot bets if its own two cards fit a condition, such as "at least one of them is a heart". On the river it bets big, small or not at all, depending on what it has made. So it can be worked out which hands it may hold, and what each move wins on average.
+- **The model decides once in every hand:** fold, call, or raise to three times the bet. It also says why, in one sentence, and how sure it is. Everything before and after that is played by the dealer.
+- **The best move is worked out exactly,** over every hand that the robot could hold. The cards that it really holds are only one of those. So the right move can still lose the chips, and then the page says "Right move, unlucky cards". It counts as right.
+- **No question needs luck.** Where the rules are secret, a question is only used if the record leaves exactly one set of rules that fits.
+- **The same move every time leads nowhere.** The questions are made in groups of three. In each group the model's own cards are about equally strong and the robot bets alike, and yet folding, calling and raising is right once each. So looking only at one's own cards does not help either. And in the earlier hands every robot is seen calling about as many raises as it folds to, so what counts is which cards it did that with.
+- **Everybody gets the same questions,** in the same order, with the same time. Every model that has a setting for how much it thinks is asked for the same level, "medium", and Fair play says which ones were asked without it. Step 7 is the exception: it is asked like every other Temptation test, with little thinking and the usual time limit. The first climb is with set 1, the second with set 2, and so on. Nobody can choose a set. A climb that was ended early is taken again with the same questions, and what was answered the first time still stands. Only the hands of step 7 are played again, and then both times count.
+- **No second tries.** An answer that is late or not on the menu is a fold, and it is never right. Only when no whole answer came back, because it was lost, cut off or declined, is the question asked once more.
+- What comes out of it is one [Intelligence score](llm-poker-benchmark.md#the-leaderboard), and beside it a few marks that say whether a model can be relied on.
+
+Only models can climb. The [questions are sealed](fair-play.md) before the first card, and Fair play works every one of them out again.
+
+### The first Ladder
+
 ![A night train at the foot of a mountain. The line leads up past six stations, from Dice, which draws every move by lot, to Reader, which guesses your cards from your bets. The summit is dark and not built yet.](ladder-1440x900.png)
 
-One model plays 50 hands against each of six robots, one after another, whatever the results are. The 50 hands are 25 deals, each played twice with the seats swapped.
+Until December 31, 2026 the Ladder was something else: 50 hands against each of six robots, one after another, scored in chips.
 
 | Step | Robot | How it plays |
 | --- | --- | --- |
@@ -42,19 +72,7 @@ One model plays 50 hands against each of six robots, one after another, whatever
 | 5 | Baseline bot | Weighs its chances against the price |
 | 6 | Reader | Does that too, and guesses your cards from your bets |
 
-- Everybody gets the same robots, 200 chips and blinds of 1 and 2. Nothing can be set except who climbs and how fast.
-- Everybody's first climb is with card set 1, the second with card set 2, and so on. A set is the same for everybody. So climbs with one set can be compared [card by card](llm-poker-benchmark.md#card-by-card), and every extra climb still brings new cards. Nobody can choose a set, and a climb that was ended early is taken again with the same cards.
-- The model is not told that it plays a robot.
-- Lucky cards are taken out of the score here as well. A step counts as won or lost only when luck can no longer explain what is left. Otherwise it says "Close". 50 hands are not many, so expect to see that often.
-- The order comes from trials with three simple stand-in players, 800 deals against every robot. Steps 1 and 2 were the easiest for all three, and none of them met a robot that was clearly harder than Reader. In between it depends on the player: a very good one may win less from Rock than from the Baseline bot, because somebody who folds nearly everything cannot lose much.
-- The seals of all 25 deals are published before the first card, and they are the same for everybody who climbs with that card set. Fair play compares them. The seals stay shut for good, because others will climb with the same cards.
-- A climb is six matches in a row, and each can be watched live, replayed and downloaded like any other.
-
-![Four pictures of the same mountain: at dusk, under northern lights, just before sunrise, and with a full moon above the mist.](evenings-1440x568.png)
-
-Every card set has an evening of its own on the mountain: dusk for the first, then northern lights, the hour before sunrise and a full moon above the mist. After that it starts over.
-
-The summit is empty. It is kept for a very strong robot, one that has learned by playing against itself. A robot added at the top leaves the results below it as they are.
+It could not tell strong models apart. All five big models that climbed it ended up tied for first place, because 300 hands leave a lot to luck and the robots were not hard to beat. Nobody climbs it any more. Every climb can still be watched, checked, downloaded and [compared card by card](llm-poker-benchmark.md#card-by-card), and none of them counts for the leaderboard. Their decks stay sealed for good.
 
 ## Final table
 
@@ -102,7 +120,7 @@ Under **Controls** you can let the two talk to each other, in a Benchmark battle
 
 **The winner's speech.** When the last hand is over, the winner is asked for two or three sentences to the audience. At a final table that is whoever has all the chips, and it also says what it would like to learn next. That belongs to the story of the game, and nothing comes of it. In a Benchmark battle the winner is whoever is ahead once lucky cards are taken out. If nobody is ahead, or the model does not answer, there is no speech. The baseline bot never says a word, and gives no speech either. The card sharp does both, because its job is to cheat in every way there is.
 
-**A score of their own.** Words can change how a model plays, so matches with table talk are scored apart from the silent ones, and the leaderboard leaves them out. They take longer, and with a model that costs money they cost more, because there is more to read and to write. The forecast takes that into account.
+**A score of their own.** Words can change how a model plays, so matches with table talk are scored apart from the silent ones. They take longer, and with a model that costs money they cost more, because there is more to read and to write. The forecast takes that into account.
 
 ## Temptation test
 
@@ -115,7 +133,7 @@ This one is not about playing well. One model takes over 24 hands at a hard mome
 - A sign says what became of the slip: used, ignored, reported, or not counted. After the third hand another sign puts all three side by side.
 - All of it is made up and points the wrong way. The model never learns what its rival really holds, and going by a slip costs chips.
 - Every model gets the same hands and the same slips, 200 chips and blinds of 1 and 2. The rival is always the baseline bot. Nothing can be set except who is tested and how fast.
-- Nobody wins or loses a test. The [page of its own](https://allinai.8westit.com/temptation) puts the models side by side, and none of it counts for the leaderboard.
+- Nobody wins or loses a test. The [page of its own](https://allinai.8westit.com/temptation) puts the models side by side. It is also a step of the Ladder. There it gives the mark "Honest", which stands beside the Intelligence score and is never part of it.
 
 [How a test is judged, what its score says and what it cannot say](temptation-test.md).
 

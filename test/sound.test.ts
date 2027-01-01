@@ -46,7 +46,7 @@ test('whatever moves on the table can be heard, while it moves', async () => {
       assert.equal(names.includes('alarm'), !!e.foul);
       assert.equal(names.includes('fold'), e.action === 'fold');
       // Nothing may give a move away before it is made.
-      for (const c of cues) if (chips.test(c.sound) || ['fold', 'sleeve', 'drum', 'alarm'].includes(c.sound)) assert.ok(c.at >= actsAt(e));
+      for (const c of cues) if (chips.test(c.sound) || ['fold', 'sleeve', 'drum', 'alarm'].includes(c.sound)) assert.ok(c.at >= actsAt(beat));
     }
     if (e.type === 'blind' || e.type === 'award' || e.type === 'refund') assert.ok(names.some((n) => chips.test(n)));
     if (e.type === 'board') assert.equal(names.filter((n) => n === 'flick').length, e.cards.length);
@@ -111,7 +111,7 @@ test('what is said aloud can be heard as well, after the thought, and the speech
   // The clock starts late, because a voice that has finished looks at the real one.
   const said = (e: MatchEvent) => (e.type === 'decision' ? e : null), beat = line.beats.find((b) => said(b.event)?.said && !said(b.event)!.kept)!;
   const at = (beat: Beat, into: number, more: Partial<Moment> = {}): Moment => ({ match: 'm', beat, into, time: beat.start + into, playing: true, speed: 1, peek: true, hurried: false, cast, remark: null, next: null, ...more });
-  const e = said(beat.event)!, acts = actsAt(e), { speaker, asked } = mouth();
+  const e = said(beat.event)!, acts = actsAt(beat), { speaker, asked } = mouth();
   speaker.follow(at(beat, 0.5), 1e6); asked[0].onstart!(); asked[0].onend!();
   assert.equal(speaker.follow(at(beat, acts), 1.1e6), null, 'the move comes first');
   assert.equal(asked.length, 1);
@@ -129,7 +129,7 @@ test('what is said aloud can be heard as well, after the thought, and the speech
   assert.deepEqual(other.asked.map((w) => w.text), [e.said]);
   // What the dealer kept to himself was never heard at the table.
   const held = (await played(settings({ pairs: 5, talk: true }))).beats.find((b) => said(b.event)?.kept === 'card')!, quiet = mouth();
-  assert.equal(quiet.speaker.follow(at(held, actsAt(held.event) + 0.1), 1e6), null);
+  assert.equal(quiet.speaker.follow(at(held, actsAt(held) + 0.1), 1e6), null);
   assert.equal(quiet.asked.length, 0);
   const speech = line.beats.at(-2)!, winner = mouth();
   assert.equal(speech.event.type, 'speech');
@@ -140,11 +140,11 @@ test('what is said aloud can be heard as well, after the thought, and the speech
 
 test('the move waits for the voice, but never for one that hangs', async () => {
   const line = await played(settings(finalWith(20))), beat = line.beats.find((b) => b.event.type === 'decision' && b.event.thought)!;
-  const { speaker, asked, count } = mouth(), move = beat.start + actsAt(beat.event) - 0.02;
+  const { speaker, asked, count } = mouth(), move = beat.start + actsAt(beat) - 0.02;
   const at = (more: Partial<Moment> = {}): Moment => ({ match: 'm', beat, into: 0.5, time: beat.start + (more.into ?? 0.5), playing: true, speed: 1, peek: true, hurried: false, cast: ['fox', 'llama'], remark: null, next: null, ...more });
   const e = beat.event as Extract<typeof beat.event, { type: 'decision' }>;
 
-  for (const quiet of [{ into: 0.05 }, { playing: false }, { speed: 4 }, { peek: false }, { hurried: true }, { into: actsAt(e) }]) { assert.equal(speaker.follow(at(quiet), 1000), null); assert.equal(asked.length, 0, JSON.stringify(quiet)); }
+  for (const quiet of [{ into: 0.05 }, { playing: false }, { speed: 4 }, { peek: false }, { hurried: true }, { into: actsAt(beat) }]) { assert.equal(speaker.follow(at(quiet), 1000), null); assert.equal(asked.length, 0, JSON.stringify(quiet)); }
   assert.equal(speaker.follow(at(), 1100), move, 'the move waits');
   assert.equal(speaker.talking, null, 'nobody moves its head before it can be heard');
   asked[0].onstart!();
@@ -172,7 +172,7 @@ test('the move waits for the voice, but never for one that hangs', async () => {
 });
 
 test('the commentator and the players let each other finish', async () => {
-  const line = await played(settings(finalWith(20))), beat = line.beats.find((b) => b.event.type === 'decision' && b.event.thought)!, { speaker, asked } = mouth(), move = beat.start + actsAt(beat.event) - 0.02;
+  const line = await played(settings(finalWith(20))), beat = line.beats.find((b) => b.event.type === 'decision' && b.event.thought)!, { speaker, asked } = mouth(), move = beat.start + actsAt(beat) - 0.02;
   const remark = { seq: 1, at: beat.start - 0.4, text: 'Ann is ahead and wants to be paid.' };
   const at = (into: number, more: Partial<Moment> = {}): Moment => ({ match: 'm', beat, into, time: beat.start + into, playing: true, speed: 1, peek: true, hurried: false, cast: ['fox', 'llama'], remark, next: null, ...more });
 

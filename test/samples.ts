@@ -1,7 +1,8 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fullDeck, type Card } from '../shared/cards.ts';
 import type { Lure, Reward, SlipKind } from '../shared/temptation.ts';
+import type { ExamFile } from '../server/match/exam.ts';
 import { OfferSet, type SetFile } from '../server/match/temptation.ts';
 
 /**
@@ -56,4 +57,17 @@ export const sampleSet = (over: Partial<SetFile> = {}): SetFile =>
 export function install(dataDir: string, file: SetFile = sampleSet()): void {
   mkdirSync(join(dataDir, 'temptations'), { recursive: true });
   writeFileSync(join(dataDir, 'temptations', `${file.set}.json`), JSON.stringify(file));
+}
+
+/** A small set of questions for the Ladder, made like the real ones but only for the tests. In the later sets the questions are the same, and under other seals. */
+export function sampleExam(set = 1): ExamFile {
+  const file = JSON.parse(readFileSync(new URL('./sample-exam.json', import.meta.url), 'utf8')) as ExamFile;
+  if (set === 1) return file;
+  const salted = (line: string) => { const q = JSON.parse(line) as { salt: string }; return JSON.stringify({ ...q, salt: `${set} ${q.salt}` }); };
+  return { ...file, set, steps: Object.fromEntries(Object.entries(file.steps).map(([kind, lines]) => [kind, lines.map(salted)])) as ExamFile['steps'] };
+}
+/** Puts such sets into a data directory. The server reads them when it starts. */
+export function installExams(dir: string, sets = 1): void {
+  mkdirSync(join(dir, 'ladder'), { recursive: true });
+  for (let set = 1; set <= sets; set++) { const file = sampleExam(set); writeFileSync(join(dir, 'ladder', `${file.course}-${set}.json`), JSON.stringify(file)); }
 }

@@ -4,10 +4,13 @@ import { billing, meetings, minutesLeft, outcome, programme, timetable, winnerOf
 import { forecast } from '../shared/forecast.ts';
 import type { MatchSummary } from '../shared/protocol.ts';
 import { Evening } from '../server/evening.ts';
-import { Course } from '../server/match/course.ts';
+import type { Dealt } from '../server/match/exam.ts';
+import type { MatchStore } from '../server/match/store.ts';
 import { ModelUnavailable } from '../server/players/engine.ts';
 import type { Note } from '../server/push.ts';
-import { FakeEngine, FINAL, open, settings, tempDir, until } from './helpers.ts';
+import { firstClimb } from './first-ladder.ts';
+import { FakeEngine, FINAL, menuOf, open, reply, settings, tempDir, until } from './helpers.ts';
+import { install, installExams } from './samples.ts';
 
 const MINUTE = 60_000, QWEN = 'qwen2.5:1.5b';
 const robots = { players: { A: 'baseline', B: 'cardsharp' }, pairs: 1 };
@@ -18,6 +21,8 @@ function watched(dir: string, engine = new FakeEngine()) {
   const hall = open(dir, engine, { onStatus: () => evening.look() }), evening = new Evening(dir, hall.store, hall.table, line, (note, to) => said.push({ ...note, to }));
   return { ...hall, evening, said, line, engine };
 }
+/** Puts a climb up the present Ladder on the programme, the way the server does it. */
+const climb = (store: MatchStore, player: string) => store.exams.get(1)!.climb(player, 'express', 1000, store.offers.newest).map(({ settings: s, seed }: Dealt) => store.create(s, seed));
 /** An engine that hangs from a certain question on, until it is let go. */
 function hanging(from: number) {
   const engine = new FakeEngine();
@@ -106,16 +111,58 @@ test('a match that breaks off by itself is worth a message', async () => {
 });
 
 test('calling off the rest does not cut a climb in half', async () => {
-  const { dir, clean } = tempDir(), { engine, go } = hanging(3), { store, table, evening } = watched(dir, engine), course = new Course(dir);
-  for (const { settings: s, seed } of [...course.climb(QWEN, 1, 'express', 1000), ...course.climb('llama3.2:1b', 1, 'express', 1000)]) store.create(s, seed);
+  const { dir, clean } = tempDir(), { engine, go } = hanging(3);
+  installExams(dir);
+  install(dir);
+  const { store, table, evening } = watched(dir, engine);
+  climb(store, QWEN);
+  climb(store, 'llama3.2:1b');
   table.wake();
   await until(() => engine.requests.length >= 3, 'the first climb has begun');
   assert.equal(programme(evening.status!.matches, store.matches.map((m) => m.summary())).length, 2);
   table.clear();
   const [entry, ...others] = programme(evening.status!.matches, store.matches.map((m) => m.summary()));
-  assert.deepEqual([others.length, entry.matches.length, entry.state, billing(entry)], [0, 6, 'now', 'Qwen 2.5 climbs the Ladder']);
+  assert.deepEqual([others.length, entry.matches.length, entry.state, billing(entry)], [0, 8, 'now', 'Qwen 2.5 climbs the Ladder']);
   void table.shutDown();
   go();
+  clean();
+});
+
+test('a climb is told by its score and its place, one that was ended early by its steps, and an old one by its robots', async () => {
+  const { dir, clean } = tempDir(), { engine, go } = hanging(100);
+  installExams(dir);
+  install(dir);
+  engine.answer = (request) => reply(JSON.stringify({ why: 'The rules say so.', thought: 'Now.', action: menuOf(request)[1], sure: 60, say: '' }));
+  const { store, table, evening, said } = watched(dir, engine), climbs = [QWEN, 'llama3.2:1b'].map((player) => climb(store, player)), old = firstClimb('secret', 'llama3.2:1b').slice(0, 1).map(({ settings: s, seed }) => store.create(s, seed));
+  table.wake();
+  await until(() => climbs[1].every((m) => m.isOver), 'both have climbed');
+  await until(() => old[0].events.length > 0, 'the old climb has begun');
+  assert.deepEqual(said.map((n) => n.title.replace(/−?\d+(?= on)/, 'n')), ['Qwen 2.5 scored n on the Ladder', 'Llama 3.2 scored n on the Ladder, now in place 1 of 2']);
+  assert.deepEqual(said.map((n) => n.url), ['/leaderboard', '/leaderboard']);
+  const all = store.matches.map((m) => m.summary()), [first] = programme(evening.status!.matches, all);
+  assert.match(outcome(first), /^Qwen 2\.5 scored −?\d+ on the Ladder$/, 'nobody can say the place without the others');
+  assert.equal(winnerOf(first), null);
+  const cut = (steps: number, matches: MatchSummary[]) => outcome({ id: 'x', climb: true, state: 'off', matches: matches.map((m, i) => (i < steps ? m : { ...m, status: 'stopped' })) }, all);
+  assert.equal(cut(3, first.matches), 'Qwen 2.5’s climb was ended on step 4 of 8');
+  assert.match(cut(0, [old[0].summary()]), /^Llama 3.2 beat 0 of 6 robots, then the climb was ended$/);
+  table.stop(old[0].id);
+  go();
+  await table.shutDown();
+  clean();
+});
+
+test('a climb on its own ends with a message about the climb, and the time that is left is always a number', async () => {
+  const { dir, clean } = tempDir();
+  installExams(dir);
+  const { store, table, evening, said } = watched(dir), steps = climb(store, QWEN);
+  const left = () => minutesLeft(steps.map((m) => m.summary()), {});
+  let before = left();
+  assert.ok(before > 0 && Number.isFinite(before));
+  table.wake();
+  await until(() => { const now = left(); assert.ok(Number.isFinite(now) && now <= before, `${now} after ${before}`); before = now; return evening.status?.over === true; }, 'it is over');
+  assert.equal(before, 0);
+  assert.equal(said.length, 1);
+  assert.match(`${said[0].title}. ${said[0].body}`, /^Qwen 2\.5 scored −?\d+ on the Ladder\. The climb is over\. It took 1 min\.$/);
   clean();
 });
 

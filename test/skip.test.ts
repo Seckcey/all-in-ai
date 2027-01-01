@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { ROBOTS } from '../shared/ladder.ts';
+import { ROBOTS, STEPS } from '../shared/ladder.ts';
 import type { MatchEvent } from '../shared/protocol.ts';
 import { Timeline, TUNNEL_SECONDS, type LeftOut } from '../web/src/replay/timeline.ts';
 import { board } from '../web/src/words.ts';
@@ -101,7 +101,7 @@ test('a final table has no swapped hands, so nothing is ever left out', () => {
 });
 
 test('the departure board has room for the robots of the Ladder', () => {
-  const names = ROBOTS.map((r) => (r.id === 'baseline' ? 'Baseline' : r.name));
+  const names = [...ROBOTS, ...STEPS.filter((s) => s.task === 'tempt')].map((r) => (r.id === 'baseline' ? 'Baseline' : r.name));
   for (const robot of names) for (const beat of new Timeline(paired).beats) for (const acting of [false, true]) {
     const { now, last } = board(beat, acting, (seat, t) => (t.seats[seat] === 'A' ? 'Gemini 3.8' : robot));
     for (const choices of [now, last]) assert.ok(choices.some((c) => c.length <= 24), choices.at(-1));
