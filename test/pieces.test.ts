@@ -160,6 +160,15 @@ describe('an answer that comes in pieces', () => {
       }
     });
 
+    if (provider === 'google' || provider === 'xai') it(`${provider}: has every name on it that was on one of its pieces`, async () => {
+      const key = provider === 'google' ? 'modelVersion' : 'model', renamed = (names: string[]) => stream.map((e, i) => ({ ...e, [key]: names[Math.min(i, names.length - 1)] }));
+      for (const [names, expected] of [[['m-1', 'm-2'], 'm-1//m-2'], [['m-1'], 'm-1'], [['', 'm-2'], 'm-2'], [['m-1', ''], 'm-1']] as [string[], string][]) {
+        pretend({ stream: renamed(names) });
+        const answer = await askHosted(provider, name(), KEY, question, never());
+        assert.deepEqual([answer.text, answer.model], [ANSWER, expected]);
+      }
+    });
+
     it(`${provider}: only where there is a lot of thinking to do, and everything else is asked as before`, async () => {
       const { effort: _, ...usual } = question, sent = pretend({ whole });
       for (const job of [usual, { ...question, effort: 'low' }]) await askHosted(provider, name(), KEY, job as typeof question, never());

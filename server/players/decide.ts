@@ -89,7 +89,7 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
   } else {
     let asked = 0;
     try {
-      const { text, ms, promptTokens, replyTokens, digest, outside } = await options.engine.chat({
+      const { text, ms, promptTokens, replyTokens, digest, outside, model } = await options.engine.chat({
         model: player.id,
         system: secret?.system ?? systemPrompt(options.settings),
         user: secret?.user ?? questionFor(player, turn)!,
@@ -104,7 +104,7 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
       });
       latencyMs = ms;
       raw = text;
-      Object.assign(answer, { reply: secret ? secret.readable(text) : text, promptTokens, replyTokens, ...(digest && { digest }), ...(asked > 1 && { asked }), ...(outside !== undefined && { outside }) });
+      Object.assign(answer, { reply: secret ? secret.readable(text) : text, promptTokens, replyTokens, ...(digest && { digest }), ...(asked > 1 && { asked }), ...(model && { model }), ...(outside !== undefined && { outside }) });
       // Every move has to be the model's own. One that came with help does not count, whatever it was.
       if (outside) return fallBack('outside_help', `The answer came with ${outside}`, latencyMs);
     } catch (error) {
@@ -125,11 +125,11 @@ export async function decide(player: PlayerInfo, turn: Turn, options: DecideOpti
 export async function askForSpeech(player: PlayerInfo, hands: number, { engine, settings, seed, signal }: DecideOptions): Promise<Omit<Exchange, 'seq' | 'hand' | 'player'> & { reply: string; latencyMs: number }> {
   const prompt = speechPrompt({ format: settings.format, hands });
   if (player.kind === 'test') return { prompt, reply: sharpSpeech(seed), latencyMs: 0 };
-  const { text, ms, promptTokens, replyTokens, digest, outside } = await engine.chat({
+  const { text, ms, promptTokens, replyTokens, digest, outside, model } = await engine.chat({
     model: player.id, system: systemPrompt(settings), user: prompt, schema: speechSchema(), room: SPEECH_ROOM, ...memoryFor(settings),
     temperature: settings.temperature, seed: seedOf(seed), timeoutMs: settings.timeoutMs, signal,
   });
-  return { prompt, reply: text, promptTokens, replyTokens, ...(digest && { digest }), ...(outside !== undefined && { outside }), latencyMs: ms };
+  return { prompt, reply: text, promptTokens, replyTokens, ...(digest && { digest }), ...(model && { model }), ...(outside !== undefined && { outside }), latencyMs: ms };
 }
 
 /** What came back for a question of the Ladder, or why nothing did. It is read once its hand is on the table. */

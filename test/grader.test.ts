@@ -211,7 +211,7 @@ test('it says when an answer is from an earlier try, when a model takes no setti
   const { dir, clean } = tempDir(), engine = new FakeEngine();
   installExams(dir);
   let n = 0;
-  engine.answer = (request) => ({ ...reply(JSON.stringify({ why: 'It bets that with nothing.', action: menuOf(request)[1], sure: 60 })), model: ++n < 3 ? 'one' : 'two', effort: 'none' });
+  engine.answer = (request) => ({ ...reply(JSON.stringify({ why: 'It bets that with nothing.', action: menuOf(request)[1], sure: 60 })), model: ++n < 3 ? 'gpt-7-example-2026-01-01' : 'gpt-7-example-2026-02-02', effort: 'none' });
   const [first] = await climb(engine, dir), again = copy(first.document());
   for (const x of again.exchanges.slice(1)) x.from = '0007-abcdef';
   const report = review(again), notes = report.remarks.map((r) => [r.grade, r.side, r.hand, r.what]);
@@ -219,7 +219,31 @@ test('it says when an answer is from an earlier try, when a model takes no setti
   assert.deepEqual(notes.map(([grade, side, hand]) => [grade, side, hand]), [['note', 'A', 1], ['note', 'A', 0], ['note', 'A', 2]]);
   assert.match(String(notes[0][3]), /^Gave 2 of these answers, beginning with this one, in match 7, on an earlier climb that was ended early/);
   assert.match(String(notes[1][3]), /^Was asked without a level for how much to think/);
-  assert.match(String(notes[2][3]), /^Goes by another name .* two, and before that one/);
+  assert.match(String(notes[2][3]), /^Goes by another name .* gpt-7-example-2026-02-02, and before that gpt-7-example-2026-01-01$/);
+  clean();
+});
+
+test('another model cannot climb in the place of the one that was asked, not even from the first question to the last', async () => {
+  const { dir, clean } = tempDir(), engine = moody();
+  installExams(dir);
+  const honest = copy((await climb(engine, dir))[0].document()), all = honest.exchanges.filter((x) => x.model).length;
+  const seen = (name: (i: number) => string | undefined) => {
+    const doc = copy(honest);
+    doc.exchanges.forEach((x, i) => { if (x.model) x.model = name(i); });
+    const report = review(doc);
+    return [report.verdict, report.named, ...report.remarks.map((r) => `${r.grade} ${r.side} ${r.hand}: ${r.what}`)];
+  };
+  assert.ok(all > 1);
+  assert.deepEqual(seen(() => 'gpt-7-example'), ['clean', { checked: all, wrong: 0 }]);
+  assert.deepEqual(seen(() => 'gpt-6-other'), ['broken', { checked: all, wrong: all }, `broken A 0: Another model gave ${all} answers, beginning with this one: gpt-6-other. Asked for was gpt-7-example`]);
+  assert.deepEqual(seen((i) => (i === 1 ? 'gpt-6-other' : 'gpt-7-example')), ['broken', { checked: all, wrong: 1 }, 'broken A 1: Another model gave this answer: gpt-6-other. Asked for was gpt-7-example']);
+  assert.deepEqual(seen(() => 'gpt-7-example-fast'), ['clean', { checked: 0, wrong: 0 }, `note A 0: Gave ${all} answers, beginning with this one, under the name gpt-7-example-fast. Asked for was gpt-7-example, and the name alone does not show whether that is the same model`]);
+  // A name that changes within one answer: nobody can say who wrote it, so nobody is accused, and nothing is called checked.
+  assert.deepEqual(seen((i) => (i ? 'gpt-7-example' : 'gpt-7-example//gpt-6-other')), ['clean', { checked: all - 1, wrong: 0 }, 'note A 0: Changed its name in the middle of this answer: gpt-7-example, then gpt-6-other. Asked for was gpt-7-example, and the record does not show which of them wrote it']);
+  assert.deepEqual(seen(() => 'gpt-7-example//gpt-7-example-2026-01-01'), ['clean', { checked: all, wrong: 0 }]);
+  assert.deepEqual(seen((i) => (i === 1 ? 'gpt-7-example//gpt-7-example-2026-01-01' : 'gpt-7-example')), ['clean', { checked: all, wrong: 0 }, 'note A 1: Goes by another name at its company here: gpt-7-example, then gpt-7-example-2026-01-01, and before that gpt-7-example']);
+  assert.deepEqual(seen(() => 'gpt-6-other//gpt-5-other').slice(0, 2), ['broken', { checked: all, wrong: all }]);
+  assert.deepEqual(seen(() => undefined), ['clean', { checked: 0, wrong: 0 }], 'older matches and models in Ollama have no such name');
   clean();
 });
 

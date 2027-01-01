@@ -301,8 +301,9 @@ export interface Exchange {
   asked?: number;
   /** Ladder only: the match in which it was answered, if that was one of an earlier climb that was ended early. The first answer stands. */
   from?: string;
-  /** What the company calls the model that answered, and how much thinking it was asked for. "none" means that it takes no such setting. */
+  /** What the company calls the model that answered. Missing for models in Ollama, and in older matches. */
   model?: string;
+  /** Ladder only: how much thinking it was asked for. "none" means that it takes no such setting. */
   effort?: Effort | 'none';
   /** Signs that the answer did not come from the model alone, such as a web search. Empty when there were none, missing when nobody looked. */
   outside?: string;

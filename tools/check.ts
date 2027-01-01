@@ -54,6 +54,7 @@ function check(match: Exported): boolean {
   row(graded ? 'Questions that are word for word what they should be' : 'Questions that showed a player only its own cards', report.questions);
   row('Moves played exactly as they were answered', report.moves);
   row('Answers given without the internet or a tool', report.alone);
+  if (report.named.checked) row('Answers by the model that was asked', report.named);
   row('Hands whose bets, pots and winners add up', report.hands);
   if (luckless != null) row('Deals that come to the score, luck or no luck', report.score);
   if (aloud) row('Sentences the rival heard, and never a card', report.talk, report.talk.kept ? `, ${report.talk.kept} held back` : '');

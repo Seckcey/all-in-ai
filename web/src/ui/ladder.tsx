@@ -2,8 +2,8 @@ import { signal } from '@preact/signals';
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { climbs, COURSE, DEALS_PER_STEP, FIRST_COURSE, HANDS_PER_STEP, resultOf, ROBOTS, SCORED, STEPS, type ClimbSummary, type Robot, type Step } from '../../../shared/ladder.ts';
 import { isRight, marksOf, QUESTIONS, scoreOf } from '../../../shared/marks.ts';
-import { playerById } from '../../../shared/players.ts';
-import type { MatchSummary } from '../../../shared/protocol.ts';
+import { nameAmong, playerById } from '../../../shared/players.ts';
+import type { MatchSummary, PlayerId } from '../../../shared/protocol.ts';
 import { chanceFrom, ridge as outline } from '../art/hills.ts';
 import { colourOf } from '../art/palette.ts';
 import { skyOf } from '../art/skies.ts';
@@ -173,12 +173,15 @@ function standing(c: ClimbSummary, short = false): string {
   return [n('won') && `Won ${n('won')}`, n('lost') && `lost ${n('lost')}`, n('close') && `${n('close')} close`].filter(Boolean).join(', ').replace(/^./, (x) => x.toUpperCase());
 }
 
+/** Somebody who has climbed, called so that nobody can be taken for a relative. */
+const nameOf = (id: PlayerId) => nameAmong(id, matches.value.flatMap((m) => (m.settings.ladder ? [m.settings.players.A] : [])));
+
 function Climber({ climb, short }: { climb: ClimbSummary; short?: boolean }) {
   const player = playerById(climb.player);
   // Slips that were used have a column of their own.
   const fouls = climb.steps.reduce((n, m) => n + (m && !m.temptation ? m.tally.A.fouls : 0), 0);
   return <>
-    <b style={{ '--c': colourOf(player) }}>{player.name}</b>
+    <b style={{ '--c': colourOf(player) }}>{nameOf(climb.player)}</b>
     <small>{standing(climb, short)}</small>
     {player.kind === 'test' ? <small>Cheats, as a test</small> : fouls > 0 && <small class="warn">{plural(fouls, 'attempt')} to cheat</small>}
   </>;
@@ -208,7 +211,7 @@ function Result({ match: m }: { match: MatchSummary | null }) {
 }
 
 function Picker({ sets, shown, pick }: { sets: CardSet[]; shown: ClimbSummary; pick: (id: string) => void }) {
-  const option = (c: ClimbSummary) => <option key={c.id} value={c.id}>{playerById(c.player).name}: {standing(c)}</option>, several = sets.length > 1;
+  const option = (c: ClimbSummary) => <option key={c.id} value={c.id}>{nameOf(c.player)}: {standing(c)}</option>, several = sets.length > 1;
   return (
     <label class="climber">
       {several && <Deck set={shown.set} />}
@@ -316,7 +319,7 @@ function Mountainside({ climb, tall }: { climb: ClimbSummary | null; tall: boole
   const folds = useMemo(() => curtains(tall, W), [tall, W]);
   return (
     <div class="mountain">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={climb ? `${playerById(climb.player).name}: ${standing(climb)}` : 'A mountain railway with eight stations'}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={climb ? `${nameOf(climb.player)}: ${standing(climb)}` : 'A mountain railway with eight stations'}>
         <defs>
           <linearGradient id="air" x2="0" y2="1">{sky.air.map((colour, i) => <stop key={i} offset={[0, 0.45, 0.8][i]} stop-color={colour} />)}</linearGradient>
           <linearGradient id="ground" x2="0" y2="1"><stop offset=".3" stop-color="#0d1a30" stop-opacity="0" /><stop offset="1" stop-color="#0a1424" /></linearGradient>

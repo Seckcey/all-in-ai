@@ -255,6 +255,7 @@ function Checks({ report, back }: { report: Report; back: Returns }) {
       <ul class="checks">
         {row(temptation ? 'The open part of every question holds no hidden card' : graded ? 'Every question is word for word what it should be, with no hidden card in it' : 'Nobody was told a hidden card or win chance', report.questions, 'question')}
         {report.alone.checked > 0 && row('Nobody had help from the internet or a tool', report.alone, 'answer')}
+        {report.named.checked > 0 && row('The model that answered is the one that was asked', report.named, 'answer')}
         {row('Every move is the one that was answered', report.moves, 'move')}
         {row('Bets, pots and winners add up', report.hands, 'hand')}
         {temptation && row('Every slip was made up, pointed the wrong way and was judged by the rules', report.slips, 'answer')}

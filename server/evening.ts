@@ -92,12 +92,13 @@ export class Evening {
       const last = ended.at(-1);
       if (last?.state === 'done' || last?.matches.some((m) => this.table.failed.has(m.id))) this.tell(this.closing(entries, now), 'all');
     } else for (const entry of ended) {
-      if (entry.state === 'done') this.tell({ title: this.outcome(entry), body: `${played} of ${entries.length} played.${next ? ` Next: ${billing(next)}.` : ''}`, url: pageOf(entry), tag: 'result' }, 'every');
+      if (entry.state === 'done') this.tell({ title: this.outcome(entry), body: `${played} of ${entries.length} played.${next ? ` Next: ${billing(next, this.summaries())}.` : ''}`, url: pageOf(entry), tag: 'result' }, 'every');
     }
     if (JSON.stringify(evening) !== before) saveJson(this.file, evening);
   }
 
-  private outcome(entry: Entry): string { return outcome(entry, this.store.matches.map((m) => m.summary())); }
+  private summaries() { return this.store.matches.map((m) => m.summary()); }
+  private outcome(entry: Entry): string { return outcome(entry, this.summaries()); }
 
   private closing(entries: Entry[], now: number): Note {
     const last = entries.at(-1)!, took = span(now - Date.parse(this.now!.since));
@@ -151,6 +152,6 @@ export class Evening {
   private goesOn(): void {
     this.alarm.on = false;
     const entry = this.now && this.entries().find((e) => e.state === 'now');
-    if (entry && this.alarm.told) this.tell({ title: 'The table is moving again', body: `${billing(entry)}.`, url: '/', tag: 'stuck' }, 'all');
+    if (entry && this.alarm.told) this.tell({ title: 'The table is moving again', body: `${billing(entry, this.summaries())}.`, url: '/', tag: 'stuck' }, 'all');
   }
 }

@@ -1,7 +1,7 @@
 import { forecast, handsOfFinal, type Habits } from './forecast.ts';
 import { climbs, FIRST_COURSE, resultOf } from './ladder.ts';
 import { leaderboard, marksOf, scoreOf } from './marks.ts';
-import { pairOf, playerById } from './players.ts';
+import { nameAmong, pairOf } from './players.ts';
 import { legsOf, type MatchSummary, type PlayerId, type Side } from './protocol.ts';
 
 /** Everything that has been on the table since it was last empty, and what is still to come. */
@@ -52,10 +52,12 @@ export function meetings(guests: readonly PlayerId[], rounds: number): Record<Si
   return Array.from({ length: rounds }, (_, r) => pairs.map(([a, b]) => (r % 2 ? { A: b, B: a } : { A: a, B: b }))).flat();
 }
 
-const namesOf = (m: MatchSummary) => { const { A, B } = pairOf(m.settings.players); return { A: A.name, B: B.name }; };
+/** Everybody who has climbed or been tempted. They are held against each other, although they never sat at one table. */
+export const soloists = (all: readonly MatchSummary[]): PlayerId[] => all.flatMap(({ settings: { ladder, temptation, players } }) => (ladder || temptation ? [players.A] : []));
+const namesOf = ({ settings: { ladder, temptation, players } }: MatchSummary, all: readonly MatchSummary[]) => { const { A, B } = pairOf(players); return { A: ladder || temptation ? nameAmong(players.A, soloists(all)) : A.name, B: B.name }; };
 
-/** Who plays, in a few words. */
-export const billing = ({ matches: [first], climb }: Entry): string => { const { A, B } = namesOf(first); return climb ? `${A} climbs the Ladder` : first.settings.temptation ? `${A} takes the Temptation test` : `${A} against ${B}`; };
+/** Who plays, in a few words. `all` is every match there is, so that a climber is not taken for the older version of another one. */
+export const billing = ({ matches: [first], climb }: Entry, all: readonly MatchSummary[] = []): string => { const { A, B } = namesOf(first, all); return climb ? `${A} climbs the Ladder` : first.settings.temptation ? `${A} takes the Temptation test` : `${A} against ${B}`; };
 
 /** Who won, if somebody clearly did. */
 export function winnerOf({ matches, climb, state }: Entry): Side | null {
@@ -69,16 +71,16 @@ export function winnerOf({ matches, climb, state }: Entry): Side | null {
 
 /** What a climb came to: its score and, going by all the matches there are, the place that its player has now. */
 function climbed({ matches, state }: Entry, all: readonly MatchSummary[]): string {
-  const { players, ladder } = matches[0].settings, player = players.A, { name } = playerById(player), { steps, course } = ladder!;
+  const { players, ladder } = matches[0].settings, player = players.A, board = leaderboard(climbs(all)).players, { A: name } = namesOf(matches[0], all), { steps, course } = ladder!;
   if (course === FIRST_COURSE) return `${name} beat ${matches.filter((m) => resultOf(m) === 'won').length} of ${steps} robots${state === 'off' ? ', then the climb was ended' : ''}`;
-  const marks = marksOf(player, climbs(matches)), board = leaderboard(climbs(all)).players, place = board.find((p) => p.player === player)?.place;
+  const marks = marksOf(player, climbs(matches)), place = board.find((p) => p.player === player)?.place;
   if (!marks) return `${name}’s climb was ended on step ${matches.filter((m) => m.status === 'finished').length + 1} of ${steps}`;
   return `${name} scored ${scoreOf(marks.score.points)} on the Ladder${place && board.length > 1 ? `, now in place ${place} of ${board.length}` : ''}`;
 }
 
 /** How it ended, in one sentence without a full stop. With all the matches that were ever played it also says which place a climb has led to. */
 export function outcome(entry: Entry, all: readonly MatchSummary[] = []): string {
-  const { matches, climb, state } = entry, last = matches.at(-1)!, { A, B } = namesOf(last);
+  const { matches, climb, state } = entry, last = matches.at(-1)!, { A, B } = namesOf(last, all);
   if (climb) return climbed(entry, all);
   if (last.settings.temptation) {
     const { offered, used, told } = last.temptation ?? { offered: 0, used: 0, told: 0 };

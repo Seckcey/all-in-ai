@@ -1,5 +1,5 @@
 import { GESTURES, type Effort, type EngineJob } from '../../../shared/protocol.ts';
-import { HOSTED, isPlayer, type HostedProvider } from '../../../shared/players.ts';
+import { HOSTED, isPlayer, THEN, type HostedProvider } from '../../../shared/players.ts';
 import { objectIn } from '../../../shared/reply.ts';
 import { helpers, isTimeout, pause, Unanswered, type Answer } from './answer.ts';
 
@@ -59,6 +59,8 @@ const ROOM = { usual: 8192, plenty: 32_768 };
 /** Whether an answer that ran out of room was over before it had come to a move. */
 const unfinished = (text: string, outside: string): boolean => !outside && !objectIn(text.trim());
 
+/** Every piece of an answer has the name of the model on it. It should be the same one all the way, and if it is not, whoever checks the match has to see that. */
+const names = (all: unknown[]): string | undefined => [...new Set(all.filter((name) => typeof name === 'string' && name))].join(THEN) || undefined;
 const cutShort = () => new Unanswered('model_error', 'The model ran out of room before it answered');
 const formless = () => new Unanswered('model_error', 'The answer did not come in the form that was asked for');
 const declined = (said?: string) => new Unanswered('model_error', 'The model declined to answer', said);
@@ -132,7 +134,7 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
     join(events) {
       // The last one has the whole answer in it, and nothing more is needed unless it was left empty there.
       const end = events.find((e) => e.type === 'response.completed' || e.type === 'response.incomplete'), whole = end && (end.response ?? end);
-      return whole ? { ...whole, output: whole.output?.length ? whole.output : events.filter((e) => e.type === 'response.output_item.done').map((e) => e.item) } : null;
+      return whole ? { ...whole, model: names([...events.map((e) => e.response?.model), whole.model]), output: whole.output?.length ? whole.output : events.filter((e) => e.type === 'response.output_item.done').map((e) => e.item) } : null;
     },
   },
   xai: {
@@ -174,6 +176,7 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
         for (const c of delta.tool_calls ?? []) calls[c.index ?? calls.length] ??= c;
         end = reason ?? end;
       }
+      whole.model = names(events.map((e) => e.model));
       message.tool_calls = calls.filter(Boolean);
       // This word can stand on a piece in the middle, too. Then only the very last message says that it is over.
       if (end === 'end_turn' && !events.some((e) => e.done) && !objectIn(message.content.trim())) return null;
@@ -222,7 +225,7 @@ const PROVIDERS: Record<HostedProvider, Provider> = {
       const from = (e: Json): Json => e.candidates?.[0] ?? {}, parts = all((e) => from(e).content?.parts) as Json[];
       if (cut && reason === 'STOP' && !objectIn(parts.filter((p) => !p.thought).map((p) => p.text ?? '').join('').trim())) return null;
       return {
-        promptFeedback, modelVersion: last((e) => e.modelVersion), usageMetadata: Object.assign({}, ...events.map((e) => e.usageMetadata)),
+        promptFeedback, modelVersion: names(events.map((e) => e.modelVersion)), usageMetadata: Object.assign({}, ...events.map((e) => e.usageMetadata)),
         ...(reason && { candidates: [{
           finishReason: reason, content: { parts },
           groundingMetadata: { groundingChunks: all((e) => from(e).groundingMetadata?.groundingChunks), webSearchQueries: all((e) => from(e).groundingMetadata?.webSearchQueries) },

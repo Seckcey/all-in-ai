@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Timeline, type DecisionEvent } from '../web/src/replay/timeline.ts';
 import { FEW, pilePlaces, stackPlaces } from '../web/src/stage/chips.ts';
-import { board, count, did, doing, listed, nth, worth } from '../web/src/words.ts';
+import { board, count, did, doing, listed, nth, shortName, worth } from '../web/src/words.ts';
 import { finalWith, open, settings, tempDir, until } from './helpers.ts';
 
 test('chips are written the way people write them', () => {
@@ -43,6 +43,16 @@ test('the chips on the table always add up, in a handful of columns', () => {
       assert.ok(places.length <= 60 && wide < radius * 5.5 && high < height * 17, `${amount}: ${places.length} chips, ${wide.toFixed(3)} wide, ${high.toFixed(3)} high`);
     }
   }
+});
+
+test('two relatives leave out the word they share where there is little room', () => {
+  const read = (a: string, b: string) => [shortName({ id: 'x', name: a }, b), shortName({ id: 'y', name: b }, a)];
+  assert.deepEqual(read('GPT 6.3 Astra', 'GPT 6.2 Sol'), ['6.3 Astra', '6.2 Sol']);
+  assert.deepEqual(read('Gemini 3.8 Flash Lite', 'Gemini 3.8 Flash'), ['3.8 Flash Lite', '3.8 Flash']);
+  assert.deepEqual(read('GPT 6.3', 'Grok 4.7'), ['GPT 6.3', 'Grok 4.7']);
+  assert.deepEqual(read('GPT 5', 'GPT 5 Mini'), ['GPT 5', '5 Mini']);
+  assert.deepEqual(read('Opus 4.5', 'Opus 5.6'), ['Opus 4.5', 'Opus 5.6'], 'a number alone is no name');
+  assert.equal(shortName({ id: 'baseline', name: 'Baseline bot' }, 'GPT 6.3'), 'Baseline');
 });
 
 test('a few names in a row read like a sentence', () => {

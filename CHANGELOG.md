@@ -4,6 +4,8 @@ What has changed in All-in Ai, formerly Model Poker. There are no numbered relea
 
 ## 2026-12-31
 
+- **Full names where two relatives meet:** the leaderboard, the comparison, the Ladder and the messages on a phone now say GPT 6.2 Sol and GPT 6.3 Astra, and so does a match between the two. Without the last word it sounded as if a newer version of one model had got worse, and they are two different models.
+- **Fair play checks who answered:** every answer from a company is compared with the model that was asked, in every kind of match. Until now it only noticed when the name changed in the middle of a step of the Ladder, and not when another model gave all the answers. If the name changes in the middle of an answer, both names are on record. Every match that has names on record passes.
 - **More time on the Ladder:** every model now has 20 minutes for a question instead of 280 seconds, so that one that thinks slowly is not marked down for it. Long answers now arrive in pieces, because a line that is silent for minutes is easily cut on the way. The questions, the scoring and all climbs until now stay as they are.
 - **A lost line no longer counts as a mistake:** if the connection to a company drops and there is not enough time left, the match pauses and asks again later. This goes for every kind of match.
 - **The table knows when to wait for you:** after three lost answers in a row it stops trying by itself, because every try can cost money, and your phone hears about it. A pause now holds, whatever else goes wrong meanwhile, and even if it comes during the last question of a match: then the next one waits.

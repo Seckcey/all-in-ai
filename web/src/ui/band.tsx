@@ -3,11 +3,11 @@ import { useRef } from 'preact/hooks';
 import type { Card } from '../../../shared/cards.ts';
 import { soFar } from '../../../shared/evaluate.ts';
 import { odds, type Odds } from '../../../shared/odds.ts';
-import { legsOf, type PlayerInfo, type Seat } from '../../../shared/protocol.ts';
+import { legsOf, type Seat } from '../../../shared/protocol.ts';
 import { explains, remark } from '../commentator.ts';
 import { said, type Table } from '../replay/timeline.ts';
 import { sideOf, status, viewer } from '../state.ts';
-import { board, brief, capital, cardText, count, DONE, did, NOW, percents, robotIn, seconds, why } from '../words.ts';
+import { board, brief, capital, cardText, count, DONE, did, NOW, percents, robotIn, seconds, shortName, why } from '../words.ts';
 import { fit, Flaps } from './flaps.tsx';
 import { Cards, Check, GestureSign, Left, Link, Mic, Next, Pause, Play, Previous, Right, Swap } from './icons.tsx';
 import { Journey, LineMap } from './linemap.tsx';
@@ -40,9 +40,8 @@ export const guesses = computed<Table['guesses']>(() => {
   return e?.type === 'decision' && !viewer.acting.value ? said(seen.value.guesses, e) : seen.value.guesses;
 });
 
-const flapName = (seat: Seat, t: Table) => { const { side, player } = sideOf(seat, t.seats); return (side === 'B' && robotIn(t)) || short(player); };
-/** The one name that is too long for a board or a phone. */
-const short = (player: PlayerInfo) => (player.id === 'baseline' ? 'Baseline' : player.name);
+const short = (seat: Seat, seats: Table['seats']) => shortName(sideOf(seat, seats).player, sideOf(seat ? 0 : 1, seats).player.name);
+const flapName = (seat: Seat, t: Table) => (t.seats[seat] === 'B' && robotIn(t)) || short(seat, t.seats);
 
 function Departures() {
   const beat = viewer.beat.value;
@@ -69,7 +68,7 @@ function Plate({ seat }: { seat: Seat }) {
   const tight = useWidth(plate, narrow.peek() ? 186 : 366) < 345;
   const beat = viewer.beat.value;
   const table = seen.value;
-  const { side, player, colour } = sideOf(seat, beat?.after.seats ?? table.seats);
+  const seats = beat?.after.seats ?? table.seats, { side, player, colour } = sideOf(seat, seats), name = narrow.value ? short(seat, seats) : player.name;
   const e = beat?.event;
   const gesturing = e?.type === 'decision' && e.seat === seat && !viewer.acting.value;
   const act = gesturing ? e : table.acts[seat];
@@ -96,7 +95,7 @@ function Plate({ seat }: { seat: Seat }) {
     <section ref={plate} class={`plate seat${seat} ${turn || gesturing || (table.winner && !beaten) ? 'on' : ''} ${table.folded[seat] || beaten ? 'out' : ''}`} style={{ '--sign': colour }} aria-label={player.name}>
       <div class="sign" title={act && !still ? capital(DONE[act.gesture]) : undefined}>{act && !still ? <GestureSign gesture={act.gesture} key={act.seq} /> : <span class="dot" />}</div>
       <div class="who">
-        <h2 class={(called ?? player.name).length > (table.stacks[seat] > 9999 ? 8 : 9) ? 'long' : ''}><span class="called"><span>{called ?? (narrow.value ? short(player) : player.name)}</span>{(player.kind === 'model' || player.id.startsWith('robot/')) && player.detail !== called && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
+        <h2 class={(called ?? name).length > (table.stacks[seat] > 9999 ? 8 : 9) ? 'long' : ''}><span class="called"><span>{called ?? name}</span>{(player.kind === 'model' || player.id.startsWith('robot/')) && player.detail !== called && <small>{player.detail}</small>}</span>{table.button === seat && table.hand >= 0 && <abbr class="button" title="Dealer button">D</abbr>}</h2>
         <div class="words">
         <p class="deed">{act && !gesturing && !turn && !table.award && (act.foul ? <b class="stamp">Caught</b> : act.source === 'fallback' && <b class="stamp">Fallback</b>)}{line}</p>
         <p class={`manner ${cards ? 'cards' : ''}`}>{cards ? <CardsLine cards={cards} tight={tight} label={table.shown?.[seat].label ?? soFar(cards, table.board)} /> : manner}</p>

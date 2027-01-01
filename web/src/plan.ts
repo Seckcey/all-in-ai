@@ -1,7 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import { programme, timetable, type Stop } from '../../shared/evening.ts';
 import { billFor, forecast, isPaid, total, type Bill, type Forecast, type Habits, type Planned } from '../../shared/forecast.ts';
-import { HOSTED, HOSTED_PROVIDERS, hostedModel, pairOf, playerById } from '../../shared/players.ts';
+import { HOSTED, HOSTED_PROVIDERS, hostedModel, nameAmong, pairOf } from '../../shared/players.ts';
 import { priceOf, type Price } from '../../shared/prices.ts';
 import { GAME_LABELS, gameName, type Format, type MatchSettings, type Mode, type Pace, type PlayerId, type Side } from '../../shared/protocol.ts';
 import { keep, recall } from './engine/keep.ts';
@@ -27,9 +27,10 @@ export const setPlan = (items: Item[]): void => { plan.value = items; keep('plan
 /** As many as the server takes at once. */
 export const MOST = 100;
 
-export const itemTitle = (item: Item): string => {
-  if ('climb' in item) return `${playerById(item.climb).name} climbs the Ladder`;
-  if ('tempt' in item) return `${playerById(item.tempt).name} takes the Temptation test`;
+/** `among` is everybody whom somebody who plays alone could be taken for. */
+export const itemTitle = (item: Item, among: readonly PlayerId[] = []): string => {
+  if ('climb' in item) return `${nameAmong(item.climb, among)} climbs the Ladder`;
+  if ('tempt' in item) return `${nameAmong(item.tempt, among)} takes the Temptation test`;
   const { A, B } = pairOf(item.players);
   return `${A.name} against ${B.name}`;
 };

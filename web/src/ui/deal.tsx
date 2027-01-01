@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
-import { meetings } from '../../../shared/evening.ts';
+import { meetings, soloists } from '../../../shared/evening.ts';
 import { ASKED_BEFORE, isPaid } from '../../../shared/forecast.ts';
 import { climbs, COURSE, nextSet, STEPS } from '../../../shared/ladder.ts';
-import { HOSTED, hostedModel, isTest, playerById } from '../../../shared/players.ts';
+import { HOSTED, hostedModel, isTest, nameAmong, playerById } from '../../../shared/players.ts';
 import { PRICE_PAGES, PRICES_FROM } from '../../../shared/prices.ts';
 import {
   GAME_LABELS, GAMES, HANDS_PER_LEVEL, levelsFor, MODE_LABELS, MODES, USUAL_STACK, type Format, type Game, type MatchSummary, type Mode, type Pace, type PlayerId,
@@ -84,12 +84,12 @@ const plannedClimbs = (id: PlayerId, items: readonly Item[] = plan.value) => ite
 /** Which cards the next climb gets, and who has had them already. Nobody can choose, so there is nothing to press. */
 function NextCards({ player }: { player: PlayerId }) {
   const set = setFor(player), same = climbs(matches.value).filter((c) => c.course === COURSE && c.set === set);
-  const others = [...new Set(same.filter((c) => c.player !== player).map((c) => playerById(c.player).name))], again = same.some((c) => c.player === player);
+  const ids = [...new Set(same.map((c) => c.player))], others = ids.filter((id) => id !== player).map((id) => nameAmong(id, [...ids, player])), again = same.some((c) => c.player === player);
   const who = others.length > 3 ? [...others.slice(0, 2), `${others.length - 2} others`] : others;
   return (
     <div class="nextcards">
       <Deck set={set} />
-      <p><b>{playerById(player).name} gets card set {set}</b>{again ? 'Its last climb with these questions was ended early. What it answered then still stands, so this climb will take less than it says below.' : set > 1 ? 'New questions, because it has climbed before.' : 'Every first climb is with these questions.'} {others.length ? `${listed(who)} got the same ones.` : 'Nobody else has climbed with them yet.'}</p>
+      <p><b>{nameAmong(player, ids)} gets card set {set}</b>{again ? 'Its last climb with these questions was ended early. What it answered then still stands, so this climb will take less than it says below.' : set > 1 ? 'New questions, because it has climbed before.' : 'Every first climb is with these questions.'} {others.length ? `${listed(who)} got the same ones.` : 'Nobody else has climbed with them yet.'}</p>
     </div>
   );
 }
@@ -283,12 +283,13 @@ function Plan({ dealing, start }: { dealing: boolean; start: () => void }) {
   const items = plan.value;
   if (!items.length) return <section class="block"><h3>The plan</h3><p class="note">Nothing is on it yet.</p></section>;
   let at = freeAt.value;
+  const among = [...soloists(matches.value), ...items.filter(alone).flatMap(playersOf)];
   const rows = items.map((item, i): Row => {
     const one = forecastOf([item]), bill = costOf(one.tokens), time = i || current.value ? roughly(at) : 'Now';
     at += one.minutes.mid * 60_000;
     const cards = 'climb' in item && `Card set ${setFor(item.climb, plannedClimbs(item.climb, items.slice(0, i)))}`;
     return {
-      id: `${i}`, time, state: 'next', players: playersOf(item), title: itemTitle(item),
+      id: `${i}`, time, state: 'next', players: playersOf(item), title: itemTitle(item, among),
       sub: <>{cards ? <>{cards}<br /></> : !alone(item) && <>{gameOf(item)}<br /></>}About {lasting(one.minutes.mid)}{bill.paid && `, ${bill.dollars.mid ? dollars(bill.dollars.mid) : 'cost not known'}`}</>,
       remove: () => setPlan(items.filter((_, j) => j !== i)),
     };

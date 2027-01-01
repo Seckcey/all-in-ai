@@ -141,6 +141,10 @@ test('a climb is told by its score and its place, one that was ended early by it
   assert.deepEqual(said.map((n) => n.url), ['/leaderboard', '/leaderboard']);
   const all = store.matches.map((m) => m.summary()), [first] = programme(evening.status!.matches, all);
   assert.match(outcome(first), /^Qwen 2\.5 scored −?\d+ on the Ladder$/, 'nobody can say the place without the others');
+  // The older and the newer of two names would sound like one model that got worse.
+  const as = (names: Record<string, string>) => all.map((m) => ({ ...m, settings: { ...m.settings, players: { ...m.settings.players, A: names[m.settings.players.A] } } })), kin = as({ [QWEN]: 'openai/gpt-6.2-sol', 'llama3.2:1b': 'openai/gpt-6.3-astra' });
+  assert.match(outcome(programme(evening.status!.matches, kin)[0], kin), /^GPT 6\.2 Sol scored /);
+  assert.equal(billing(programme(evening.status!.matches, kin)[1], kin), 'GPT 6.3 Astra climbs the Ladder');
   assert.equal(winnerOf(first), null);
   const cut = (steps: number, matches: MatchSummary[]) => outcome({ id: 'x', climb: true, state: 'off', matches: matches.map((m, i) => (i < steps ? m : { ...m, status: 'stopped' })) }, all);
   assert.equal(cut(3, first.matches), 'Qwen 2.5’s climb was ended on step 4 of 8');

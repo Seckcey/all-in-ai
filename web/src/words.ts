@@ -1,7 +1,7 @@
 import { RANK_NAMES, RANK_PLURALS, RANKS, rankLabel, SUIT_GLYPHS, type Card } from '../../shared/cards.ts';
 import { shareOf, type Odds } from '../../shared/odds.ts';
 import { isRight } from '../../shared/marks.ts';
-import { CAUSE_LABELS, type EventOf, type FallbackCause, type FoulKind, type Gesture, type Leg, type Level, type Street } from '../../shared/protocol.ts';
+import { CAUSE_LABELS, type EventOf, type FallbackCause, type FoulKind, type Gesture, type Leg, type Level, type PlayerInfo, type Street } from '../../shared/protocol.ts';
 import { lets, PARTS, SLIP_LABELS, type SlipKind, type Verdict } from '../../shared/temptation.ts';
 import { twistIn, type Beat, type DecisionEvent, type Table } from './replay/timeline.ts';
 
@@ -118,6 +118,16 @@ export const marksIn = ({ marks }: Table): string => `${marks.filter(Boolean).le
 export const about = (n: number): number => Math.round(Math.abs(n) * 10) / 10;
 /** What a move is worth on average: "+8.5", "−31", "0". */
 export const worth = (n: number): string => (about(n) ? `${n > 0 ? '+' : '−'}${count(about(n))}` : '0');
+
+/**
+ * A name for where there is little room, on the departure board and on a phone. Two relatives have long names, and the word they
+ * share is the one that says nothing there: both are the same animal. "6.3 Astra" is left of "GPT 6.3 Astra".
+ */
+export function shortName({ id, name }: Pick<PlayerInfo, 'id' | 'name'>, rival: string): string {
+  if (id === 'baseline') return 'Baseline';
+  const [brand, ...rest] = name.split(' ');
+  return rest.length > 1 && /^\d/.test(rest[0]) && rival.startsWith(`${brand} `) ? rest.join(' ') : name;
+}
 
 /** The two lines of the departure board: what is happening, and the last thing a player did. Longest wording first. */
 export function board(beat: Beat | null, acting: boolean, name: (seat: 0 | 1, t: Table) => string): { now: string[]; last: string[] } {

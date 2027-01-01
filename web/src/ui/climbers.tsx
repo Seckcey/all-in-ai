@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Card } from '../../../shared/cards.ts';
-import { playerById } from '../../../shared/players.ts';
+import { nameAmong, playerById } from '../../../shared/players.ts';
 import type { MatchDocument, PlayerId } from '../../../shared/protocol.ts';
 import { colourOf, coloursOf } from '../art/palette.ts';
 import { controller } from '../control.ts';
@@ -15,8 +15,8 @@ import type { Racer } from './race.tsx';
 /** What both comparisons of two climbers have in common, on the present Ladder and on the first one. */
 
 export function racersOf(a: PlayerId, b: PlayerId): [Racer, Racer] {
-  const [p, q] = [a, b].map(playerById), colours = coloursOf(p, q), alike = p.name === q.name;
-  return [p, q].map((x, i) => ({ id: x.id, name: alike ? `${x.name} ${x.detail}` : x.name, detail: alike ? '' : x.detail, portrait: `/portraits/${x.character}.webp`, colour: colours[i] })) as [Racer, Racer];
+  const [p, q] = [a, b].map(playerById), colours = coloursOf(p, q);
+  return [p, q].map((x, i) => ({ id: x.id, name: nameAmong(x.id, [a, b]), detail: nameAmong(x.id, [a, b]) === x.name ? x.detail : '', portrait: `/portraits/${x.character}.webp`, colour: colours[i] })) as [Racer, Racer];
 }
 
 /** Whoever the visitor asked for. Otherwise the first pair that has the most in common, with somebody in it who was asked for, if there is one. */
@@ -43,7 +43,7 @@ export function Racers({ players, racers, pick, children }: { players: readonly 
               const id = e.currentTarget.value, rest = racers[i ? 0 : 1].id, other = id === rest ? r.id : rest;
               if (i) pick(other, id); else pick(id, other);
             }}>
-              {players.map((id) => { const p = playerById(id); return <option key={id} value={id}>{p.name} {p.detail}</option>; })}
+              {players.map((id) => { const p = playerById(id), name = nameAmong(id, players); return <option key={id} value={id}>{name === p.name ? `${name} ${p.detail}` : name}</option>; })}
             </select>
           </>}
         </label>
@@ -92,7 +92,7 @@ export interface Standing { tone: 'ahead' | 'behind' | 'close' | 'none'; title: 
 
 /** Like the table of distances in a timetable: every pair of climbers, and how they stand to each other. */
 export function Everybody({ players, racers, says, between, pick }: { players: readonly PlayerId[]; racers: [Racer, Racer]; says: string; between: (a: PlayerId, b: PlayerId) => Standing; pick: Pick2 }) {
-  const box = useRef<HTMLDivElement>(null), name = (id: PlayerId) => { const { name: n, detail } = playerById(id); return players.some((p) => p !== id && playerById(p).name === n) ? `${n} ${detail}` : n; };
+  const box = useRef<HTMLDivElement>(null), name = (id: PlayerId) => nameAmong(id, players);
   return (
     <section class="distances">
       <h3>Everybody against everybody</h3>

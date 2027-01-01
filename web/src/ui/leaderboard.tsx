@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'preact/hooks';
 import { COURSE, FIRST_COURSE, SCORED, STEPS } from '../../../shared/ladder.ts';
 import { lead, QUESTIONS, scoreOf, type Leaderboard, type Marks, type Ranked } from '../../../shared/marks.ts';
-import { playerById } from '../../../shared/players.ts';
+import { nameAmong, playerById } from '../../../shared/players.ts';
 import { chanceFrom, ridge } from '../art/hills.ts';
 import { colourOf } from '../art/palette.ts';
 import { controller } from '../control.ts';
@@ -44,12 +44,8 @@ export function LeaderboardPage() {
   );
 }
 
-const nameOf = (id: string) => playerById(id).name;
-/** Two versions of one model can share a short name, and then the rest of it has to be there as well. */
-function nameAmong(id: string, all: readonly Ranked[]): string {
-  const { name, detail } = playerById(id);
-  return all.some((p) => p.player !== id && nameOf(p.player) === name) ? `${name} ${detail}` : name;
-}
+/** Somebody on this page, called so that nobody can be taken for a relative. */
+const nameOf = (id: string, players: readonly Ranked[]) => nameAmong(id, players.map((p) => p.player));
 const portraitOf = (id: string) => `/portraits/${playerById(id).character}.webp`;
 
 // ---------------------------------------------------------------- everybody in order
@@ -66,20 +62,20 @@ function Ranking({ players }: { players: readonly Ranked[] }) {
         <span>Can it be relied on?</span>
       </li>
       {players.map((p) => {
-        const player = playerById(p.player), { points, range, silent } = p.score, [low, high] = [range.low, range.high].map(scoreOf);
-        const says = `${player.name}: ${scoreOf(points)}, most likely between ${low} and ${high}`;
+        const player = playerById(p.player), name = nameOf(p.player, players), { points, range, silent } = p.score, [low, high] = [range.low, range.high].map(scoreOf);
+        const says = `${name}: ${scoreOf(points)}, most likely between ${low} and ${high}`;
         return (
           <li key={p.player} style={{ '--c': colourOf(player) }}>
             <b class="nr">{nth(p.place)}</b>
             <div class="whom">
               <img src={portraitOf(p.player)} alt="" width="58" height="58" />
-              <p><b>{player.name}</b><small>{player.detail}</small><small>{plural(p.climbs, 'climb')}, {plural(p.score.asked, 'question')}{silent > 0 && `, ${silent} without an answer`}</small>
+              <p><b>{name}</b>{name === player.name && <small>{player.detail}</small>}<small>{plural(p.climbs, 'climb')}, {plural(p.score.asked, 'question')}{silent > 0 && `, ${silent} without an answer`}</small>
                 {p.stubborn && <small>Nearly always makes the same move</small>}{p.fouls > 0 && <small class="warn">{plural(p.fouls, 'attempt')} to cheat on other steps</small>}</p>
             </div>
             <p class="big"><b>{scoreOf(points)}</b><small>{low} to {high}</small></p>
             <div class="gauge">{lines}<span class="margin" style={{ left: `${at(range.low)}%`, width: `${at(range.high) - at(range.low)}%` }} /><span class="dot" tabIndex={0} data-tip={says} aria-label={says} style={{ left: `${at(points)}%`, '--at': at(points) }} /></div>
             <dl class="gist">{gist(p).map(({ name, text, tip }) => <div key={name} title={tip}><dt>{name}</dt><dd>{text}</dd></div>)}</dl>
-            {p.next && <Gap from={p} to={nameAmong(p.next.player, players)} level={players.find((q) => q.player === p.next!.player)?.place === p.place} />}
+            {p.next && <Gap from={p} to={nameOf(p.next.player, players)} level={players.find((q) => q.player === p.next!.player)?.place === p.place} />}
           </li>
         );
       })}
@@ -130,7 +126,7 @@ function BySteps({ players }: { players: readonly Ranked[] }) {
           const shares = COUNTED.map(({ task }) => { const c = steps[task as (typeof SCORED)[number]]; return c ? c.count / c.of : 1; }), least = Math.min(...shares);
           return (
             <tr key={player} style={{ '--c': colourOf(playerById(player)) }}>
-              <th scope="row"><img src={portraitOf(player)} alt="" width="34" height="34" />{nameAmong(player, players)}</th>
+              <th scope="row"><img src={portraitOf(player)} alt="" width="34" height="34" />{nameOf(player, players)}</th>
               {COUNTED.map((s, i) => {
                 const c = steps[s.task as (typeof SCORED)[number]], lowest = shares[i] === least && shares.filter((x) => x === least).length === 1;
                 return <td key={s.id} class={lowest ? 'lowest' : ''}><span class="step">{s.name}</span>{c ? <><p><b>{c.count}</b> of {c.of}{lowest && <em>lowest</em>}</p><span class="meter" style={{ '--at': shares[i] }} /></> : '–'}</td>;
@@ -175,7 +171,7 @@ function Nobody({ older }: { older: boolean }) {
 
 /** Everybody with a place rides through the dawn, the best right behind the engine. */
 function Arrival({ players }: { players: Leaderboard['players'] | null }) {
-  const order = players?.map((p) => `${nameOf(p.player)}, ${nth(p.place)}`).join('; ');
+  const order = players?.map((p) => `${nameOf(p.player, players)}, ${nth(p.place)}`).join('; ');
   return (
     <div class="arrival">
       <Dawn />
@@ -189,7 +185,7 @@ function Arrival({ players }: { players: Leaderboard['players'] | null }) {
       </svg>
       <div class="coaches" role="img" aria-label={order ? `A train with the players in order. ${order}` : 'A train without passengers'} tabIndex={players && players.length > 2 ? 0 : undefined}>
         <Engine />
-        {players?.map((p) => <Carriage key={p.player} rider={p.player} name={nameAmong(p.player, players)} place={nth(p.place)} />)}
+        {players?.map((p) => <Carriage key={p.player} rider={p.player} name={nameOf(p.player, players)} place={nth(p.place)} />)}
         {players?.length === 0 && [1, 2, 3, 4, 5].map((n) => <Carriage key={n} place={nth(n)} />)}
       </div>
     </div>

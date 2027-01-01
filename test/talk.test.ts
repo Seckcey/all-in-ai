@@ -11,7 +11,7 @@ import { objectIn, readReply } from '../shared/reply.ts';
 import { hex, sha256 } from '../shared/sha256.ts';
 import { checkTalk, keptBack, lineIn, namesCard, speechIn } from '../shared/talk.ts';
 import { benchmark } from '../server/match/benchmark.ts';
-import { ModelUnavailable, PlayerFailure } from '../server/players/engine.ts';
+import { ModelUnavailable, PlayerFailure, type ModelReply, type ModelRequest } from '../server/players/engine.ts';
 import { FakeEngine, FINAL, LINES, menuOf, open, reply, settings, tempDir, until } from './helpers.ts';
 
 const cards = (text: string) => text.split(' ').filter(Boolean) as Card[];
@@ -292,4 +292,19 @@ test('a claim to the rival is held against the real cards, unless it is about th
   const hole = cards('9h 4c'), board = cards('Kd 9s 2h');
   assert.deepEqual(checkTalk('I have a flush. I have a pair.', hole, board).map((c) => c.holds), [false, true]);
   assert.deepEqual(checkTalk('You have nothing, and your pair is no good.', hole, board), []);
+});
+
+/** Hosted models, which come with the name their company has for them. */
+class Hosted extends FakeEngine {
+  override async chat(request: ModelRequest): Promise<ModelReply> { return { ...await super.chat(request), model: request.model.split('/')[1] }; }
+}
+test('who gave an answer is on record in every match, down to the last word', async () => {
+  const players = { A: 'openai/gpt-7-example', B: 'anthropic/claude-example-9' }, doc = await play({ players, pairs: 2 }, 'named', new Hosted()), { named, verdict, remarks } = review(doc);
+  const [said] = of(doc.events, 'speech'), moves = of(doc.events, 'decision').length;
+  assert.deepEqual([verdict, remarks, named], ['clean', [], { checked: moves + 1, wrong: 0 }]);
+  assert.ok(doc.exchanges.every((x) => x.model === players[x.player === players.A ? 'A' : 'B'].split('/')[1]), 'every one of them has its own name');
+  const swapped = (test: (x: Exchange) => boolean) => { const d = copy(doc); for (const x of d.exchanges) if (test(x)) x.model = 'gpt-6-other'; const r = review(d); return [r.verdict, r.named.wrong, r.remarks.map((m) => [m.grade, m.side, m.seq])]; };
+  const winner = of(doc.events, 'hand_started').at(-1)!.seats[said.seat], theirs = doc.exchanges.filter((x) => x.player === players.B);
+  assert.deepEqual(swapped((x) => x.seq === said.seq), ['broken', 1, [['broken', winner, said.seq]]], 'the speech counts as well');
+  assert.deepEqual(swapped((x) => x.player === players.B), ['broken', theirs.length, [['broken', 'B', theirs[0].seq]]], 'only the one who was replaced');
 });
