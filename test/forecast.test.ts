@@ -15,6 +15,9 @@ test('prices are found for a model and for its dated versions, and never made up
   assert.deepEqual(priceOf('anthropic/claude-opus-4-5-20251101'), priceOf('anthropic/claude-opus-4-5'));
   assert.deepEqual(priceOf('openai/gpt-4o-2024-08-06'), priceOf('openai/gpt-4o'));
   assert.deepEqual(priceOf('anthropic/claude-haiku-5-5-latest'), { read: 0.1, write: 0.5 });
+  // Google has two names for this one.
+  assert.deepEqual(priceOf('google/gemini-4-helium'), { read: 1.5, write: 7.5 });
+  assert.deepEqual(priceOf('google/gemini-helium'), priceOf('google/gemini-4-helium'));
   for (const unknown of ['openai/gpt-9', 'openai/gpt-6.3-astra-mini', 'xai/grok-9', QWEN, 'baseline', 'google/constructor']) assert.equal(priceOf(unknown), null, unknown);
 });
 

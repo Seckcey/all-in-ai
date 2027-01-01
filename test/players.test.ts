@@ -61,6 +61,8 @@ test('it can tell the model that was asked from another one', () => {
     ['google/gemini-flash-latest', 'gemini-3.8-flash'], ['openai/chatgpt-4o-latest', 'gpt-4o-2026-01-01'], ['xai/grok-4.7', 'grok-4.7-fast'], ['openai/gpt-6', 'gpt-6-mini'], ['google/gemini-4-carbon', 'gemini-4-carbon-preview-09-2026'],
     ['anthropic/claude-opus-4-0', 'claude-opus-4-20250514'], ['anthropic/claude-haiku-4-5-20251001', 'claude-haiku-4-5-20260202'],
     ['xai/grok-4.20-reasoning', 'grok-4.20-0309-reasoning'], ['xai/grok-4.20-beta', 'grok-4.20-0309-reasoning'], ['xai/grok-4.20-beta-0309-reasoning', 'grok-4.20-0309-reasoning'], ['xai/grok-4.7-latest', 'grok-4.7'],
+    // Google leaves the number out at times, and then nobody can tell from the name which version it was.
+    ['google/gemini-4-helium', 'gemini-helium'], ['google/gemini-4-helium', 'models/gemini-helium-001'], ['google/gemini-3.1-flash-lite', 'gemini-flash-lite'],
     ['google/gemini-4-carbon', 'gemini-4-carbon-11-2026-exp'], ['anthropic/claude-opus-5-6', 'claude-opus-5-6-fast'],
   ]);
   is('no', [
@@ -68,6 +70,9 @@ test('it can tell the model that was asked from another one', () => {
     ['anthropic/claude-opus-5-6', 'claude-haiku-5-5-20261001'], ['google/gemini-4-carbon', 'gpt-6.3-astra'],
     // A number that goes on is another model, and so is the one without it.
     ['anthropic/claude-opus-5-6', 'claude-opus-5'], ['anthropic/claude-opus-5', 'claude-opus-5-5'], ['anthropic/claude-sonnet-5-6', 'claude-sonnet-5-20260801'], ['anthropic/claude-opus-4-1', 'claude-opus-4-20250514'],
+    // Without its number a name still has to be the same one, and another number is never left open.
+    ['google/gemini-4-helium', 'gemini-carbon'], ['google/gemini-4-helium', 'gemini-5-helium'], ['google/gemini-4-helium', 'gemini-3.8-helium'], ['google/gemini-4-helium', 'gemini-helium-cyber-permissive'],
+    ['google/gemini-3.1-flash-lite', 'gemini-flash'], ['openai/gpt-6.3-astra', 'gpt-astra'],
     ['google/gemini-4-carbon', '3.1-flash-lite-05-2026'], ['xai/grok-4.20-0309-reasoning', 'grok-4.20-0309-non-reasoning'],
   ]);
 });

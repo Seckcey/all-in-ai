@@ -92,7 +92,8 @@ export const THEN = '//';
 
 /**
  * Whether the model that says it answered is the one that was asked. "gpt-6.3-astra-2026-11-05" is GPT 6.3 Astra. "maybe" is for
- * names that leave it open: one that always stands for the latest model, or one with more words behind it than were asked for.
+ * names that leave it open: one that always stands for the latest model, one that comes back without its number, or one with
+ * more words behind it than were asked for.
  * Every company has its own way with names, and nobody may be called a stranger only because of that.
  */
 export function isSelf(id: PlayerId, answered: string): 'yes' | 'maybe' | 'no' {
@@ -105,6 +106,8 @@ export function isSelf(id: PlayerId, answered: string): 'yes' | 'maybe' | 'no' {
   // Two different days are two different versions, unless none was asked for.
   if (mine === theirs) return asked === mine || named === theirs ? 'yes' : 'maybe';
   if (/(?:^|-)latest$/.test(asked) || !/\d/.test(asked)) return 'maybe';
+  // Google lists "gemini-4-helium" and signs its answers "gemini-helium". A name without any number does not say which version it is.
+  if (provider === 'google' && !/\d/.test(theirs) && mine.replace(/^\d+(?:\.\d+)*-/, '') === theirs) return 'maybe';
   // xAI puts the day and the word "beta" in the middle, too, and its short names for the same model go without them.
   const [a, b] = [mine, theirs].map((name) => (provider === 'xai' ? name.replace(/-(?:beta|\d{4})(?=-|$)/g, '') : name));
   const rest = `${a}-`.startsWith(`${b}-`) ? a.slice(b.length) : `${b}-`.startsWith(`${a}-`) ? b.slice(a.length) : null;

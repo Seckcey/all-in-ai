@@ -33,7 +33,7 @@ const PRICES: Record<HostedProvider, Record<string, [read: number, write: number
   },
   google: {
     // The two Flash models double their price on January 1, 2027. The new one is in here already.
-    'gemini-4-carbon': [4, 20], 'gemini-4-neon': [3, 15], 'gemini-helium': [1.5, 7.5], 'gemini-4-hydrogen': [1.5, 7.5], 'gemini-3.8-flash': [1.5, 7.5], 'gemini-3.6-flash': [1.5, 7.5],
+    'gemini-4-carbon': [4, 20], 'gemini-4-neon': [3, 15], 'gemini-helium': [1.5, 7.5], 'gemini-4-helium': [1.5, 7.5], 'gemini-4-hydrogen': [1.5, 7.5], 'gemini-3.8-flash': [1.5, 7.5], 'gemini-3.6-flash': [1.5, 7.5],
     'gemini-3.5-flash-lite': [0.3, 2.5], 'gemini-3.1-pro-preview': [2, 12], 'gemini-3.1-flash-lite': [0.25, 1.5], 'gemini-3-flash-preview': [0.5, 3], 'gemini-2.5-flash-lite': [0.1, 0.4],
   },
 };
